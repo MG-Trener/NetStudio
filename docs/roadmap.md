@@ -3,7 +3,7 @@
 | Stage | Scope | Status |
 |---|---|---|
 | E0 | Foundation, desktop, persistence, jobs, capabilities, CI | in_progress |
-| E1 | IP calculator and TCP connect first slice; interfaces, ping, netstat, WHOIS pending | in_progress |
+| E1 | IP calculator and TCP connect first slice; Ping source added; interfaces, netstat, WHOIS pending | in_progress |
 | E2 | SSH/SFTP and remote files | planned |
 | E3 | Discovery, network adaptation, firewall and rollback | planned |
 | E4 | Native capture and import | planned |
@@ -14,3 +14,5 @@
 Gate: no E2 before verified E0/E1 first slice. Source: ../NetStudio_CODEX_SPEC.md §14–15. Source code committed; no native acceptance yet. Pending: lockfiles, formatting, CI, native smoke, workspace CRUD, richer job events/capabilities, IP split/overlap, broader E1.
 
 UI-01: reference-inspired multi-panel workspace shell added in E0/E1; layout navigation/persistence tests authored, native visual acceptance pending. See ui-shell.md.
+
+E1 Ping: single authorized IP, finite or continuous, bounded samples, native adapter and statistics; CI/native smoke pending. No new interface or firewall functionality.

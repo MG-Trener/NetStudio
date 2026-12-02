@@ -1,0 +1,5 @@
+# ADR 0003: native ICMP Ping first slice
+
+Status: proposed, implementation awaiting CI.
+
+Linux uses a fixed absolute iputils-ping executable with numeric addresses and C locale. Exit code 1 is no reply, not proof of an offline host. Windows uses a fixed PowerShell script calling .NET Ping with validated literal IP and numeric timeout via environment; only structured status and RTT are read. No user shell interpolation or privilege elevation. Cancellation drops the process future with kill-on-drop. Process failure is excluded from loss. One active ping independently of TCP scan; last 300 samples retained in memory, chart shows last 60, loss uses completed non-error results for the whole job. Continuous mode runs until explicit Stop or application exit; no automatic restart, no DNS. Adapter executable existence is capability detection, not a promise of ICMP permission. Windows per-probe process overhead and actual interval differ from direct ICMP API; interval is pause after each result. Native tests, source binding, persistent ping history and refined diagnostics are outstanding.

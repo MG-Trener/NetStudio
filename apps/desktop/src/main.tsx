@@ -4,6 +4,8 @@ import {active,api,errorText,type Calculation,type Capability,type History,type 
 import {parseHosts,parsePorts} from './validation';
 import {closePanel,initialLayout,layoutKey,loadLayout,movePanel,openPanel,visiblePanels,type PanelId} from './layout';
 import {panels,moduleOrder,quickOrder} from './panels';
+import {PingPanel,usePing} from './ping-panel';
+import {pingActive} from './ping-model';
 import './style.css';
 
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
@@ -25,6 +27,7 @@ function App(){
   const [pending,setPending]=useState(false);
   const [settingsPending,setSettingsPending]=useState(false);
   const [ready,setReady]=useState(false);
+  const ping=usePing(ready);
   const requestInFlight=useRef(false);
   const tr=(ru:string,en:string)=>settings.locale==='ru'?ru:en;
   const stateLabel=(state:string)=>settings.locale==='ru'?(states[state]??state):state;
@@ -94,6 +97,7 @@ function App(){
   const visible=visiblePanels(layout);
   function renderPanel(id:PanelId){
     switch(id){
+      case 'ping':return <PingPanel ping={ping} ready={ready} tr={tr}/>;
       case 'ip':return <section className="panel"><h2>{tr('IPv4 / IPv6','IPv4 / IPv6')}</h2><p className="muted">{tr('Локальный расчёт без сетевых запросов.','Local calculation without network requests.')}</p><form onSubmit={e=>{e.preventDefault();void calculate();}} className="form-row"><label>{tr('IP-адрес / префикс или маска','IP address / prefix or mask')}<input value={input} onChange={e=>{setInput(e.target.value);setCalc(null);}} maxLength={128} required spellCheck={false}/></label><button className="primary" disabled={!ready}>{tr('Рассчитать','Calculate')}</button></form>
           {calc&&<dl className="results">{Object.entries({[tr('Сеть','Network')]:calc.network+'/'+calc.prefix,[tr('Маска','Netmask')]:calc.netmask,[tr('Broadcast','Broadcast')]:calc.broadcast,[tr('Первый адрес','First address')]:calc.first,[tr('Последний адрес','Last address')]:calc.last,[tr('Всего адресов','Total addresses')]:calc.address_count,[tr('Доступных IPv4','Usable IPv4')]:calc.usable_count}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value??'—'}</dd></div>)}</dl>}
         </section>;
@@ -149,7 +153,7 @@ function App(){
         {!visible.length&&<div className="planned-panel"><p>{tr('Откройте инструмент из боковой панели.','Open a tool from the sidebar.')}</p><button onClick={()=>setLayout(initialLayout())}>{tr('Восстановить раскладку','Restore layout')}</button></div>}
       </div>
     </main>
-    <footer className="studio-footer"><div className="footer-tools">{quickOrder.map(id=><button key={id} onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span> {quickName(id)}</button>)}</div><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{layoutSaved?tr('Раскладка сохранена','Layout saved'):tr('Раскладка не сохранена','Layout not saved')}</span><span>{active(job)?stateLabel(job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп','Stop')}</button>}</div></footer>
+    <footer className="studio-footer"><div className="footer-tools">{quickOrder.map(id=><button key={id} onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span> {quickName(id)}</button>)}</div><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{layoutSaved?tr('Раскладка сохранена','Layout saved'):tr('Раскладка не сохранена','Layout not saved')}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}</div></footer>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

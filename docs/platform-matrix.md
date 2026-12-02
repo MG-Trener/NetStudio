@@ -6,6 +6,7 @@
 | IP calculation | source added / not verified | source added / not verified |
 | TCP connect | source added / not verified | source added / not verified |
 | SQLite + cancellation | source added / not verified | source added / not verified |
+| ICMP Ping | PowerShell/.NET adapter; source added | iputils-ping; source added |
 | SSH/SFTP | planned | planned |
 | Network changes/firewall | planned | planned |
 | Capture | Pktmon file-only planned; live unproven | AF_PACKET planned |
@@ -14,3 +15,5 @@
 Windows 10, Debian 12 and Ubuntu 24.04 remain secondary targets. Debian 11 is a remote target, not a guaranteed desktop host. CI Ubuntu is not Debian 13 native acceptance. Npcap/WinPcap independence is a release gate: inspect dependency tree and run clean VM tests.
 
 CI evidence (foundation run 46800836097): native binary compilation, Rust and frontend tests passed on Windows Server 2022 and Ubuntu 24.04; formatting failed. These runners do not prove runtime smoke on Windows 11 or Debian 13. UI-01 native visual check pending.
+
+UI-01 CI run 46804457486: Ubuntu all checks passed; Windows Rust and frontend unit tests passed but TypeScript TS6231 prevented native build. Explicit project and copy import remediation pending verification.

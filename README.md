@@ -5,11 +5,11 @@ Local network engineering desktop toolkit (Windows/Linux). **Development preview
 Source of truth: [technical specification](NetStudio_CODEX_SPEC.md). [Roadmap](docs/roadmap.md) · [Requirements](docs/requirements.md) · [Platform matrix](docs/platform-matrix.md) · [Testing](docs/testing.md).
 
 ## Current slice
-Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and theme settings, IPv4/IPv6 calculation, authorized bounded TCP connect probes, cancellation, recent scan history. Other modules are explicitly planned. No Npcap or cloud services are intentionally added. Native builds, lockfiles and offline installers are not yet verified.
+Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and theme settings, IPv4/IPv6 calculation, authorized bounded TCP connect probes, cancellation, recent scan history, multi-panel workspace and native ICMP Ping (new source, pending CI). Other modules are explicitly planned. No Npcap or cloud services are intentionally added. Native builds, lockfiles and offline installers are not yet verified.
 
 ## Development
 Prerequisites: Rust stable (rustup), Node 22 (at least 22.12), pnpm 10.15.1, Git.
-Windows: Visual Studio C++ build tools and WebView2. Linux Debian/Ubuntu: build-essential, pkg-config, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, curl, file.
+Windows: Visual Studio C++ build tools and WebView2. Linux Debian/Ubuntu: build-essential, pkg-config, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, iputils-ping, curl, file.
 Initial dependency provisioning requires Internet. No offline installer is provided yet.
 
 ```sh
@@ -30,3 +30,5 @@ pnpm build:native
 ```
 
 Native build is currently a binary only (bundling disabled). No background external requests or privileged network changes are implemented. Only scan owned/authorized devices. Use loopback for initial tests.
+
+Ping uses Windows PowerShell/.NET ICMP or Linux iputils-ping. Literal IPs only, finite count or continuous until Stop; last 300 samples in memory, not persisted. Use authorized targets. Native loopback smoke: `cargo test -p netstudio-platform native_loopback -- --ignored`.

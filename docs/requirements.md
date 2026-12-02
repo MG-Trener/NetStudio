@@ -4,7 +4,7 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 
 | ID | Requirement | Status | Evidence / gap |
 |---|---|---|---|
-| R01 | Terminal / ping | planned | — |
+| R01 | Terminal / ping | in_progress | ICMP Ping source added; continuous mode, cancellation, stats; terminal and native verification pending |
 | R02 | Debian file manager | planned | — |
 | R03 | Network adaptation | planned | — |
 | R04 | File transfer | planned | — |
