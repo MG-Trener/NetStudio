@@ -473,6 +473,7 @@ fn main() {
             trace::trace_cancel,
             ftp::ftp_action,
             ftp::ftp_cancel,
+            ftp::ftp_transfer_progress,
             ftp_profiles::ftp_profiles_list,
             ftp_profiles::ftp_profile_create,
             ftp_profiles::ftp_profile_update,
