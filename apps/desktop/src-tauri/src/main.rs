@@ -337,6 +337,7 @@ fn main() {
             remote::search::remote_search_start,
             remote::search::remote_search_get,
             remote::search::remote_search_cancel,
+            remote::monitor::remote_monitor_snapshot,
             remote::tail::remote_tail_read,
             remote::tail::remote_log_filter,
             local_files::local_home,
