@@ -1,6 +1,10 @@
-//! Explicit, bounded plain FTP client. No active mode, TLS or arbitrary commands.
+//! Explicit, bounded FTP/FTPS client. No active mode or arbitrary commands.
 #[path = "ftp_transfer.rs"]
 mod transfer;
+#[path = "ftp_tls.rs"]
+mod tls;
+pub use tls::{Mode,canonical_host};
+use tls::{Security,Wire};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use netstudio_core::ErrorDto;
 use serde::{Deserialize, Serialize};
@@ -31,7 +35,7 @@ fn remote_path(value: &str) -> Result<(), ErrorDto> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Connect { host: IpAddr, port: u16, username: String, password: String, authorized: bool, cleartext: bool },
+    Connect { host: String, port: u16, username: String, password: String, authorized: bool, cleartext: bool, #[serde(default)] mode: Mode },
     List,
     Cwd { path: String },
     Download { path: String, destination: String, #[serde(rename = "expectedDirectory")] expected_directory: String, #[serde(rename = "transferId")] transfer_id: String },
@@ -66,8 +70,9 @@ impl Reply {
 }
 
 struct Control {
-    io: BufReader<TcpStream>,
+    io: BufReader<Wire>,
     peer: IpAddr,
+    security: Option<Security>,
 }
 struct Response { code: u16, text: String }
 
@@ -117,6 +122,7 @@ impl Control {
         }
         line.push_str("\r\n");
         self.io.get_mut().write_all(line.as_bytes()).await.map_err(|_|fail("FTP command write failed"))?;
+        self.io.get_mut().flush().await.map_err(|_|fail("FTP command flush failed"))?;
         self.response().await
     }
     async fn require(&mut self, cmd: &str, arg: Option<&str>, codes: &[u16]) -> Result<Response, ErrorDto> {
@@ -134,12 +140,16 @@ impl Control {
         // Ignore the server-provided PASV host: only the authorized control peer.
         TcpStream::connect(SocketAddr::new(self.peer,port)).await.map_err(|_|fail("FTP data connection failed"))
     }
+    async fn protect_data(&self,socket:TcpStream)->Result<Wire,ErrorDto>{
+        match self.security.as_ref(){Some(security)=>security.data(socket).await,None=>Ok(Wire::Plain(socket))}
+    }
     async fn receive(&mut self, cmd: &str, arg: Option<&str>, limit: usize) -> Result<Option<Vec<u8>>, ErrorDto> {
         let data = self.passive().await?;
         let r = self.command(cmd,arg).await?;
         if cmd == "MLSD" && matches!(r.code,500|501|502|504) { return Ok(None); }
         if !matches!(r.code,125|150) { return Err(fail("FTP data transfer refused")); }
         let mut out = Vec::new();
+        let data=self.protect_data(data).await?;
         data.take(limit as u64 + 1).read_to_end(&mut out).await.map_err(|_|fail("FTP data read failed"))?;
         if out.len() > limit { return Err(ErrorDto { code:"output_limit",message:"FTP transfer exceeds size limit",retryable:false }); }
         if !matches!(self.response().await?.code,226|250) { return Err(fail("FTP transfer completion not confirmed")); }
@@ -147,10 +157,11 @@ impl Control {
     }
     async fn upload_unique(&mut self, bytes: &[u8]) -> Result<Reply, ErrorDto> {
         if bytes.len() > FILE_LIMIT { return Err(ErrorDto::validation("FTP upload exceeds 8 MiB")); }
-        let mut socket = self.passive().await?;
+        let socket = self.passive().await?;
         // STOU only: no STOR fallback or overwrite.
         let r = self.require("STOU", None, &[125,150]).await?;
         let name = r.text.strip_prefix("FILE: ").filter(|v| safe(v,2048)).map(str::to_owned);
+        let mut socket=self.protect_data(socket).await?;
         socket.write_all(bytes).await.map_err(|_|fail("FTP upload interrupted; server may retain a partial file"))?;
         socket.shutdown().await.map_err(|_|fail("FTP upload completion uncertain"))?;
         drop(socket);
@@ -227,23 +238,41 @@ fn mlsd(bytes: &[u8]) -> Result<(Vec<Entry>,bool),ErrorDto> {
     Ok((rows,limited))
 }
 
-async fn login(host: IpAddr, port: u16, username: String, password: Zeroizing<String>, authorized: bool, cleartext: bool) -> Result<Control,ErrorDto> {
-    if !authorized || !cleartext || port==0 || host.is_unspecified() || host.is_multicast()
-        || matches!(host,IpAddr::V4(v) if v.is_broadcast())
+async fn login(host: String, port: u16, username: String, password: Zeroizing<String>, authorized: bool, cleartext: bool, mode: Mode) -> Result<Control,ErrorDto> {
+    if !authorized || (mode==Mode::Plain && !cleartext) || port==0
         || !safe(&username,256) || password.len()>1024 || password.chars().any(char::is_control) {
-        return Err(ErrorDto::validation("Explicit authorized IP, port, credentials and plain FTP consent required"));
+        return Err(ErrorDto::validation("Explicit authorized host, port, credentials and plain FTP consent required when applicable"));
     }
-    let socket = TcpStream::connect(SocketAddr::new(host,port)).await.map_err(|_|fail("FTP connection failed"))?;
-    let mut control = Control { io: BufReader::new(socket),peer:host };
+    let host=canonical_host(&host)?;
+    let address=tls::resolve(&host,port).await?;
+    let socket=TcpStream::connect(address).await.map_err(|_|fail("FTP connection failed"))?;
+    let mut security=if mode==Mode::Plain{None}else{Some(Security::new(&host)?)};
+    let wire=if mode==Mode::Implicit{
+        security.as_mut().ok_or_else(||fail("TLS configuration missing"))?.control(socket).await?
+    }else{Wire::Plain(socket)};
+    let mut control=Control{io:BufReader::new(wire),peer:address.ip(),security:None};
     let greeting=control.response().await?;
     if greeting.code==120 {
         if control.response().await?.code!=220 { return Err(fail("FTP greeting refused")); }
     } else if greeting.code!=220 { return Err(fail("FTP greeting refused")); }
+    if mode==Mode::Explicit{
+        control.require("AUTH",Some("TLS"),&[234]).await?;
+        if !control.io.buffer().is_empty(){return Err(fail("Unexpected plaintext after AUTH TLS"));}
+        let Wire::Plain(socket)=control.io.into_inner() else{return Err(fail("Unexpected TLS transport"));};
+        let wire=security.as_mut().ok_or_else(||fail("TLS configuration missing"))?.control(socket).await?;
+        control.io=BufReader::new(wire);
+    }
+    control.security=security;
     let user=control.command("USER",Some(&username)).await?;
     if user.code==331 {
         control.require("PASS",Some(password.as_str()),&[230]).await?;
     } else if user.code!=230 { return Err(fail("FTP authentication refused")); }
     drop(password);
+    if mode==Mode::Explicit{
+        control.require("PBSZ",Some("0"),&[200]).await?;
+        control.require("PROT",Some("P"),&[200]).await?;
+    }
+    // Implicit FTPS requires protected data from the outset, no downgrade.
     control.require("TYPE",Some("I"),&[200]).await?;
     Ok(control)
 }
@@ -261,10 +290,10 @@ impl Drop for Active<'_> {
 
 async fn execute(slot: &mut Option<Control>, request: Request, progress: &transfer::Progress, token: &CancellationToken) -> Result<Reply,ErrorDto> {
     match request {
-        Request::Connect {host,port,username,password,authorized,cleartext} => {
+        Request::Connect {host,port,username,password,authorized,cleartext,mode} => {
             let password=Zeroizing::new(password);
             if slot.is_some(){return Err(fail("Disconnect the current FTP session first"));}
-            let mut control=login(host,port,username,password,authorized,cleartext).await?;
+            let mut control=login(host,port,username,password,authorized,cleartext,mode).await?;
             let reply=control.listing().await?;
             *slot=Some(control);
             Ok(reply)
@@ -409,7 +438,7 @@ mod tests{
             io.get_mut().write_all(b"226 Done\r\n").await.unwrap();
         });
         let client=async {
-            let mut control=login("127.0.0.1".parse().unwrap(),port,"test".into(),Zeroizing::new("synthetic".into()),true,true).await.unwrap();
+            let mut control=login("127.0.0.1".into(),port,"test".into(),Zeroizing::new("synthetic".into()),true,true,Mode::Plain).await.unwrap();
             let result=control.listing().await.unwrap();
             assert_eq!(result.entries[0].name,"test.txt");
             assert_eq!(result.entries[0].size,Some(3));
