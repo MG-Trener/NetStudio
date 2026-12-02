@@ -23,6 +23,9 @@ export function CapturePanel({ready,tr}:Props){
   const input=useRef<HTMLInputElement|null>(null);
   const running=useRef(false);
   const [file,setFile]=useState<File|null>(null);
+  const [etlMode,setEtlMode]=useState<'packets'|'drops'>('packets');
+  const [component,setComponent]=useState('');
+  const [cleanupWarning,setCleanupWarning]=useState(false);
   const [capture,setCapture]=useState<Capture|null>(null);
   const [selected,setSelected]=useState<CapturePacket|null>(null);
   const [pending,setPending]=useState(false);
@@ -31,15 +34,17 @@ export function CapturePanel({ready,tr}:Props){
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
   function clear(){
-    setCapture(null);setSelected(null);setError('');setFile(null);
+    setCapture(null);setSelected(null);setError('');setFile(null);setCleanupWarning(false);setEtlMode('packets');setComponent('');
     setProtocol('');setQuery('');setPage(0);
     if(input.current)input.current.value='';
   }
+  const isEtl=!!file&&file.name.toLowerCase().endsWith('.etl');
+  const componentValid=!component||(/^\d+$/.test(component)&&Number(component)>=1&&Number(component)<=4294967295);
   async function parse(){
-    if(!ready||!file||running.current)return;
+    if(!ready||!file||running.current||(isEtl&&!componentValid))return;
     if(file.size>MAX_BYTES){setError(tr('Файл больше 8 МиБ.','File exceeds 8 MiB.'));return;}
-    running.current=true;setPending(true);setError('');setCapture(null);setSelected(null);setPage(0);setQuery('');setProtocol('');
-    try{const data=await readFile(file);setCapture(await invoke<Capture>('capture_parse',{data}));}
+    running.current=true;setPending(true);setError('');setCleanupWarning(false);setCapture(null);setSelected(null);setPage(0);setQuery('');setProtocol('');
+    try{const data=await readFile(file);if(isEtl){const result=await invoke<{capture:Capture;cleanupWarning:boolean}>('capture_convert_etl',{data,mode:etlMode,componentId:component?Number(component):null});setCapture(result.capture);setCleanupWarning(result.cleanupWarning);}else{setCapture(await invoke<Capture>('capture_parse',{data}));}}
     catch(e){setError(errorText(e));}
     finally{running.current=false;setPending(false);}
   }
@@ -54,12 +59,14 @@ export function CapturePanel({ready,tr}:Props){
   } as Record<string,string>)[state]??state;
   return <section className="panel">
     <h3>{tr('Анализ сохранённого захвата','Offline capture analysis')}</h3>
-    <p className="muted">{tr('Откройте локальный PCAP или PCAPNG, на анализ которого у вас есть разрешение. Данные не отправляются в сеть и не сохраняются в журнале NetStudio.','Open a local PCAP or PCAPNG that you are authorized to analyze. Data is not sent over the network or stored in the NetStudio log.')}</p>
+    <p className="muted">{tr('Откройте локальный PCAP, PCAPNG или ETL Pktmon, на анализ которого у вас есть разрешение. Данные не отправляются в сеть и не сохраняются в журнале NetStudio.','Open a local PCAP, PCAPNG or Pktmon ETL that you are authorized to analyze. Data is not sent over the network or stored in the NetStudio log.')}</p>
     <div className="form-row">
-      <label>{tr('Файл захвата (до 8 МиБ)','Capture file (up to 8 MiB)')}<input ref={input} type="file" accept=".pcap,.pcapng,.cap" disabled={pending} onChange={e=>{setFile(e.target.files?.[0]??null);setCapture(null);setSelected(null);setError('');setPage(0);setQuery('');setProtocol('');}}/></label>
-      <button className="primary" disabled={!ready||!file||pending} onClick={()=>void parse()}>{pending?tr('Чтение…','Reading…'):tr('Открыть захват','Open capture')}</button>
+      <label>{tr('Файл захвата (до 8 МиБ)','Capture file (up to 8 MiB)')}<input ref={input} type="file" accept=".pcap,.pcapng,.cap,.etl" disabled={pending} onChange={e=>{setFile(e.target.files?.[0]??null);setCleanupWarning(false);setEtlMode('packets');setComponent('');setCapture(null);setSelected(null);setError('');setPage(0);setQuery('');setProtocol('');}}/></label>
+      <button className="primary" disabled={!ready||!file||pending||(isEtl&&!componentValid)} onClick={()=>void parse()}>{pending?tr('Обработка…','Processing…'):isEtl?tr('Преобразовать и открыть','Convert and open'):tr('Открыть захват','Open capture')}</button>
       <button disabled={pending||(!file&&!capture)} onClick={clear}>{tr('Закрыть файл','Close file')}</button>
     </div>
+    {isEtl&&<><div className="form-row"><label>{tr('Режим конвертации','Conversion mode')}<select value={etlMode} disabled={pending} onChange={e=>{setEtlMode(e.target.value as 'packets'|'drops');setCapture(null);setSelected(null);}}><option value="packets">{tr('Обычные пакеты (без потерь)','Regular packets (excluding drops)')}</option><option value="drops">{tr('Только отброшенные пакеты','Dropped packets only')}</option></select></label><label>{tr('ID компонента (необязательно)','Component ID (optional)')}<input value={component} maxLength={10} inputMode="numeric" disabled={pending} onChange={e=>{setComponent(e.target.value);setCapture(null);setSelected(null);}}/></label></div><p className="muted">{tr('ETL и результат ограничены 8 МиБ. Исходный файл не меняется. PCAPNG не сохраняет все метаданные Pktmon о потерях и прохождении сетевого стека. Временные копии удаляются после обработки при возможности.','ETL and output are limited to 8 MiB. Original file is unchanged. PCAPNG does not preserve all Pktmon drop and network-stack metadata. Temporary copies are removed after processing when possible.')}</p></>}
+    {cleanupWarning&&<p className="error" role="alert">{tr('Не удалось подтвердить удаление временных файлов capture-convert-* в каталоге данных NetStudio. Проверьте вручную.','Temporary capture-convert-* cleanup in NetStudio app data was not confirmed. Inspect manually.')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {capture&&<>
       <p><strong>{capture.format}</strong> · {tr('Пакетов','Packets')}: {capture.packets.length} · {tr('Разобрано байт','Bytes parsed')}: {capture.parsedBytes} / {capture.fileBytes}</p>
