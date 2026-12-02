@@ -27,3 +27,5 @@ ND-01 trace first slice: source added, pending native smoke; no automatic DNS or
 UI-02 supersedes four-pane docking: persistent context left, one full-height selected tool right, sidebar launcher, retained visited tool state, theme scrollbars, maximized startup. Source committed; Windows user retest pending.
 
 R09: added official KazNIC .kz HTTPS fallback when IANA has no suitable service; domain-specific registration/expiry/change dates and nameservers when supplied; pending CI and actual .kz request. Classic WHOIS/manual import still pending.
+
+UI-03: tool-only full workspace; no history or workspace-status panels. Internal job persistence retained for recovery. Owner has deferred builds; unverified subsequent work must be labeled accordingly.

@@ -30,3 +30,5 @@ Traceroute first slice: authorized unicast IP, native numeric output, 1–20 hop
 First-slice preview acceptance: see preview-acceptance.md. No E2 work started. Closed-port and active-cancellation tests added; artifact integrity manifests added; target OS acceptance remains open.
 
 Owner Windows preview feedback: UI-02 single right tool, maximized window, hidden system utility consoles, numeric trace rendering, clearer unsupported RDAP. Retest before E2; classic WHOIS fallback remains planned.
+
+Owner UI-03 and build pause: full tool-only workspace; history/status dashboard removed. Manual CI only until owner requests combined build. Continue E2+ source development with all verification debt explicit; no stage declared accepted.

@@ -1,6 +1,6 @@
 # E0/E1 development preview acceptance
 
-Status: open. Active desktop target: Windows 11 x64 only. Windows Server 2022 CI is not actual Windows 11 acceptance. Linux desktop acceptance is deferred per ADR 0008; Debian remote-server support remains planned. No E2 implementation until the first-slice gate is reviewed.
+Status: open. Active desktop target: Windows 11 x64 only. Windows Server 2022 CI is not actual Windows 11 acceptance. Linux desktop acceptance is deferred per ADR 0008; Debian remote-server support remains planned. Owner permits E2+ source development before combined build; acceptance gates remain open.
 
 ## Obtain the preview
 
@@ -22,10 +22,10 @@ Record each item as PASS / FAIL / BLOCKED / NOT RUN, OS/version, artifact commit
 | ID | Check | Expected result | Windows 11 |
 |---|---|---|---|
 | P01 | Start, resize, restart as standard user | Starts maximized, UI visible; no flashing console windows during launch or tools; no privilege prompt or Npcap requirement | NOT RUN |
-| P02 | Switch tools from sidebar, RU/EN, themes | Right half shows exactly one tool, left context stays fixed, styled scrollbars, selection and settings survive restart; planned panels labeled | NOT RUN |
+| P02 | Switch tools from sidebar, RU/EN, themes | Empty on startup; selected tool fills all workspace, no dashboard/history, styled scrollbars, settings survive restart; planned panels labeled | NOT RUN |
 | P03 | IP calculator 192.168.50.106/24, /31, ::/0; split /26 | Correct network, boundaries, exact counts; bounded output | NOT RUN |
 | P04 | Local controlled TCP listener; then stop listener | Open then Refused where OS reports refusal; use 3000 ms for closed-port check, preserve Timeout if deadline expires | NOT RUN |
-| P05 | Stop an active bounded authorized scan | Stops scheduling; UI responsive; terminal history saved | NOT RUN |
+| P05 | Stop an active bounded authorized scan | Stops scheduling; UI responsive; terminal job state saved internally | NOT RUN |
 | P06 | ICMP 127.0.0.1, continuous Stop and close pane | Replies/statistics; explicit stop, no automatic restart | NOT RUN |
 | P07 | Refresh interfaces, Netstat, routes, neighbors | Real local data; unknown PID/MAC remains unknown | NOT RUN |
 | P08 | DNS A/AAAA/PTR against a controlled DNS fixture | Expected answers and error states; no default public server | NOT RUN |

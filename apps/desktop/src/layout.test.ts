@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
-import {initialLayout,restoreLayout,openPanel,visiblePanels,panelIds} from './layout';
-describe('single right-side tool layout',()=>{
-  it('opens just the scanner on first launch',()=>expect(visiblePanels(initialLayout())).toEqual(['scan']));
+import {initialLayout,restoreLayout,openPanel,visiblePanels,panelIds,loadLayout} from './layout';
+describe('single workspace tool',()=>{
+  it('starts empty',()=>{expect(visiblePanels(initialLayout())).toEqual([]);expect(loadLayout()).toEqual(initialLayout());});
   it('switches every tool without adding panes',()=>{
     let layout=initialLayout();
     for(const id of panelIds){
@@ -9,13 +9,11 @@ describe('single right-side tool layout',()=>{
       expect(visiblePanels(layout)).toEqual([id]);
     }
   });
-  it('migrates old docking state without restoring four panes',()=>{
-    expect(restoreLayout(JSON.stringify({version:1,tabs:['scan','packet','ping'],selected:'ping',maximized:true}))).toEqual({version:2,selected:'ping'});
-  });
-  it('restores only known tool IDs',()=>{
+  it('rejects removed history and invalid IDs',()=>{
+    for(const selected of ['history','fake',null])expect(restoreLayout(JSON.stringify({version:2,selected}))).toEqual(initialLayout());
     expect(restoreLayout('bad')).toEqual(initialLayout());
-    expect(restoreLayout(JSON.stringify({version:2,selected:'fake'}))).toEqual(initialLayout());
-    expect(restoreLayout(JSON.stringify({version:2,selected:'dns'}))).toEqual({version:2,selected:'dns'});
-    expect(restoreLayout(JSON.stringify({version:3,selected:'dns'}))).toEqual(initialLayout());
+  });
+  it('understands earlier tool IDs without restoring old panes',()=>{
+    expect(restoreLayout(JSON.stringify({version:1,tabs:['scan','packet','ping'],selected:'ping'}))).toEqual({version:3,selected:'ping'});
   });
 });

@@ -9,3 +9,6 @@ Source of truth: [NetStudio_CODEX_SPEC.md](NetStudio_CODEX_SPEC.md), especially 
 - Use synthetic fixtures, loopback and dedicated VMs. Do not modify developer-machine network/firewall.
 - Distinguish implementation, unit-test evidence, native verification, and release readiness. Do not claim unrun checks.
 - Run available format, lint, type, unit and native build checks. Document exact commands and outcomes. No E2 until E0/E1 gate.
+
+- Owner decision 2026-12-02 (UI-03): only one selected tool in the whole workspace; no history/dashboard UI. Keep internal job lifecycle storage for recovery, not a user-facing history. Start with empty workspace.
+- Owner decision 2026-12-02: pause automatic CI and all build invocations until the owner requests a build after tool implementation. Manual workflow only. Continue source implementation of subsequent stages without claiming acceptance; E0/E1 runtime acceptance remains outstanding, final release gates unchanged. This supersedes the earlier prohibition on authoring E2 before the next build, not the verification requirements.

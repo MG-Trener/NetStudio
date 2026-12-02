@@ -2,7 +2,6 @@ import type {PanelId} from './layout';
 export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:string;detail:string;detailRu:string}> = {
   scan:{en:'Network Discovery',ru:'Обнаружение сети',symbol:'◎',stage:'E1',detail:'TCP ports',detailRu:'TCP-порты'},
   ip:{en:'IP Calculator',ru:'IP-калькулятор',symbol:'▦',stage:'E1',detail:'IPv4 / IPv6',detailRu:'IPv4 / IPv6'},
-  history:{en:'Scan history',ru:'История проверок',symbol:'◷',stage:'E1',detail:'Recent jobs',detailRu:'Последние задания'},
   packet:{en:'Packet Analyzer',ru:'Анализ пакетов',symbol:'≋',stage:'E4',detail:'Native capture and packet inspection',detailRu:'Захват и анализ пакетов'},
   remote:{en:'Remote Manager',ru:'Удалённое управление',symbol:'›_',stage:'E2',detail:'SSH terminal and remote files',detailRu:'SSH-терминал и удалённые файлы'},
   protocol:{en:'Protocol Studio',ru:'Протоколы',symbol:'⇄',stage:'E5–E6',detail:'TCP/UDP, COM, HL7, ASTM',detailRu:'TCP/UDP, COM, HL7, ASTM'},
@@ -21,4 +20,4 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','scan','ip','dns','trace','whois','speed','netstat','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','history','ping','diagnostics','netstat','dns','whois','trace'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace'];

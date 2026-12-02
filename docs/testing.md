@@ -35,3 +35,5 @@ Windows-only CI run 46818963189 succeeded and published artifact 15574997241. Ow
 KazNIC's official RDAP announcement confirms the fixed .kz HTTPS endpoint. Added fallback selection test and domain event/nameserver extraction and old-cache compatibility tests; no live KazNIC response verified. User observed live .com response in initial preview. Windows CI pending for new code.
 
 Windows UI-02 + KazNIC run 46824853208 (job 143267299923) completed: all frontend, Rust tests, Clippy, native ICMP/inventory/trace smoke and native executable build passed. Only rustfmt failed in rdap.rs:111; preview publication skipped. Applied the exact format diff, no functional changes. New CI pending; updated UI, console visibility and live KazNIC still require user retest.
+
+Owner requested no builds during further development; automatic PR CI removed; manual workflow retained. UI-03 and subsequent source changes not built or tested; no new acceptance claims.

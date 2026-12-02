@@ -13,3 +13,7 @@ First implementation:
 ## UI-02 — owner feedback after first Windows launch
 
 Replace the four interchangeable panes with two stable left context zones (real task status and recent TCP history) plus one full-height right tool, approximately 50/50 of the workspace excluding sidebar. At narrow widths the right tool takes priority. Sidebar is the primary launcher; remove duplicate top tabs and footer tool buttons. Lazy-mount visited tool sessions and hide inactive ones to retain forms/results while switching; no automatic network requests. Migrate v1 local layout to v2 single selected ID. Theme-aware thin scrollbars. Start maximized (normal title bar/taskbar retained), not exclusive fullscreen. No drag/drop in this iteration. Native visual acceptance pending.
+
+## UI-03 — owner correction
+
+No dashboard, history screen, or workspace status panel. Startup is empty; select a tool via left sidebar to fill the entire remaining workspace. Closing returns to empty workspace. Inactive previously visited tools stay mounted but hidden during the current session. No automatic probe launch; global stop for active jobs retained. History is not exposed in the UI; internal SQLite recovery records retained. No build run at owner's request.
