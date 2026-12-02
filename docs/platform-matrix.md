@@ -58,3 +58,5 @@ Windows Firewall profiles/rules via fixed NetSecurity read-only PowerShell Activ
 Windows WebView2 SSH PTY: binary mouse forwarding, explicit clipboard controls and adaptive polling added in source. Clipboard permission/support, Shift selection override and MC mouse reporting require Windows-to-Debian acceptance; no Linux desktop delivery change.
 
 Windows-to-Debian SSH/SFTP: independent authenticated PTY and file transports added; server must allow two parallel TCP/SSH connections per logical tab. Native concurrency, server limits and idle behavior unverified.
+
+Windows WebView2 to Debian SSH: user-selected key file via HTML file input and ssh2 0.9.6 vendored OpenSSL userauth_pubkey_memory; OpenSSH/PEM formats accepted for parsing. RSA/Ed25519/ECDSA and encrypted key compatibility, WebView2 file selection and IPC require native validation; no new dependency or Linux delivery change.
