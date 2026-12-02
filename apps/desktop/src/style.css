@@ -77,3 +77,16 @@
 
 .remote-workspace{min-width:0}.remote-tab-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;background:var(--bg);border-bottom:1px solid var(--line)}.remote-session-tabs{display:flex;gap:4px;flex:1;min-width:150px;overflow-x:auto}.remote-session-tabs button{white-space:nowrap;flex-shrink:0;display:flex;align-items:center;gap:5px}.session-indicator{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted)}.session-indicator.connected{background:#31cf93}.remote-tab-tools>.actions{flex-shrink:0;flex-wrap:wrap}.remote-tab-content[hidden]{display:none!important}.remote-workspace .remote-panel{padding:10px}.remote-panel .remote-session{padding:7px 10px}.studio-top .workspace-top{overflow:hidden}.studio-top .top-controls{flex-shrink:0;gap:6px}.studio-top .workspace-top strong{overflow:hidden;text-overflow:ellipsis}.remote-login{display:grid;gap:8px}.remote-login>label:not(.check){display:grid;gap:4px}
 @media(max-width:1200px){.studio-top .workspace-top{display:none}.studio-top .brand{width:auto}.studio-top .top-controls{min-width:0;flex-wrap:wrap;justify-content:flex-end}.studio-shell{grid-template-rows:auto minmax(0,1fr) auto}.studio-top{min-height:52px;padding:6px 9px}}
+/* Local syntax editor: stable theme variables and no externally loaded assets. */
+.editor-code-host{height:clamp(260px,56vh,780px);min-width:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--bg)}
+.editor-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}.editor-tools label,.editor-tools form{display:flex;align-items:center;gap:6px}.editor-tools input[type=number]{width:96px}.editor-tools>span{margin-left:auto}
+.editor-code-host{--syntax-keyword:#c5a6ff;--syntax-string:#9cdbab;--syntax-number:#f7c97e;--syntax-comment:#95a9bd;--syntax-name:#8ed7ff;--syntax-operator:#edb9f5;--syntax-invalid:#ff8f88}
+:root[data-theme=light] .editor-code-host{--syntax-keyword:#6d27a8;--syntax-string:#196b35;--syntax-number:#965000;--syntax-comment:#5d6b79;--syntax-name:#095b97;--syntax-operator:#8d297c;--syntax-invalid:#b42e25}
+@media(prefers-color-scheme:light){:root[data-theme=system] .editor-code-host{--syntax-keyword:#6d27a8;--syntax-string:#196b35;--syntax-number:#965000;--syntax-comment:#5d6b79;--syntax-name:#095b97;--syntax-operator:#8d297c;--syntax-invalid:#b42e25}}
+.editor-code-host .tok-keyword,.editor-code-host .tok-typeName{color:var(--syntax-keyword)}
+.editor-code-host .tok-string,.editor-code-host .tok-string2{color:var(--syntax-string)}
+.editor-code-host .tok-number,.editor-code-host .tok-bool,.editor-code-host .tok-atom,.editor-code-host .tok-null{color:var(--syntax-number)}
+.editor-code-host .tok-comment{color:var(--syntax-comment)}
+.editor-code-host .tok-propertyName,.editor-code-host .tok-tagName,.editor-code-host .tok-attributeName,.editor-code-host .tok-variableName{color:var(--syntax-name)}
+.editor-code-host .tok-operator,.editor-code-host .tok-meta{color:var(--syntax-operator)}
+.editor-code-host .tok-invalid{color:var(--syntax-invalid)}
