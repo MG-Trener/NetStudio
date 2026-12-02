@@ -2,6 +2,7 @@ import {useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {CapturePanel} from './capture-panel';
+import {CapturePlanPanel} from './capture-plan-panel';
 type QueryResult={state:string;output:string|null};
 type Inventory={availability:string;captureMode:string;help:QueryResult;status:QueryResult;filters:QueryResult;components:QueryResult;counters:QueryResult};
 type Props={ready:boolean;tr:(ru:string,en:string)=>string};
@@ -43,6 +44,7 @@ export function PktmonPanel({ready,tr}:Props){
     </>}
     <h3>{tr('Захват и анализ','Capture and analysis')}</h3>
     <p className="muted">{tr('Запись ETL и преобразование в PCAPNG ещё не подключены. NetStudio не изменяет существующие фильтры, не останавливает чужой захват и не запрашивает повышение прав.','ETL recording and PCAPNG conversion are not connected yet. NetStudio does not change existing filters, stop another capture or request elevation.')}</p>
+    <CapturePlanPanel ready={ready} tr={tr}/>
     <CapturePanel ready={ready} tr={tr}/>
   </section>;
 }
