@@ -1,6 +1,14 @@
 import {describe,it,expect} from 'vitest';
+import {moduleOrder,implementedPanels,panels} from './panels';
 import {initialLayout,restoreLayout,openPanel,visiblePanels,panelIds,loadLayout} from './layout';
 describe('single workspace tool',()=>{
+  it('keeps FTP independent of Remote Manager',()=>{
+    expect(moduleOrder).toContain('ftp');
+    expect(implementedPanels).toContain('ftp');
+    expect(panels.ftp.en).toBe('FTP Client');
+    const remote=openPanel(initialLayout(),'remote');
+    expect(visiblePanels(openPanel(remote,'ftp'))).toEqual(['ftp']);
+  });
   it('starts empty',()=>{expect(visiblePanels(initialLayout())).toEqual([]);expect(loadLayout()).toEqual(initialLayout());});
   it('switches every tool without adding panes',()=>{
     let layout=initialLayout();
