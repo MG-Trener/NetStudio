@@ -356,7 +356,7 @@ fn authenticate_pinned(
             .userauth_password(username, password.as_str())
             .map_err(|_| error("authentication", "SSH password authentication failed"))?,
         Authentication::PrivateKey { data, passphrase } => session
-            .userauth_pubkey_memory(username, None, data.as_str().trim(), passphrase.as_ref().map(|p| p.as_str()))
+            .userauth_pubkey_memory(username, None, data.as_str(), passphrase.as_ref().map(|p| p.as_str()))
             .map_err(|_| error("key_authentication", "SSH private key authentication failed"))?,
     }
     if !session.authenticated() {
