@@ -76,6 +76,7 @@ pub struct SshProfile {
     pub username: String,
     pub fingerprint: String,
     pub remember_password: bool,
+    pub auth_method: String,
 }
 
 fn profile_row(row: &rusqlite::Row<'_>) -> Result<SshProfile> {
@@ -87,6 +88,7 @@ fn profile_row(row: &rusqlite::Row<'_>) -> Result<SshProfile> {
         username: row.get(4)?,
         fingerprint: row.get(5)?,
         remember_password: row.get(6)?,
+        auth_method: row.get(7)?,
     })
 }
 
@@ -116,7 +118,11 @@ impl Store {
         if version <= 3 {
             tx.execute_batch(include_str!("../migrations/0004.sql"))?;
             tx.pragma_update(None, "user_version", 4)?;
-        } else if version != 4 {
+        }
+        if version <= 4 {
+            tx.execute_batch(include_str!("../migrations/0005.sql"))?;
+            tx.pragma_update(None, "user_version", 5)?;
+        } else if version != 5 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         // Jobs do not restart after a crash. Preserve the persisted input snapshot.
@@ -200,14 +206,14 @@ impl Store {
 
     pub fn ssh_profiles(&self) -> Result<Vec<SshProfile>> {
         let c = self.connection()?;
-        let mut stmt = c.prepare("SELECT id,name,host,port,username,fingerprint,remember_password FROM ssh_profiles ORDER BY name COLLATE NOCASE,id LIMIT 256")?;
+        let mut stmt = c.prepare("SELECT id,name,host,port,username,fingerprint,remember_password,auth_method FROM ssh_profiles ORDER BY name COLLATE NOCASE,id LIMIT 256")?;
         let rows = stmt.query_map([], profile_row)?;
         rows.collect()
     }
 
     pub fn ssh_profile(&self, id: &str) -> Result<Option<SshProfile>> {
         use rusqlite::OptionalExtension;
-        self.connection()?.query_row("SELECT id,name,host,port,username,fingerprint,remember_password FROM ssh_profiles WHERE id=?1", [id], profile_row).optional()
+        self.connection()?.query_row("SELECT id,name,host,port,username,fingerprint,remember_password,auth_method FROM ssh_profiles WHERE id=?1", [id], profile_row).optional()
     }
 
     pub fn ssh_profile_insert(&self, profile: &SshProfile) -> Result<()> {
@@ -217,13 +223,13 @@ impl Store {
         if count >= 256 {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        tx.execute("INSERT INTO ssh_profiles(id,name,host,port,username,fingerprint,remember_password) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![profile.id,profile.name,profile.host,profile.port,profile.username,profile.fingerprint,profile.remember_password])?;
+        tx.execute("INSERT INTO ssh_profiles(id,name,host,port,username,fingerprint,remember_password,auth_method) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![profile.id,profile.name,profile.host,profile.port,profile.username,profile.fingerprint,profile.remember_password,profile.auth_method])?;
         tx.commit()
     }
 
     pub fn ssh_profile_update(&self, id: &str, name: &str, remember: bool) -> Result<()> {
         let n = self.connection()?.execute(
-            "UPDATE ssh_profiles SET name=?2,remember_password=?3 WHERE id=?1",
+            "UPDATE ssh_profiles SET name=?2,remember_password=?3,auth_method=CASE WHEN ?3 THEN 'password' ELSE auth_method END WHERE id=?1",
             params![id, name, remember],
         )?;
         if n == 1 {
@@ -353,8 +359,10 @@ mod tests {
             username: "tester".into(),
             fingerprint: "fixture-pin".into(),
             remember_password: false,
+            auth_method: "key".into(),
         };
         store.ssh_profile_insert(&p).unwrap();
+        assert_eq!(store.ssh_profile(&p.id).unwrap().unwrap().auth_method, "key");
         store
             .ssh_profile_update(&p.id, "Lab renamed", true)
             .unwrap();
@@ -365,6 +373,7 @@ mod tests {
             .unwrap();
         assert_eq!(saved.name, "Lab renamed");
         assert!(saved.remember_password);
+        assert_eq!(saved.auth_method, "password");
         assert_eq!(saved.host, p.host);
         assert_eq!(store.ssh_profiles().unwrap().len(), 1);
         store.ssh_profile_delete(&p.id).unwrap();
