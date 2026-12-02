@@ -78,6 +78,8 @@ fn allowed(s: &str) -> bool {
             | "trace_get"
             | "trace_start"
             | "trace_cancel"
+            | "ftp_action"
+            | "ftp_cancel"
             | "ssh_fingerprint"
             | "ssh_connect"
             | "ssh_disconnect"
@@ -170,6 +172,7 @@ fn code(s: &str) -> &'static str {
         "conversion_failed" => "conversion_failed",
         "conversion_termination_unknown" => "conversion_termination_unknown",
         "local_file" => "local_file",
+        "ftp_failed" => "ftp_failed",
         "transfer" => "transfer",
         "publish" => "publish",
         "source_changed" => "source_changed",
