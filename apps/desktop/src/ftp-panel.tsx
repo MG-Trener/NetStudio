@@ -8,7 +8,7 @@ type Request={action:'connect';host:string;port:number;username:string;password:
 type FtpProfile={id:string;name:string;host:string;port:number;username:string;rememberPassword:boolean};
 type PasswordMode='keep'|'replace'|'remove';
 type SavedRequest={action:'connect_saved';id:string;authorized:boolean;cleartext:boolean;password:string|null};
-type Props={ready:boolean;tr:(ru:string,en:string)=>string};
+type Props={visible:boolean;ready:boolean;tr:(ru:string,en:string)=>string};
 const FILE_LIMIT=8*1024*1024;
 function encode(file:File):Promise<string>{
   return new Promise((resolve,reject)=>{
@@ -22,7 +22,7 @@ function encode(file:File):Promise<string>{
     reader.readAsDataURL(file);
   });
 }
-export function FtpPanel({ready,tr}:Props){
+export function FtpPanel({visible,ready,tr}:Props){
   const [profiles,setProfiles]=useState<FtpProfile[]>([]);
   const [profileId,setProfileId]=useState('');
   const [siteName,setSiteName]=useState('');
@@ -63,6 +63,7 @@ export function FtpPanel({ready,tr}:Props){
     invoke<FtpProfile[]>('ftp_profiles_list').then(value=>{if(!disposed)setProfiles(value);}).catch(e=>{if(!disposed)setSitesError(errorText(e));});
     return()=>{disposed=true;};
   },[ready]);
+  useEffect(()=>{if(!visible){setPassword('');setConsent(false);}},[visible]);
   function chooseSite(id:string){
     const p=profiles.find(v=>v.id===id);
     setProfileId(p?.id??'');setSiteName(p?.name??'');setHost(p?.host??'');setPort(String(p?.port??21));setUsername(p?.username??'');setPassword('');setRemember(p?.rememberPassword??false);setPasswordMode('keep');setConsent(false);setDeleteConfirmed(false);setSitesError('');setNotice('');
