@@ -364,6 +364,53 @@ mod tests{
         assert_eq!(reply_code(b"220-Welcome"),Some((220,b'-')));
         assert!(reply_code(b"220x").is_none());
     }
+    #[tokio::test]
+    async fn loopback_passive_listing_ignores_advertised_host() {
+        use tokio::net::TcpListener;
+        let server=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let data=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port=server.local_addr().unwrap().port();
+        let data_port=data.local_addr().unwrap().port();
+        let server_task=tokio::spawn(async move {
+            let (stream,_)=server.accept().await.unwrap();
+            let mut io=BufReader::new(stream);
+            io.get_mut().write_all(b"220-Welcome\r\n220 Ready\r\n").await.unwrap();
+            for (expected,response) in [
+                ("USER test\r\n","331 Password required\r\n"),
+                ("PASS synthetic\r\n","230 Login successful\r\n"),
+                ("TYPE I\r\n","200 Binary\r\n"),
+                ("PWD\r\n","257 \"/\" current\r\n"),
+                ("EPSV\r\n","500 Unsupported\r\n"),
+            ] {
+                let mut line=String::new();
+                io.read_line(&mut line).await.unwrap();
+                assert_eq!(line,expected);
+                io.get_mut().write_all(response.as_bytes()).await.unwrap();
+            }
+            let mut line=String::new();
+            io.read_line(&mut line).await.unwrap();
+            assert_eq!(line,"PASV\r\n");
+            // TEST-NET address is not dialed: actual peer is loopback.
+            let r=format!("227 Entering Passive Mode (192,0,2,99,{},{})\r\n",data_port/256,data_port%256);
+            io.get_mut().write_all(r.as_bytes()).await.unwrap();
+            let (mut socket,_)=data.accept().await.unwrap();
+            line.clear();io.read_line(&mut line).await.unwrap();
+            assert_eq!(line,"MLSD\r\n");
+            io.get_mut().write_all(b"150 Transfer\r\n").await.unwrap();
+            socket.write_all(b"type=file;size=3; test.txt\r\n").await.unwrap();
+            socket.shutdown().await.unwrap();
+            drop(socket);
+            io.get_mut().write_all(b"226 Done\r\n").await.unwrap();
+        });
+        let client=async {
+            let mut control=login("127.0.0.1".parse().unwrap(),port,"test".into(),Zeroizing::new("synthetic".into()),true,true).await.unwrap();
+            let result=control.listing().await.unwrap();
+            assert_eq!(result.entries[0].name,"test.txt");
+            assert_eq!(result.entries[0].size,Some(3));
+            server_task.await.unwrap();
+        };
+        tokio::time::timeout(Duration::from_secs(5),client).await.unwrap();
+    }
     #[test]
     fn listing_and_injection(){
         let (rows,limited)=mlsd(b"type=cdir; .\r\ntype=dir; folder\r\ntype=file;size=42; file name.txt\r\ntype=file; ../bad\r\n").unwrap();
