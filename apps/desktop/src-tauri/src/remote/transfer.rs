@@ -37,6 +37,9 @@ pub struct Request {
     remote_source: Option<String>,
     #[serde(default)]
     recursive: bool,
+    #[serde(default)]
+    resumable: bool,
+    resume_from: Option<String>,
     confirmed: bool,
 }
 
@@ -53,6 +56,8 @@ pub struct Snapshot {
     files_done: Option<usize>,
     files_total: Option<usize>,
     partial_directory: bool,
+    partial_name: Option<String>,
+    resumed_bytes: Option<u64>,
 }
 
 struct Job {
@@ -341,6 +346,153 @@ fn download(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), Err
         ctl.cleanup_warning();
     }
     result
+}
+
+// The name binds the retained local bytes to the pinned endpoint, exact paths
+// and original source metadata. No credentials or plaintext path journal.
+fn resume_prefix(info: &super::ConnectionInfo, request: &Request, size: u64, modified: u64) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"netstudio-resume-v1");
+    for value in [&info.host, &info.username, &info.fingerprint, &request.remote_path, &request.local_path] {
+        hash.update((value.len() as u64).to_le_bytes());
+        hash.update(value.as_bytes());
+    }
+    hash.update(info.port.to_le_bytes());
+    hash.update(size.to_le_bytes());
+    hash.update(modified.to_le_bytes());
+    format!(".netstudio-resume-{:x}-", hash.finalize())
+}
+
+fn valid_partial_name(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_suffix(".part"))
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok() && id.len() == 36)
+        && super::valid_name(name)
+}
+
+fn verify_prefix(
+    source: &mut impl Read,
+    previous: &mut impl Read,
+    staging: &mut impl Write,
+    length: u64,
+    ctl: &Control<'_>,
+) -> Result<(), ErrorDto> {
+    let mut remaining = length;
+    let mut remote_bytes = [0u8; 64 * 1024];
+    let mut local_bytes = [0u8; 64 * 1024];
+    while remaining > 0 {
+        ctl.check()?;
+        let count = remaining.min(remote_bytes.len() as u64) as usize;
+        source.read_exact(&mut remote_bytes[..count])
+            .map_err(|_| error("transfer", "Cannot verify remote prefix"))?;
+        previous.read_exact(&mut local_bytes[..count])
+            .map_err(|_| error("integrity", "Retained partial file changed"))?;
+        if remote_bytes[..count] != local_bytes[..count] {
+            return Err(error("integrity", "Partial file differs from remote source; resume refused"));
+        }
+        // Never modify the previous partial, even if it is a hard link.
+        staging.write_all(&local_bytes[..count])
+            .map_err(|_| local_files::fail("Cannot write verified prefix"))?;
+        remaining -= count as u64;
+        ctl.progress(length - remaining);
+    }
+    Ok(())
+}
+
+fn download_resumable(
+    sftp: &Sftp,
+    info: &super::ConnectionInfo,
+    request: &Request,
+    ctl: &Control<'_>,
+) -> Result<(), ErrorDto> {
+    let target = local_files::checked_path(&request.local_path)?;
+    let parent = target.parent().ok_or_else(|| local_files::fail("Select a destination file"))?;
+    if !local_files::existing(parent)?.is_dir() {
+        return Err(local_files::fail("Destination directory required"));
+    }
+    local_missing(&target)?;
+    super::mutations::check_parents(sftp, &request.remote_path)?;
+    let remote = Path::new(&request.remote_path);
+    let before = sftp.lstat(remote).map_err(|_| error("sftp", "Cannot inspect remote source"))?;
+    if !before.is_file() {
+        return Err(ErrorDto::validation("Resume requires a regular remote file"));
+    }
+    let total = before.size.ok_or_else(|| error("sftp", "Remote file size unavailable"))?;
+    let modified = before.mtime.ok_or_else(|| error("sftp", "Remote modification time unavailable; resume refused"))?;
+    ctl.total(total)?;
+    let prefix = resume_prefix(info, request, total, modified);
+    let mut prior = match request.resume_from.as_deref() {
+        Some(name) => {
+            if !valid_partial_name(name, &prefix) {
+                return Err(error("source_changed", "Partial name does not match current pinned server, paths or source metadata"));
+            }
+            let path = parent.join(name);
+            let meta = local_files::existing(&path)?;
+            if !meta.is_file() || meta.len() > total {
+                return Err(error("integrity", "Invalid retained partial file size or type"));
+            }
+            let file = fs::File::open(&path).map_err(|_| local_files::fail("Cannot open retained partial"))?;
+            let opened = file.metadata().map_err(|_| local_files::fail("Cannot inspect retained partial"))?;
+            if !opened.is_file() || opened.len() != meta.len() {
+                return Err(error("integrity", "Retained partial file changed"));
+            }
+            Some((file, opened.len()))
+        }
+        None => None,
+    };
+    let mut source = sftp.open(remote).map_err(|_| error("sftp", "Cannot open remote source"))?;
+    let opened = source.stat().map_err(|_| error("sftp", "Cannot inspect opened source"))?;
+    if !opened.is_file() || opened.size != Some(total) || opened.mtime != Some(modified) {
+        return Err(error("source_changed", "Remote source changed before transfer"));
+    }
+    let name = format!("{prefix}{}.part", ctl.id);
+    let temp = parent.join(&name);
+    ctl.check()?;
+    let mut staging = OpenOptions::new().write(true).create_new(true).open(&temp)
+        .map_err(|_| local_files::fail("Cannot create exclusive resumable temporary file"))?;
+    ctl.state.update(ctl.id, |s| s.partial_name = Some(name));
+    let result = (|| {
+        let offset = if let Some((previous, length)) = prior.as_mut() {
+            verify_prefix(&mut source, previous, &mut staging, *length, ctl)?;
+            *length
+        } else { 0 };
+        ctl.state.update(ctl.id, |s| s.resumed_bytes = Some(offset));
+        let rest_ctl = Control {
+            state: ctl.state, id: ctl.id, cancel: ctl.cancel, start: ctl.start,
+            base_bytes: offset, expected_size: Some(total - offset),
+        };
+        copy_exact(&mut source, &mut staging, total - offset, &rest_ctl)?;
+        staging.sync_all().map_err(|_| local_files::fail("Local file sync failed"))?;
+        let after = sftp.lstat(remote).map_err(|_| error("sftp", "Cannot recheck remote source"))?;
+        let opened_after = source.stat().map_err(|_| error("sftp", "Cannot recheck open source"))?;
+        if !after.is_file() || after.size != Some(total) || after.mtime != Some(modified)
+            || !opened_after.is_file() || opened_after.size != Some(total) || opened_after.mtime != Some(modified) {
+            return Err(error("source_changed", "Remote source changed during download"));
+        }
+        ctl.check()?;
+        Ok(())
+    })();
+    if result.is_err() && staging.sync_all().is_err() {
+        ctl.cleanup_warning();
+    }
+    drop(staging);
+    drop(prior);
+    result?;
+    local_files::existing(parent)?;
+    let meta = local_files::existing(&temp)?;
+    if !meta.is_file() || meta.len() != total {
+        return Err(error("integrity", "Temporary file size or type changed"));
+    }
+    local_missing(&target)?;
+    ctl.check()?;
+    // Publish exactly once without replacing an existing destination.
+    fs::hard_link(&temp, &target).map_err(|_| error("publish", "Cannot publish without overwrite; inspect destination"))?;
+    if fs::remove_file(&temp).is_err() {
+        ctl.cleanup_warning();
+    } else {
+        ctl.state.update(ctl.id, |s| s.partial_name = None);
+    }
+    Ok(())
 }
 
 fn verify_remote(
@@ -670,6 +822,8 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
             remote_path: tree_remote(&request.remote_path, &entry.relative),
             remote_source: request.remote_source.as_ref().map(|root| tree_remote(root, &entry.relative)),
             recursive: false,
+            resumable: false,
+            resume_from: None,
             confirmed: true,
         };
         // Recheck size against the bounded manifest before each transfer.
@@ -743,6 +897,13 @@ pub fn sftp_transfer_start(
     }
     remote_file_path(&request.remote_path)?;
     if request.recursive { super::mutations::components(&request.remote_path)?; }
+    if (request.resumable && (request.recursive || request.direction != Direction::Download))
+        || (request.resume_from.is_some() && !request.resumable) {
+        return Err(ErrorDto::validation("Resume supports explicitly selected single-file downloads only"));
+    }
+    if request.resume_from.as_ref().is_some_and(|name| name.len() > 160 || !super::valid_name(name)) {
+        return Err(ErrorDto::validation("Enter only the retained partial file name"));
+    }
     match request.direction {
         Direction::RemoteCopy => {
             let source = request
@@ -798,6 +959,8 @@ pub fn sftp_transfer_start(
                 files_done: None,
                 files_total: None,
                 partial_directory: false,
+                partial_name: None,
+                resumed_bytes: None,
             },
             cancel: cancel.clone(),
         });
@@ -825,6 +988,7 @@ pub fn sftp_transfer_start(
                 .filter(|c| c.info.id == request.connection_id)
                 .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
             if request.recursive { return transfer_tree(&connection.sftp, &request, &ctl); }
+            if request.resumable { return download_resumable(&connection.sftp, &connection.info, &request, &ctl); }
             match request.direction {
                 Direction::Upload => upload(&connection.sftp, &request, &ctl),
                 Direction::Download => download(&connection.sftp, &request, &ctl),
@@ -893,6 +1057,23 @@ mod tests {
         assert!(add_tree_entry(&mut entries, &mut total, TreeEntry { relative: "x".into(), directory: false, size: 0 }).is_err());
         let mut entries = Vec::new();
         assert!(add_tree_entry(&mut entries, &mut total, TreeEntry { relative: "x".into(), directory: false, size: MAX_BYTES + 1 }).is_err());
+    }
+    #[test]
+    fn resume_prefix_verifies_all_retained_bytes_before_continuing() {
+        let state = TransferState::default();
+        let cancel = CancellationToken::new();
+        let ctl = Control { state: &state, id: "fixture", cancel: &cancel, start: Instant::now(), base_bytes: 0, expected_size: None };
+        let mut source = &b"abcdef"[..];
+        let mut staged = Vec::new();
+        verify_prefix(&mut source, &mut &b"abc"[..], &mut staged, 3, &ctl).unwrap();
+        assert_eq!(staged, b"abc");
+        assert_eq!(source, b"def");
+        assert!(verify_prefix(&mut &b"abc"[..], &mut &b"axc"[..], &mut Vec::new(), 3, &ctl).is_err());
+        assert!(verify_prefix(&mut &b"abc"[..], &mut &b"ab"[..], &mut Vec::new(), 3, &ctl).is_err());
+        let prefix = ".netstudio-resume-fixture-";
+        assert!(valid_partial_name(&format!("{prefix}{}.part", uuid::Uuid::new_v4()), prefix));
+        assert!(!valid_partial_name("../file.part", prefix));
+        assert!(!valid_partial_name(&format!("other-{}.part", uuid::Uuid::new_v4()), prefix));
     }
     #[test]
     fn temporary_path_is_same_directory() {
