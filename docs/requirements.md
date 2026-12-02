@@ -41,3 +41,5 @@ RM-03: text editor backend source added, UTF-8 512 KiB, version/conflict checks,
 RM-03 UI: line-numbered plain editor, literal find/replace, changed-block preview, explicit Save As and replacement, unsaved guard on reload/disconnect. Syntax highlighting, exit warning and recursive search/tail remain pending; unbuilt.
 
 RM-03: recursive search and incremental log backend added. Name/content, literal/regex, depth/time/entry/file/byte/hit limits and cancellation. Log cursor and best-effort rotation detection, bounded filter. Native acceptance pending.
+
+RM-03 UI search and log following integrated into Remote Manager and file pane. Bounded logs, explicit start, hidden/busy pause, filter, rotation heuristic and cancellation for search; no persistent payload. Native tests pending.

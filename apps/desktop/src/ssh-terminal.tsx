@@ -18,6 +18,8 @@ export function SshTerminal({visible,busy,tr}:Props){
   const closing=useRef(false);
   const paused=useRef(false);
   const alive=useRef(false);
+  const busyRef=useRef(busy);
+  busyRef.current=busy;
   const [status,setStatus]=useState<'idle'|'opening'|'running'|'closing'|'paused'>('idle');
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -41,10 +43,10 @@ export function SshTerminal({visible,busy,tr}:Props){
       if(stopped)return;
       const current=id.current;
       try{
-        if(current&&closing.current){
+        if(current&&closing.current&&!busyRef.current){
           await invoke('ssh_terminal_close',{id:current});
           if(!stopped){id.current='';closing.current=false;paused.current=false;queue.current=[];setStatus('idle');terminal.writeln('\r\n[Session closed]');}
-        }else if(current&&!paused.current){
+        }else if(current&&!paused.current&&!busyRef.current){
           const sent=queue.current.slice(0,4096);
           const requested=resize.current;
           const reply=await invoke<Reply>('ssh_terminal_exchange',{request:{id:current,input:sent,size:requested}});

@@ -6,14 +6,14 @@ type Listing={path:string;parent?:string|null;rows:Entry[];truncated:boolean;ski
 type Snapshot={id:string;state:string;bytes:number;total:number|null;elapsedMs:number;message:string|null;cleanupWarning:boolean};
 type Direction='upload'|'download';
 type Plan={direction:Direction;localPath:string;remotePath:string};
-type Props={connectionId:string;busy:boolean;onBusy:(busy:boolean)=>void;openEditor:(path:string)=>void;tr:(ru:string,en:string)=>string};
+type Props={connectionId:string;busy:boolean;onBusy:(busy:boolean)=>void;openEditor:(path:string)=>void;openLog:(path:string)=>void;tr:(ru:string,en:string)=>string};
 const active=(s:Snapshot|null)=>!!s&&['running','cancelling'].includes(s.state);
 const sort=(rows:Entry[],q:string)=>rows.filter(row=>row.name.toLocaleLowerCase().includes(q.toLocaleLowerCase())).sort((a,b)=>Number(b.kind==='directory')-Number(a.kind==='directory')||a.name.localeCompare(b.name));
 const posixJoin=(base:string,name:string)=>base.replace(/\/+$/,'')+'/'+name;
 const windowsJoin=(base:string,name:string)=>base.replace(/[\\/]+$/,'')+'\\'+name;
 const bytes=(n:number|null)=>n===null?'—':n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
 
-export function FileManager({connectionId,busy,onBusy,openEditor,tr}:Props){
+export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Props){
   const [localPath,setLocalPath]=useState('');
   const [remotePath,setRemotePath]=useState('/');
   const [local,setLocal]=useState<Listing|null>(null);
@@ -125,6 +125,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,tr}:Props){
         <td>{row.kind==='directory'?tr('Каталог','Directory'):row.kind==='file'?tr('Файл','File'):row.kind==='symlink'?tr('Ссылка','Link'):row.kind}</td><td>{bytes(row.size)}</td>{!isLocal&&<td className="mono">{row.permissions??'—'}</td>}
       </tr>)}</tbody></table></div>
       {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openEditor(posixJoin(listing.path,selection.name))}>{tr('Открыть в редакторе','Open in editor')}</button>}
+      {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openLog(posixJoin(listing.path,selection.name))}>{tr('Наблюдать лог','Follow log')}</button>}
       {selection?.kind==='directory'&&<button disabled={blocked} onClick={()=>void list(isLocal?selection.path??path:posixJoin(listing?.path??path,selection.name))}>{tr('Открыть выбранный каталог','Open selected directory')}</button>}
     </section>;
   }

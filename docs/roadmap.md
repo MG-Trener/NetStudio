@@ -48,3 +48,5 @@ E2 editor backend: bounded UTF-8, LF/CRLF/BOM preservation, content+metadata ver
 E2 editor UI: plain text source with line numbers, literal search and replace, bounded changed-block comparison, explicit Save As or replace with backup, unsaved draft guard on disconnect and reload, uncertain-save lock. Integrated from remote file pane and preview. Syntax highlighting, app-exit draft warning, recursive search and tail pending. Source only.
 
 E2 read-only tools backend: bounded recursive name/content search, literal/regex, cancellation/progress, UTF-8 content, explicit root; incremental SFTP log reads with offset/content-anchor rotation detection and bounded Rust regex filtering. No shell execution; source only.
+
+E2 search/log UI: explicit scoped name/content search, plain/regex/case, progress/cancel/partial results, content hits open editor. Log viewer with manual start/restart/pause/resume, bounded UTF-8 streaming decode and display, Rust text/regex filter, auto-scroll and visible rotation/skip counters; pause reads when hidden/busy. File pane launches log viewer. Terminal polling pauses during other remote jobs. Source only.

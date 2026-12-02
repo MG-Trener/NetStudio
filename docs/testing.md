@@ -53,3 +53,5 @@ Editor source tests authored for UTF-8/BOM/line-ending roundtrip, binary/mixed r
 Editor UI and pure helper tests authored (changed block, literal replacement, wrap search). No build/test run. Need native test for draft lifecycle, exact bytes after Save As/replace, permission/rename failure and conflict handling; no actual remote edits performed. Syntax highlighting and app-exit dirty confirmation remain pending.
 
 Search/tail backend source: matcher/path/hash tests authored, unrun. Require VM tests for directory EOF, UTF-8 paths, unreadable entries, symlinks/races, all caps and cancellation, append/truncate/replace/rotation including same-anchor caveat and partial UTF-8 reads. No build per owner.
+
+Search/log UI source and bounded log buffer tests authored, not run. Test pause/resume while a poll is in flight, hidden tabs, UTF-8 chunk boundaries, regex errors, rotation, caps, session contention and reconnect. No build or live server interaction.
