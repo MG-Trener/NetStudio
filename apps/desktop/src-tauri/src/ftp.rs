@@ -109,7 +109,7 @@ impl Control {
     async fn command(&mut self, command: &str, argument: Option<&str>) -> Result<Response, ErrorDto> {
         let mut line = Zeroizing::new(command.to_owned());
         if let Some(value) = argument {
-            if !safe(value, 2048) { return Err(ErrorDto::validation("Invalid FTP argument")); }
+            if !(safe(value, 2048) || command == "PASS" && value.is_empty()) { return Err(ErrorDto::validation("Invalid FTP argument")); }
             line.push(' ');
             line.push_str(value);
         }
@@ -224,8 +224,7 @@ async fn login(host: IpAddr, port: u16, username: String, password: Zeroizing<St
     } else if greeting.code!=220 { return Err(fail("FTP greeting refused")); }
     let user=control.command("USER",Some(&username)).await?;
     if user.code==331 {
-        // Empty password is represented by PASS without an argument.
-        control.require("PASS",(!password.is_empty()).then_some(password.as_str()),&[230]).await?;
+        control.require("PASS",Some(password.as_str()),&[230]).await?;
     } else if user.code!=230 { return Err(fail("FTP authentication refused")); }
     drop(password);
     control.require("TYPE",Some("I"),&[200]).await?;
@@ -326,6 +325,10 @@ async fn execute(slot: &mut Option<Control>, request: Request) -> Result<Reply,E
 
 #[tauri::command]
 pub async fn ftp_action(request: Request,state:State<'_,FtpState>)->Result<Reply,ErrorDto>{
+    run_action(state,async {Ok(request)}).await
+}
+
+pub(crate) async fn run_action(state:State<'_,FtpState>,request:impl std::future::Future<Output=Result<Request,ErrorDto>>+Send)->Result<Reply,ErrorDto>{
     let mut session=state.session.try_lock().map_err(|_|ErrorDto{code:"conflict",message:"FTP operation already running",retryable:true})?;
     let token=CancellationToken::new();
     {
@@ -336,7 +339,7 @@ pub async fn ftp_action(request: Request,state:State<'_,FtpState>)->Result<Reply
     let outcome=tokio::select!{
         biased;
         _=token.cancelled()=>Err(ErrorDto{code:"cancelled",message:"FTP operation cancelled; transfer outcome may be uncertain",retryable:true}),
-        r=tokio::time::timeout(Duration::from_secs(60),execute(&mut session,request))=>match r{
+        r=tokio::time::timeout(Duration::from_secs(60),async {let request=request.await?;execute(&mut session,request).await})=>match r{
             Ok(result)=>result,
             Err(_)=>Err(ErrorDto{code:"timeout",message:"FTP operation timed out; transfer outcome may be uncertain",retryable:true})
         }
