@@ -259,7 +259,7 @@ pub async fn sftp_editor_open(
     state: State<'_, RemoteState>,
 ) -> Result<Document, ErrorDto> {
     file_path(&path)?;
-    with_remote(state.inner().clone(), move |connection| {
+    with_remote(state.inner().clone(), connection_id.clone(), move |connection| {
         let connection = connection
             .as_ref()
             .filter(|c| c.info.id == connection_id)

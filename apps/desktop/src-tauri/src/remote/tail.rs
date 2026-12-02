@@ -129,7 +129,7 @@ pub async fn remote_tail_read(
     {
         return Err(ErrorDto::validation("Invalid log cursor"));
     }
-    with_remote(state.inner().clone(), move |connection| {
+    with_remote(state.inner().clone(), request.connection_id.clone(), move |connection| {
         let connection = connection
             .as_ref()
             .filter(|c| c.info.id == request.connection_id)

@@ -65,6 +65,10 @@ impl TransferState {
         }
     }
 
+    pub(super) fn is_active(&self) -> bool {
+        self.0.lock().map(|g| g.as_ref().is_some_and(|j| matches!(j.snapshot.state, "running" | "cancelling"))).unwrap_or(true)
+    }
+
     pub fn stop_on_exit(&self) {
         if let Ok(guard) = self.0.lock() {
             if let Some(job) = guard.as_ref() {
@@ -452,8 +456,9 @@ fn copy_remote(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn sftp_transfer_get(state: State<'_, TransferState>) -> Result<Option<Snapshot>, ErrorDto> {
-    let guard = state
+pub fn sftp_transfer_get(connection_id: String, remote: State<'_, RemoteState>) -> Result<Option<Snapshot>, ErrorDto> {
+    let slot = remote.slot(&connection_id)?;
+    let guard = slot.transfer
         .0
         .lock()
         .map_err(|_| error("internal", "Transfer state unavailable"))?;
@@ -461,8 +466,9 @@ pub fn sftp_transfer_get(state: State<'_, TransferState>) -> Result<Option<Snaps
 }
 
 #[tauri::command]
-pub fn sftp_transfer_cancel(id: String, state: State<'_, TransferState>) -> Result<(), ErrorDto> {
-    let mut guard = state
+pub fn sftp_transfer_cancel(connection_id: String, id: String, remote: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+    let slot = remote.slot(&connection_id)?;
+    let mut guard = slot.transfer
         .0
         .lock()
         .map_err(|_| error("internal", "Transfer state unavailable"))?;
@@ -479,7 +485,6 @@ pub fn sftp_transfer_cancel(id: String, state: State<'_, TransferState>) -> Resu
 #[tauri::command]
 pub fn sftp_transfer_start(
     request: Request,
-    state: State<'_, TransferState>,
     remote: State<'_, RemoteState>,
 ) -> Result<String, ErrorDto> {
     if !request.confirmed {
@@ -507,8 +512,11 @@ pub fn sftp_transfer_start(
             local_files::checked_path(&request.local_path)?;
         }
     }
-    let state = state.inner().clone();
-    let remote = remote.inner().clone();
+    let slot = remote.slot(&request.connection_id)?;
+    let state = slot.transfer.clone();
+    // Hold the connection while registering the job, preventing disconnect races.
+    let connection_guard = slot.connection.try_lock().map_err(|_| error("busy", "SSH session busy; retry operation"))?;
+    if connection_guard.is_none() { return Err(error("disconnected", "SSH connection closed")); }
     let id = uuid::Uuid::new_v4().to_string();
     let cancel = CancellationToken::new();
     {
@@ -535,6 +543,7 @@ pub fn sftp_transfer_start(
             cancel: cancel.clone(),
         });
     }
+    drop(connection_guard);
     let task_id = id.clone();
     tauri::async_runtime::spawn(async move {
         let worker_state = state.clone();
@@ -548,9 +557,7 @@ pub fn sftp_transfer_start(
                 start,
             };
             ctl.check()?;
-            let guard = remote
-                .0
-                .try_lock()
+            let guard = slot.connection.try_lock()
                 .map_err(|_| error("busy", "SSH session busy; retry transfer"))?;
             let connection = guard
                 .as_ref()

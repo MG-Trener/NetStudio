@@ -3,6 +3,7 @@ use netstudio_core::ErrorDto;
 use serde::{Deserialize, Serialize};
 use ssh2::{Channel, ErrorCode, ExtendedData, HashType, Session, Sftp};
 use std::{
+    collections::HashMap,
     io::{ErrorKind, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
     path::Path,
@@ -58,8 +59,42 @@ struct Connection {
     session: Session,
 }
 
+const MAX_CONNECTIONS: usize = 8;
+
+struct ConnectionSlot {
+    connection: Mutex<Option<Connection>>,
+    transfer: transfer::TransferState,
+    search: search::SearchState,
+}
+
 #[derive(Clone, Default)]
-pub struct RemoteState(Arc<Mutex<Option<Connection>>>);
+pub struct RemoteState {
+    slots: Arc<Mutex<HashMap<String, Arc<ConnectionSlot>>>>,
+    connect_gate: Arc<Mutex<()>>,
+}
+
+impl RemoteState {
+    fn slot(&self, id: &str) -> Result<Arc<ConnectionSlot>, ErrorDto> {
+        if uuid::Uuid::parse_str(id).is_err() {
+            return Err(ErrorDto::validation("Invalid SSH connection ID"));
+        }
+        self.slots
+            .lock()
+            .map_err(|_| error("internal", "SSH registry unavailable"))?
+            .get(id)
+            .cloned()
+            .ok_or_else(|| error("disconnected", "SSH connection closed"))
+    }
+
+    pub fn stop_on_exit(&self) {
+        if let Ok(slots) = self.slots.lock() {
+            for slot in slots.values() {
+                slot.transfer.stop_on_exit();
+                slot.search.stop_on_exit();
+            }
+        }
+    }
+}
 
 #[derive(Serialize)]
 pub struct Entry {
@@ -180,12 +215,12 @@ fn valid_name(name: &str) -> bool {
 
 async fn with_remote<T: Send + 'static>(
     state: RemoteState,
+    connection_id: String,
     op: impl FnOnce(&mut Option<Connection>) -> Result<T, ErrorDto> + Send + 'static,
 ) -> Result<T, ErrorDto> {
     tokio::task::spawn_blocking(move || {
-        let mut guard = state
-            .0
-            .try_lock()
+        let slot = state.slot(&connection_id)?;
+        let mut guard = slot.connection.try_lock()
             .map_err(|_| error("busy", "Another remote operation is active"))?;
         op(&mut guard)
     })
@@ -198,13 +233,14 @@ pub async fn ssh_fingerprint(
     endpoint: Endpoint,
     state: State<'_, RemoteState>,
 ) -> Result<String, ErrorDto> {
-    with_remote(state.inner().clone(), move |connection| {
-        if connection.is_some() {
-            return Err(error("busy", "Disconnect the current SSH session first"));
-        }
+    let remote = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let _gate = remote.connect_gate.try_lock()
+            .map_err(|_| error("busy", "Another SSH connection is opening"))?;
         fingerprint(&handshake(&endpoint)?)
     })
     .await
+    .map_err(|_| error("internal", "SSH fingerprint worker failed"))?
 }
 
 pub(crate) fn valid_username(value: &str) -> bool {
@@ -222,9 +258,11 @@ pub(crate) async fn connect_verified(
     password: Zeroizing<String>,
     expected: String,
 ) -> Result<ConnectionInfo, ErrorDto> {
-    with_remote(state, move |connection| {
-        if connection.is_some() {
-            return Err(error("busy", "Disconnect the current SSH session first"));
+    tokio::task::spawn_blocking(move || {
+        let _gate = state.connect_gate.try_lock()
+            .map_err(|_| error("busy", "Another SSH connection is opening"))?;
+        if state.slots.lock().map_err(|_| error("internal", "SSH registry unavailable"))?.len() >= MAX_CONNECTIONS {
+            return Err(error("busy", "At most eight SSH connections are allowed"));
         }
         if !valid_fingerprint(&expected)
             || !valid_username(&username)
@@ -253,15 +291,19 @@ pub(crate) async fn connect_verified(
             username,
             fingerprint: actual,
         };
-        *connection = Some(Connection {
-            info: info.clone(),
-            sftp,
-            shell: None,
-            session,
+        let slot = Arc::new(ConnectionSlot {
+            connection: Mutex::new(Some(Connection {
+                info: info.clone(), sftp, shell: None, session,
+            })),
+            transfer: transfer::TransferState::default(),
+            search: search::SearchState::default(),
         });
+        state.slots.lock().map_err(|_| error("internal", "SSH registry unavailable"))?
+            .insert(info.id.clone(), slot);
         Ok(info)
     })
     .await
+    .map_err(|_| error("internal", "SSH connection worker failed"))?
 }
 
 #[tauri::command]
@@ -286,26 +328,34 @@ pub async fn ssh_connect(
 }
 
 #[tauri::command]
-pub async fn ssh_disconnect(state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
-    with_remote(state.inner().clone(), |connection| {
-        *connection = None;
+pub async fn ssh_disconnect(connection_id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+    let remote = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let slot = remote.slot(&connection_id)?;
+        let mut guard = slot.connection.try_lock()
+            .map_err(|_| error("busy", "Remote operation is active on this connection"))?;
+        if slot.transfer.is_active() || slot.search.is_active() {
+            return Err(error("busy", "Finish or cancel this connection's active jobs"));
+        }
+        let connection = guard.take();
+        remote.slots.lock().map_err(|_| error("internal", "SSH registry unavailable"))?.remove(&connection_id);
+        drop(guard);
+        drop(connection);
         Ok(())
-    })
-    .await
+    }).await.map_err(|_| error("internal", "SSH disconnect worker failed"))?
 }
 
 #[tauri::command]
-pub async fn ssh_status(state: State<'_, RemoteState>) -> Result<Option<ConnectionInfo>, ErrorDto> {
-    with_remote(state.inner().clone(), |connection| {
+pub async fn ssh_status(connection_id: String, state: State<'_, RemoteState>) -> Result<Option<ConnectionInfo>, ErrorDto> {
+    with_remote(state.inner().clone(), connection_id, |connection| {
         Ok(connection.as_ref().map(|c| c.info.clone()))
-    })
-    .await
+    }).await
 }
 
 #[tauri::command]
-pub async fn sftp_list(path: String, state: State<'_, RemoteState>) -> Result<Listing, ErrorDto> {
+pub async fn sftp_list(connection_id: String, path: String, state: State<'_, RemoteState>) -> Result<Listing, ErrorDto> {
     validate_path(&path)?;
-    with_remote(state.inner().clone(), move |connection| {
+    with_remote(state.inner().clone(), connection_id, move |connection| {
         let connection = connection
             .as_ref()
             .ok_or_else(|| error("disconnected", "Connect first"))?;
@@ -366,11 +416,12 @@ pub async fn sftp_list(path: String, state: State<'_, RemoteState>) -> Result<Li
 
 #[tauri::command]
 pub async fn sftp_preview(
+    connection_id: String,
     path: String,
     state: State<'_, RemoteState>,
 ) -> Result<Preview, ErrorDto> {
     validate_path(&path)?;
-    with_remote(state.inner().clone(), move |connection| {
+    with_remote(state.inner().clone(), connection_id, move |connection| {
         let connection = connection
             .as_ref()
             .ok_or_else(|| error("disconnected", "Connect first"))?;
@@ -435,6 +486,8 @@ fn valid_terminal_size(size: TerminalSize) -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TerminalExchange {
+    #[serde(rename = "connectionId")]
+    connection_id: String,
     id: String,
     input: Vec<u8>,
     size: Option<TerminalSize>,
@@ -449,13 +502,14 @@ pub struct TerminalReply {
 
 #[tauri::command]
 pub async fn ssh_terminal_open(
+    connection_id: String,
     size: TerminalSize,
     state: State<'_, RemoteState>,
 ) -> Result<String, ErrorDto> {
     if !valid_terminal_size(size) {
         return Err(ErrorDto::validation("Invalid terminal dimensions"));
     }
-    with_remote(state.inner().clone(), move |connection| {
+    with_remote(state.inner().clone(), connection_id, move |connection| {
         let connection = connection
             .as_mut()
             .ok_or_else(|| error("disconnected", "Connect first"))?;
@@ -494,7 +548,7 @@ pub async fn ssh_terminal_exchange(
         return Err(ErrorDto::validation("Terminal input or size exceeds limit"));
     }
     let input = Zeroizing::new(request.input);
-    with_remote(state.inner().clone(), move |connection| {
+    with_remote(state.inner().clone(), request.connection_id, move |connection| {
         let connection = connection
             .as_mut()
             .ok_or_else(|| error("disconnected", "Connect first"))?;
@@ -543,8 +597,8 @@ pub async fn ssh_terminal_exchange(
 }
 
 #[tauri::command]
-pub async fn ssh_terminal_close(id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
-    with_remote(state.inner().clone(), move |connection| {
+pub async fn ssh_terminal_close(connection_id: String, id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+    with_remote(state.inner().clone(), connection_id, move |connection| {
         let Some(connection) = connection.as_mut() else {
             return Ok(());
         };

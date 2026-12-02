@@ -79,6 +79,10 @@ impl SearchState {
         }
     }
 
+    pub(super) fn is_active(&self) -> bool {
+        self.0.lock().map(|g| g.as_ref().is_some_and(|j| matches!(j.snapshot.state, "running" | "cancelling"))).unwrap_or(true)
+    }
+
     pub fn stop_on_exit(&self) {
         if let Ok(guard) = self.0.lock() {
             if let Some(job) = guard.as_ref() {
@@ -349,8 +353,9 @@ fn walk(
 }
 
 #[tauri::command]
-pub fn remote_search_get(state: State<'_, SearchState>) -> Result<Option<Snapshot>, ErrorDto> {
-    let guard = state
+pub fn remote_search_get(connection_id: String, remote: State<'_, RemoteState>) -> Result<Option<Snapshot>, ErrorDto> {
+    let slot = remote.slot(&connection_id)?;
+    let guard = slot.search
         .0
         .lock()
         .map_err(|_| error("internal", "Search state unavailable"))?;
@@ -358,8 +363,9 @@ pub fn remote_search_get(state: State<'_, SearchState>) -> Result<Option<Snapsho
 }
 
 #[tauri::command]
-pub fn remote_search_cancel(id: String, state: State<'_, SearchState>) -> Result<(), ErrorDto> {
-    let mut guard = state
+pub fn remote_search_cancel(connection_id: String, id: String, remote: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+    let slot = remote.slot(&connection_id)?;
+    let mut guard = slot.search
         .0
         .lock()
         .map_err(|_| error("internal", "Search state unavailable"))?;
@@ -376,7 +382,6 @@ pub fn remote_search_cancel(id: String, state: State<'_, SearchState>) -> Result
 #[tauri::command]
 pub fn remote_search_start(
     request: Request,
-    state: State<'_, SearchState>,
     remote: State<'_, RemoteState>,
 ) -> Result<String, ErrorDto> {
     absolute(&request.root)?;
@@ -384,8 +389,11 @@ pub fn remote_search_start(
         return Err(ErrorDto::validation("Confirm search root and depth 0–12"));
     }
     let matcher = pattern(&request.query, request.regex, request.case_sensitive)?;
-    let state = state.inner().clone();
-    let remote = remote.inner().clone();
+    let slot = remote.slot(&request.connection_id)?;
+    let state = slot.search.clone();
+    // Hold the connection while registering the job, preventing disconnect races.
+    let connection_guard = slot.connection.try_lock().map_err(|_| error("busy", "SSH session busy; retry operation"))?;
+    if connection_guard.is_none() { return Err(error("disconnected", "SSH connection closed")); }
     let id = uuid::Uuid::new_v4().to_string();
     let cancel = CancellationToken::new();
     let mut snapshot = Snapshot {
@@ -415,6 +423,7 @@ pub fn remote_search_start(
             cancel: cancel.clone(),
         });
     }
+    drop(connection_guard);
     let task_id = id.clone();
     tauri::async_runtime::spawn(async move {
         let worker = state.clone();
@@ -427,9 +436,7 @@ pub fn remote_search_start(
                 start: Instant::now(),
             };
             let result = (|| {
-                let guard = remote
-                    .0
-                    .try_lock()
+                let guard = slot.connection.try_lock()
                     .map_err(|_| error("busy", "SSH session busy; retry search"))?;
                 let connection = guard
                     .as_ref()

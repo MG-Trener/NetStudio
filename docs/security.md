@@ -25,3 +25,5 @@ Helper prototype has no privileged IPC or live CLI. Optional experimental native
 Firewall read-only first slice, exact one-port inbound allow proposal, explicit profile and restricted source (LocalSubnet or private /24–/32), no arbitrary command or mutation. ActiveStore evidence not effective policy solver; no ownership implied by proposed ID. No global disable or bypass.
 
 xterm renders dynamic CSS for ANSI and cell measurements. Allow inline CSS only; Tauri asset CSP modification disabled specifically for style directives, not script-src. Local assets, IPC connection restrictions and script-src self retained. No remote HTML injection. Packaged WebView2 validation pending.
+
+Every remote operation now selects explicit connection UUID; no global active target. Per-connection jobs, no cross-session fallback. Max 8 open connections, serialized connection establishment, no auto credential replay. Same-connection mutex still serializes SFTP and shell operations.

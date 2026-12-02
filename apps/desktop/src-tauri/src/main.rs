@@ -239,8 +239,6 @@ fn main() {
         .manage(rdap::RdapState::default())
         .manage(trace::TraceState::default())
         .manage(remote::RemoteState::default())
-        .manage(remote::transfer::TransferState::default())
-        .manage(remote::search::SearchState::default())
         .manage(profiles::ProfileState::default())
         .manage(adapt::AdaptState::default())
         .manage(firewall::FirewallState::default())
@@ -343,9 +341,7 @@ fn main() {
                 app.state::<trace::TraceState>().stop_on_exit();
                 app.state::<adapt::discovery::DiscoveryState>()
                     .stop_on_exit();
-                app.state::<remote::transfer::TransferState>()
-                    .stop_on_exit();
-                app.state::<remote::search::SearchState>().stop_on_exit();
+                app.state::<remote::RemoteState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {
                     if let Some(running) = guard.as_ref() {
