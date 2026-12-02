@@ -47,3 +47,5 @@ RM-03 UI search and log following integrated into Remote Manager and file pane. 
 RM-03: remote mkdir, rename/move and nonrecursive deletion source added. No root/link mutation, recursive delete or overwrite. Exact selected path and metadata preconditions; native acceptance pending.
 
 RM-03/R04: remote mutation UI, explicit confirmation, and bounded sequential transfer queue (32). Queue only within current session, stop on failure/cancel, no resume or persistence. Local mutations and same-side copy pending.
+
+RM-03/R04: Windows local mutation backend and same-server SFTP file copy added; explicit confirmation, local metadata checks, no overwrite or recursion, SHA256 copy read-back. Cross-volume local move, local copy, recursive copy and resume pending. Source only.

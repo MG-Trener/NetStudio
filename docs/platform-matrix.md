@@ -42,3 +42,5 @@ Remote text editor via libssh2 SFTP source added; Windows UI/remote Debian behav
 Remote recursive search and log polling use authenticated SFTP only; no remote grep/find/tail command, no extra permissions. Unbuilt.
 
 Remote SFTP mutation source for Debian: mkdir, rename/move and nonrecursive delete, server permissions apply; Windows client integration pending verification.
+
+Windows local mutations use unprivileged filesystem APIs and MoveFileExW with flags 0. Debian same-server copy via SFTP streaming through client memory; no remote shell and no local file staging. Native checks pending.

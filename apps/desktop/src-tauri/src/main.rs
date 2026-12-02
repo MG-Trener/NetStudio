@@ -289,6 +289,7 @@ fn main() {
             remote::tail::remote_log_filter,
             local_files::local_home,
             local_files::local_list,
+            local_files::local_mutate,
             remote::transfer::sftp_transfer_start,
             remote::transfer::sftp_transfer_get,
             remote::transfer::sftp_transfer_cancel,

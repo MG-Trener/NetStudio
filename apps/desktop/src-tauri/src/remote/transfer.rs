@@ -2,6 +2,7 @@ use super::{error, validate_path, RemoteState};
 use crate::local_files;
 use netstudio_core::ErrorDto;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use ssh2::{OpenFlags, OpenType, RenameFlags, Sftp, ErrorCode};
 use std::{fs::{self, OpenOptions}, io::{Read, Write}, path::Path, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use tauri::State;
@@ -12,7 +13,7 @@ const DEADLINE: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Direction { Upload, Download }
+enum Direction { Upload, Download, RemoteCopy }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -21,6 +22,7 @@ pub struct Request {
     direction: Direction,
     local_path: String,
     remote_path: String,
+    remote_source: Option<String>,
     confirmed: bool,
 }
 
@@ -84,15 +86,17 @@ impl Control<'_> {
     fn cleanup_warning(&self) { self.state.update(self.id, |s| s.cleanup_warning = true); }
 }
 
-fn copy_exact(reader: &mut impl Read, writer: &mut impl Write, total: u64, ctl: &Control<'_>) -> Result<(), ErrorDto> {
+fn copy_exact(reader: &mut impl Read, writer: &mut impl Write, total: u64, ctl: &Control<'_>) -> Result<[u8; 32], ErrorDto> {
     ctl.total(total)?;
     let mut bytes = 0u64;
+    let mut digest = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
         ctl.check()?;
         let n = reader.read(&mut buffer).map_err(|_| error("transfer", "Source read failed"))?;
         if n == 0 { break; }
         if bytes + n as u64 > total { return Err(error("source_changed", "Source size changed during transfer")); }
+        digest.update(&buffer[..n]);
         let mut offset = 0;
         while offset < n {
             ctl.check()?;
@@ -105,7 +109,8 @@ fn copy_exact(reader: &mut impl Read, writer: &mut impl Write, total: u64, ctl: 
     }
     if bytes != total { return Err(error("source_changed", "Source size changed during transfer")); }
     writer.flush().map_err(|_| error("transfer", "Destination flush failed"))?;
-    ctl.check()
+    ctl.check()?;
+    Ok(digest.finalize().into())
 }
 
 fn remote_missing(sftp: &Sftp, path: &Path) -> Result<(), ErrorDto> {
@@ -203,6 +208,81 @@ fn download(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), Err
     result
 }
 
+
+fn verify_remote(sftp: &Sftp, path: &Path, total: u64, expected: [u8; 32], ctl: &Control<'_>) -> Result<(), ErrorDto> {
+    let stat = sftp.lstat(path).map_err(|_| error("integrity", "Cannot inspect temporary remote file"))?;
+    if !stat.is_file() || stat.size != Some(total) {
+        return Err(error("integrity", "Temporary file type or size mismatch"));
+    }
+    let mut file = sftp.open(path).map_err(|_| error("integrity", "Cannot read temporary remote file"))?;
+    let mut digest = Sha256::new();
+    let mut bytes = 0u64;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        ctl.check()?;
+        let n = file.read(&mut buffer).map_err(|_| error("integrity", "Remote verification read failed"))?;
+        if n == 0 { break; }
+        bytes += n as u64;
+        if bytes > total { return Err(error("integrity", "Temporary file grew during verification")); }
+        digest.update(&buffer[..n]);
+    }
+    file.close().map_err(|_| error("integrity", "Remote verification close failed"))?;
+    let actual: [u8; 32] = digest.finalize().into();
+    if bytes != total || actual != expected {
+        return Err(error("integrity", "SHA-256 verification failed"));
+    }
+    Ok(())
+}
+
+fn copy_remote(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), ErrorDto> {
+    let source_name = request.remote_source.as_deref().ok_or_else(|| ErrorDto::validation("Remote source required"))?;
+    let target_name = &request.remote_path;
+    super::mutations::check_parents(sftp, source_name)?;
+    super::mutations::check_parents(sftp, target_name)?;
+    let source_path = Path::new(source_name);
+    let target = Path::new(target_name);
+    let before = sftp.lstat(source_path).map_err(|_| error("sftp", "Cannot inspect copy source"))?;
+    if !before.is_file() { return Err(ErrorDto::validation("Copy requires a regular file")); }
+    let total = before.size.ok_or_else(|| error("sftp", "Copy source size unavailable"))?;
+    ctl.total(total)?;
+    remote_missing(sftp, target)?;
+    let mut source = sftp.open(source_path).map_err(|_| error("sftp", "Cannot open copy source"))?;
+    let opened = source.stat().map_err(|_| error("sftp", "Cannot inspect open copy source"))?;
+    if !opened.is_file() || opened.size != before.size || opened.mtime != before.mtime {
+        return Err(error("source_changed", "Copy source changed"));
+    }
+    let temp_name = remote_temp(target_name, ctl.id);
+    let temp = Path::new(&temp_name);
+    ctl.check()?;
+    let mut file = sftp.open_mode(temp, OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE, 0o600, OpenType::File)
+        .map_err(|_| error("sftp", "Cannot create exclusive remote copy temporary file"))?;
+    let result = (|| {
+        let permissions = file.stat().map_err(|_| error("sftp", "Cannot inspect temporary permissions"))?;
+        if !permissions.is_file() || permissions.perm.is_none_or(|p| p & 0o077 != 0) {
+            return Err(error("permissions", "Copy temporary file is not private"));
+        }
+        let digest = copy_exact(&mut source, &mut file, total, ctl)?;
+        file.close().map_err(|_| error("sftp", "Copy temporary file close failed"))?;
+        source.close().map_err(|_| error("sftp", "Copy source close failed"))?;
+        verify_remote(sftp, temp, total, digest, ctl)?;
+        let after = sftp.lstat(source_path).map_err(|_| error("sftp", "Cannot recheck copy source"))?;
+        if !after.is_file() || after.size != before.size || after.mtime != before.mtime {
+            return Err(error("source_changed", "Copy source changed during transfer"));
+        }
+        super::mutations::check_parents(sftp, target_name)?;
+        remote_missing(sftp, target)?;
+        ctl.check()?;
+        sftp.rename(temp, target, Some(RenameFlags::empty()))
+            .map_err(|_| error("publish", "Remote copy rename not confirmed; inspect both paths before retry"))
+    })();
+    drop(file);
+    if let Err(ref e) = result {
+        // Leave possible temp for inspection if publication was ambiguous.
+        if e.code == "publish" || sftp.unlink(temp).is_err() { ctl.cleanup_warning(); }
+    }
+    result
+}
+
 #[tauri::command]
 pub fn sftp_transfer_get(state: State<'_, TransferState>) -> Result<Option<Snapshot>, ErrorDto> {
     let guard = state.0.lock().map_err(|_| error("internal", "Transfer state unavailable"))?;
@@ -222,8 +302,21 @@ pub fn sftp_transfer_cancel(id: String, state: State<'_, TransferState>) -> Resu
 #[tauri::command]
 pub fn sftp_transfer_start(request: Request, state: State<'_, TransferState>, remote: State<'_, RemoteState>) -> Result<String, ErrorDto> {
     if !request.confirmed { return Err(ErrorDto::validation("Confirm both source and destination")); }
-    local_files::checked_path(&request.local_path)?;
     remote_file_path(&request.remote_path)?;
+    match request.direction {
+        Direction::RemoteCopy => {
+            let source = request.remote_source.as_deref().ok_or_else(|| ErrorDto::validation("Remote source required"))?;
+            super::mutations::components(source)?;
+            super::mutations::components(&request.remote_path)?;
+            if source == request.remote_path || !request.local_path.is_empty() {
+                return Err(ErrorDto::validation("Copy requires distinct remote paths and no local path"));
+            }
+        }
+        _ => {
+            if request.remote_source.is_some() { return Err(ErrorDto::validation("Unexpected remote source")); }
+            local_files::checked_path(&request.local_path)?;
+        }
+    }
     let state = state.inner().clone();
     let remote = remote.inner().clone();
     let id = uuid::Uuid::new_v4().to_string();
@@ -249,6 +342,7 @@ pub fn sftp_transfer_start(request: Request, state: State<'_, TransferState>, re
             match request.direction {
                 Direction::Upload => upload(&connection.sftp, &request, &ctl),
                 Direction::Download => download(&connection.sftp, &request, &ctl),
+                Direction::RemoteCopy => copy_remote(&connection.sftp, &request, &ctl),
             }
         }).await.unwrap_or_else(|_| Err(error("internal", "Transfer worker failed")));
         state.update(&task_id, |s| {

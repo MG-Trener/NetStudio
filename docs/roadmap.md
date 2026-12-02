@@ -54,3 +54,5 @@ E2 search/log UI: explicit scoped name/content search, plain/regex/case, progres
 E2 remote file mutations: explicit mkdir (0700), no-overwrite rename/move, permanent single-file or empty-directory deletion with exact path typed confirmation, expected source type/size/mtime and parent checks. Source only.
 
 E2 mutation UI and sequential transfer queue: remote file/directory create, move/rename/delete review, exact delete path, refresh after response; up to 32 confirmed upload/download plans in memory, sequential execution, stop on failure/cancel/cleanup warning, no automatic retry. Local mutation and same-server copy still pending. No build.
+
+E2 local Windows file operations (mkdir, no-overwrite move, single regular file/empty directory delete) and Debian-to-Debian regular file copy via bounded SFTP streaming through client memory, no local disk staging, SHA256 temporary read-back, cancellation. No build.

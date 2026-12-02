@@ -10,6 +10,7 @@ pub struct LocalEntry {
     pub path: String,
     pub kind: &'static str,
     pub size: Option<u64>,
+    pub modified: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -110,11 +111,148 @@ pub async fn local_list(path: String) -> Result<LocalListing, ErrorDto> {
             if !safe_component(&name) { result.skipped += 1; continue; }
             let Ok(meta) = fs::symlink_metadata(&full) else { result.skipped += 1; continue };
             let kind = if is_link(&meta) { "symlink" } else if meta.is_dir() { "directory" } else if meta.is_file() { "file" } else { "other" };
-            result.rows.push(LocalEntry {name, path:raw.to_owned(), kind, size:meta.is_file().then_some(meta.len())});
+            result.rows.push(LocalEntry {name, path:raw.to_owned(), kind, size:meta.is_file().then_some(meta.len()), modified:modified_ms(&meta)});
         }
         result.truncated = true;
         Ok(result)
     }).await.map_err(|_| fail("Local directory worker failed"))?
+}
+
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Operation { Mkdir, Move, Delete }
+
+#[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Kind { File, Directory }
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MutationRequest {
+    operation: Operation,
+    source: Option<String>,
+    destination: Option<String>,
+    expected_kind: Option<Kind>,
+    expected_size: Option<u64>,
+    expected_modified: Option<u64>,
+    confirmed: bool,
+    delete_confirmation: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct MutationReply {
+    state: &'static str,
+    message: &'static str,
+}
+
+fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
+    let millis = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    // Values also cross a JavaScript number boundary.
+    (millis <= 9_007_199_254_740_991).then_some(millis as u64)
+}
+
+fn nonroot(raw: &str) -> Result<PathBuf, ErrorDto> {
+    let path = checked_path(raw)?;
+    if path.file_name().is_none() || path.parent().is_none() {
+        return Err(ErrorDto::validation("Root cannot be modified"));
+    }
+    Ok(path)
+}
+
+fn vacant(raw: &str) -> Result<PathBuf, ErrorDto> {
+    let path = nonroot(raw)?;
+    let parent = path.parent().ok_or_else(|| fail("Destination parent missing"))?;
+    if !existing(parent)?.is_dir() {
+        return Err(fail("Destination parent is not a directory"));
+    }
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
+        Ok(_) => Err(fail("Destination exists; overwrite refused")),
+        Err(_) => Err(fail("Cannot verify destination")),
+    }
+}
+
+fn selected(raw: &str, request: &MutationRequest) -> Result<PathBuf, ErrorDto> {
+    let path = nonroot(raw)?;
+    let meta = existing(&path)?;
+    let kind = if meta.is_file() { Some(Kind::File) } else if meta.is_dir() { Some(Kind::Directory) } else { None };
+    if kind.is_none() || kind != request.expected_kind
+        || request.expected_modified.is_none() || modified_ms(&meta) != request.expected_modified
+        || (kind == Some(Kind::File) && request.expected_size != Some(meta.len()))
+    {
+        return Err(fail("Selected item changed; refresh before retry"));
+    }
+    Ok(path)
+}
+
+// MoveFileW refuses an existing destination. Do not replace this with
+// std::fs::rename, which may replace an existing Windows file.
+#[cfg(windows)]
+fn move_no_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+    }
+    let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    // Both buffers are NUL-terminated and live for this call; zero flags:
+    // no replacement, no copy-across-volumes fallback, no delayed operation.
+    let ok = unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0) };
+    if ok == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
+#[cfg(not(windows))]
+fn move_no_replace(_source: &Path, _destination: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "Windows only"))
+}
+
+fn perform_mutation(request: MutationRequest) -> Result<MutationReply, ErrorDto> {
+    if !request.confirmed {
+        return Err(ErrorDto::validation("Confirm local file operation"));
+    }
+    let result = match request.operation {
+        Operation::Mkdir => {
+            if request.source.is_some() || request.expected_kind.is_some() || request.delete_confirmation.is_some() {
+                return Err(ErrorDto::validation("Unexpected source for mkdir"));
+            }
+            let destination = vacant(request.destination.as_deref().ok_or_else(|| ErrorDto::validation("Destination required"))?)?;
+            fs::create_dir(destination)
+        }
+        Operation::Move => {
+            if request.delete_confirmation.is_some() {
+                return Err(ErrorDto::validation("Unexpected delete confirmation"));
+            }
+            let raw = request.source.as_deref().ok_or_else(|| ErrorDto::validation("Source required"))?;
+            let destination = vacant(request.destination.as_deref().ok_or_else(|| ErrorDto::validation("Destination required"))?)?;
+            let source = selected(raw, &request)?;
+            // Windows compares paths case-insensitively on common filesystems.
+            let from = source.to_string_lossy().replace('/', "\\").to_lowercase();
+            let to = destination.to_string_lossy().replace('/', "\\").to_lowercase();
+            if to == from || to.starts_with(&format!("{from}\\")) {
+                return Err(ErrorDto::validation("Destination cannot be source or its descendant"));
+            }
+            move_no_replace(&source, &destination)
+        }
+        Operation::Delete => {
+            let raw = request.source.as_deref().ok_or_else(|| ErrorDto::validation("Source required"))?;
+            if request.destination.is_some() || request.delete_confirmation.as_deref() != Some(raw) {
+                return Err(ErrorDto::validation("Type the exact source path for permanent deletion"));
+            }
+            let source = selected(raw, &request)?;
+            if request.expected_kind == Some(Kind::Directory) { fs::remove_dir(source) } else { fs::remove_file(source) }
+        }
+    };
+    Ok(match result {
+        Ok(()) => MutationReply { state: "completed", message: "Local operation completed; refresh directory" },
+        Err(_) => MutationReply { state: "uncertain", message: "Local operation not confirmed; inspect paths, permissions and directory contents before retrying" },
+    })
+}
+
+#[tauri::command]
+pub async fn local_mutate(request: MutationRequest) -> Result<MutationReply, ErrorDto> {
+    tokio::task::spawn_blocking(move || perform_mutation(request)).await.map_err(|_| fail("Local operation worker failed"))?
 }
 
 #[cfg(test)]
@@ -126,6 +264,24 @@ mod tests {
             assert!(!safe_component(name), "{name}");
         }
         assert!(safe_component("данные лаборатории.txt"));
+    }
+    #[cfg(windows)]
+    #[test]
+    fn move_never_replaces_existing_destination() {
+        let dir = std::env::temp_dir().join(format!("netstudio-move-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let a = dir.join("a");
+        let b = dir.join("b");
+        fs::write(&a, b"source").unwrap();
+        fs::write(&b, b"destination").unwrap();
+        assert!(move_no_replace(&a, &b).is_err());
+        assert_eq!(fs::read(&a).unwrap(), b"source");
+        assert_eq!(fs::read(&b).unwrap(), b"destination");
+        fs::remove_file(&b).unwrap();
+        move_no_replace(&a, &b).unwrap();
+        assert!(!a.exists());
+        assert_eq!(fs::read(&b).unwrap(), b"source");
+        fs::remove_dir_all(dir).unwrap();
     }
     #[cfg(windows)]
     #[test]

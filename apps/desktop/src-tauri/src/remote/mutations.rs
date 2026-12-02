@@ -42,7 +42,7 @@ pub struct Reply {
 }
 
 // Canonical lexical form only; never mutate root, dot components or links.
-fn components(raw: &str) -> Result<Vec<&str>, ErrorDto> {
+pub(super) fn components(raw: &str) -> Result<Vec<&str>, ErrorDto> {
     validate_path(raw)?;
     if !raw.starts_with('/') || raw.ends_with('/') || raw.len() > 4096 {
         return Err(ErrorDto::validation("Select a non-root absolute path without trailing slash"));
@@ -92,7 +92,7 @@ fn validate(request: &Request) -> Result<(), ErrorDto> {
     Ok(())
 }
 
-fn check_parents(sftp: &Sftp, raw: &str) -> Result<(), ErrorDto> {
+pub(super) fn check_parents(sftp: &Sftp, raw: &str) -> Result<(), ErrorDto> {
     let parts = components(raw)?;
     let mut path = String::new();
     for part in parts.iter().take(parts.len() - 1) {

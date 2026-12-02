@@ -61,3 +61,5 @@ Remote mutation validation tests authored for path/depth rules, typed delete con
 File actions and queue helper tests authored, not run. Need Windows/Debian VM tests for queue stop at handoff, failed/uncertain operations, refresh, stale metadata, exact delete confirmation and no-overwrite behavior; no build/test dispatched.
 
 Static source follow-up: preserve polling of an already-started next queue item when cancellation IPC fails at handoff; cancel by current job ID. Not tested. Queue remains in-memory, manual retry only.
+
+Windows no-replace MoveFileExW fixture test authored (synthetic temp files only), not run. Remote copy SHA256 read-back and existing transfer limits; test same-server SFTP copy, no-overwrite rename, cancellation during verification, stale source, private mode, network interruption and partial cleanup in dedicated VM. No builds or tests invoked.
