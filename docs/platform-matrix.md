@@ -100,3 +100,5 @@ FTP Client separate tool source targets Windows 11 x64, pure Tokio TCP without e
 FTP Site Manager source: Windows Credential Manager keyring service NetStudio.FTP.v1, credential identity SHA-256 of profile UUID/canonical IP/port/login, isolated from SSH vault entries. SQLite schema version 6 stores metadata only; no new dependencies. Save/reopen/migrate and native vault behavior pending authorized verification. Non-Windows vault operations unsupported.
 
 FTP dual-pane UI reuses existing Windows file manager style and Windows path validation. Native file selection/upload reads from explicitly chosen local listing path, with Rust metadata validation, no new dependencies. Existing local home/drive path operations require Windows; native drag-and-drop and layout not yet verified.
+
+FTP streaming source uses existing Tokio TCP and standard filesystem operations; Windows no-replace move publishes downloaded file after final server confirmation and size check where SIZE is available. No new dependencies. Local filesystem operations are synchronous per bounded chunk; OS-blocked I/O can delay timeout/cancellation. Native throughput/compatibility not verified.
