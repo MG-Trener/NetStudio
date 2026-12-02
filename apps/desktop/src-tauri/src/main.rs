@@ -446,6 +446,7 @@ fn main() {
             subnet_ping::subnet_ping_cancel,
             diagnostics::diagnostics_read,
             pktmon::pktmon_inventory,
+            pktmon::pktmon_prepare,
             capture::capture_parse,
             firewall::firewall_inventory,
             firewall::firewall_plan,
