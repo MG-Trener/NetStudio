@@ -30,7 +30,9 @@ pub struct NewProfile {
     password: Option<String>,
 }
 
-fn default_auth_method() -> String { "password".into() }
+fn default_auth_method() -> String {
+    "password".into()
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -180,7 +182,9 @@ pub async fn ssh_profile_create(
         remember_password: request.remember_password,
         auth_method: request.auth_method,
     };
-    if !matches!(p.auth_method.as_str(), "password" | "key") || (p.auth_method == "key" && p.remember_password) {
+    if !matches!(p.auth_method.as_str(), "password" | "key")
+        || (p.auth_method == "key" && p.remember_password)
+    {
         return Err(ErrorDto::validation("Invalid profile authentication method"));
     }
     if !request.verified
