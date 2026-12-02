@@ -131,7 +131,7 @@ pub fn calculate(input: &str) -> Result<IpCalculation, ErrorDto> {
     }
 }
 
-pub const MAX_SCAN_ENDPOINTS: usize = 8192;
+pub const MAX_SCAN_ENDPOINTS: usize = 65535;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -157,7 +157,7 @@ impl ScanRequest {
             || !(1000..=3000).contains(&self.timeout_ms)
         {
             return Err(ErrorDto::validation(
-                "Expected 1–8192 endpoints, nonzero ports and 1000–3000 ms timeout",
+                "Expected 1–65535 endpoints, nonzero ports and 1000–3000 ms timeout",
             ));
         }
         if self.hosts.iter().any(|ip| {
@@ -232,10 +232,11 @@ mod tests {
         assert!(request.validate().is_err());
         request.authorized = true;
         assert_eq!(request.validate().unwrap().len(), 1);
-        request.ports = (1..=8192).collect();
+        request.ports = (1..=u16::MAX).collect();
         assert_eq!(request.validate().unwrap().len(), MAX_SCAN_ENDPOINTS);
-        request.ports.push(8193);
+        request.hosts.push("127.0.0.2".parse().unwrap());
         assert!(request.validate().is_err());
+        request.hosts.pop();
         request.ports = vec![22];
         request.ports.push(0);
         assert!(request.validate().is_err());
