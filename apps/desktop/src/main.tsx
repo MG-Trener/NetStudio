@@ -47,7 +47,6 @@ function App(){
   async function refreshProfiles(){
     const value=await profileApi.list();
     setProfiles(value);
-    setProfileId(current=>value.some(p=>p.id===current)?current:'');
   }
   useEffect(()=>{
     if(!ready)return;
