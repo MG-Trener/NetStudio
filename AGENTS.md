@@ -18,3 +18,5 @@ Source of truth: [NetStudio_CODEX_SPEC.md](NetStudio_CODEX_SPEC.md), especially 
 - Owner 2026-12-02 explicitly authorizes Windows preview build with diagnostic report and CI fixes. No live network/firewall mutation or merge to main.
 
 - Owner 2026-12-02: pause all builds and automatic CI again. Continue source changes only until explicit new build request. Multiple independent SSH connections/tabs within the Remote Manager are now approved; global workspace remains one selected tool, no history/dashboard.
+
+- Owner feedback 2026-12-03: pause all builds and CI again. Remove repetitive confirmations for explicitly started routine read-only checks and non-overwriting file operations; the Start/Create/Transfer button confirms the selected operation. Preserve target validation, no implicit probing, SSH host-key verification, and destructive/privileged operation safeguards. Place saved profiles entirely inside Remote Manager; unify network/port scanner and diagnostics/Netstat navigation. No network configuration changes during development.
