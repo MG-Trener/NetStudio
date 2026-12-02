@@ -179,6 +179,7 @@ fn code(s: &str) -> &'static str {
         "conversion_termination_unknown" => "conversion_termination_unknown",
         "local_file" => "local_file",
         "ftp_failed" => "ftp_failed",
+        "ftp_tls" => "ftp_tls",
         "transfer" => "transfer",
         "publish" => "publish",
         "source_changed" => "source_changed",
