@@ -15,9 +15,9 @@ use zeroize::Zeroizing;
 
 pub mod editor;
 pub mod monitor;
-pub mod services;
 pub mod mutations;
 pub mod search;
+pub mod services;
 pub mod tail;
 pub mod transfer;
 
@@ -65,7 +65,9 @@ fn valid_private_key(data: &str) -> bool {
         return false;
     }
     let mut lines = data.trim().lines();
-    let Some(first) = lines.next() else { return false; };
+    let Some(first) = lines.next() else {
+        return false;
+    };
     let expected_end = match first.trim_end() {
         "-----BEGIN OPENSSH PRIVATE KEY-----" => "-----END OPENSSH PRIVATE KEY-----",
         "-----BEGIN RSA PRIVATE KEY-----" => "-----END RSA PRIVATE KEY-----",
@@ -74,11 +76,16 @@ fn valid_private_key(data: &str) -> bool {
         "-----BEGIN ENCRYPTED PRIVATE KEY-----" => "-----END ENCRYPTED PRIVATE KEY-----",
         _ => return false,
     };
-    lines.last().is_some_and(|last| last.trim_end() == expected_end)
+    lines
+        .last()
+        .is_some_and(|last| last.trim_end() == expected_end)
 }
 
 impl Authentication {
-    fn from_request(password: Option<String>, private_key: Option<PrivateKeyRequest>) -> Result<Self, ErrorDto> {
+    fn from_request(
+        password: Option<String>,
+        private_key: Option<PrivateKeyRequest>,
+    ) -> Result<Self, ErrorDto> {
         let password = password.map(Zeroizing::new);
         let private_key = private_key.map(|key| Self::PrivateKey {
             data: Zeroizing::new(key.data),
@@ -87,7 +94,9 @@ impl Authentication {
         match (password, private_key) {
             (Some(password), None) => Ok(Self::Password(password)),
             (None, Some(key)) => Ok(key),
-            _ => Err(ErrorDto::validation("Select exactly one SSH authentication method")),
+            _ => Err(ErrorDto::validation(
+                "Select exactly one SSH authentication method",
+            )),
         }
     }
 
@@ -96,8 +105,16 @@ impl Authentication {
             Self::Password(password) if valid_password(password.as_str()) => Ok(()),
             Self::PrivateKey { data, passphrase }
                 if valid_private_key(data.as_str())
-                    && passphrase.as_ref().is_none_or(|p| p.len() <= 1024 && !p.contains('\0')) => Ok(()),
-            Self::PrivateKey { .. } => Err(error("private_key", "Unsupported or invalid private key or passphrase")),
+                    && passphrase
+                        .as_ref()
+                        .is_none_or(|p| p.len() <= 1024 && !p.contains('\0')) =>
+            {
+                Ok(())
+            }
+            Self::PrivateKey { .. } => Err(error(
+                "private_key",
+                "Unsupported or invalid private key or passphrase",
+            )),
             _ => Err(ErrorDto::validation("Valid SSH password required")),
         }
     }
@@ -287,7 +304,9 @@ async fn with_remote<T: Send + 'static>(
 ) -> Result<T, ErrorDto> {
     tokio::task::spawn_blocking(move || {
         let slot = state.slot(&connection_id)?;
-        let mut guard = slot.connection.try_lock()
+        let mut guard = slot
+            .connection
+            .try_lock()
             .map_err(|_| error("busy", "Another remote operation is active"))?;
         if slot.transfer.is_active() || slot.search.is_active() {
             return Err(error("busy", "File operation is active on this connection"));
@@ -329,7 +348,9 @@ pub async fn ssh_fingerprint(
 ) -> Result<String, ErrorDto> {
     let remote = state.inner().clone();
     tokio::task::spawn_blocking(move || {
-        let _gate = remote.connect_gate.try_lock()
+        let _gate = remote
+            .connect_gate
+            .try_lock()
             .map_err(|_| error("busy", "Another SSH connection is opening"))?;
         fingerprint(&handshake(&endpoint)?)
     })
@@ -358,8 +379,18 @@ fn authenticate_pinned(
             .userauth_password(username, password.as_str())
             .map_err(|_| error("authentication", "SSH password authentication failed"))?,
         Authentication::PrivateKey { data, passphrase } => session
-            .userauth_pubkey_memory(username, None, data.as_str(), passphrase.as_ref().map(|p| p.as_str()))
-            .map_err(|_| error("key_authentication", "SSH private key authentication failed"))?,
+            .userauth_pubkey_memory(
+                username,
+                None,
+                data.as_str(),
+                passphrase.as_ref().map(|p| p.as_str()),
+            )
+            .map_err(|_| {
+                error(
+                    "key_authentication",
+                    "SSH private key authentication failed",
+                )
+            })?,
     }
     if !session.authenticated() {
         return Err(error("authentication", "SSH authentication incomplete"));
@@ -374,7 +405,14 @@ pub(crate) async fn connect_verified(
     password: Zeroizing<String>,
     expected: String,
 ) -> Result<ConnectionInfo, ErrorDto> {
-    connect_authenticated(state, endpoint, username, Authentication::Password(password), expected).await
+    connect_authenticated(
+        state,
+        endpoint,
+        username,
+        Authentication::Password(password),
+        expected,
+    )
+    .await
 }
 
 async fn connect_authenticated(
@@ -385,14 +423,20 @@ async fn connect_authenticated(
     expected: String,
 ) -> Result<ConnectionInfo, ErrorDto> {
     tokio::task::spawn_blocking(move || {
-        let _gate = state.connect_gate.try_lock()
+        let _gate = state
+            .connect_gate
+            .try_lock()
             .map_err(|_| error("busy", "Another SSH connection is opening"))?;
-        if state.slots.lock().map_err(|_| error("internal", "SSH registry unavailable"))?.len() >= MAX_CONNECTIONS {
+        if state
+            .slots
+            .lock()
+            .map_err(|_| error("internal", "SSH registry unavailable"))?
+            .len()
+            >= MAX_CONNECTIONS
+        {
             return Err(error("busy", "At most eight SSH connections are allowed"));
         }
-        if !valid_fingerprint(&expected)
-            || !valid_username(&username)
-        {
+        if !valid_fingerprint(&expected) || !valid_username(&username) {
             return Err(ErrorDto::validation(
                 "Verified SHA256 host key and valid credentials required",
             ));
@@ -406,14 +450,16 @@ async fn connect_authenticated(
         // a separate TCP/SSH transport now, without retaining a reconnect secret.
         // Publish neither connection if the second transport fails.
         let terminal_session =
-            authenticate_pinned(&endpoint, &username, &authentication, &expected)
-                .map_err(|e| {
-                    if e.code == "host_key_mismatch" {
-                        e
-                    } else {
-                        error("terminal_connect", "Independent SSH terminal connection failed")
-                    }
-                })?;
+            authenticate_pinned(&endpoint, &username, &authentication, &expected).map_err(|e| {
+                if e.code == "host_key_mismatch" {
+                    e
+                } else {
+                    error(
+                        "terminal_connect",
+                        "Independent SSH terminal connection failed",
+                    )
+                }
+            })?;
         drop(authentication);
         let info = ConnectionInfo {
             id: uuid::Uuid::new_v4().to_string(),
@@ -435,7 +481,10 @@ async fn connect_authenticated(
             transfer: transfer::TransferState::default(),
             search: search::SearchState::default(),
         });
-        state.slots.lock().map_err(|_| error("internal", "SSH registry unavailable"))?
+        state
+            .slots
+            .lock()
+            .map_err(|_| error("internal", "SSH registry unavailable"))?
             .insert(info.id.clone(), slot);
         Ok(info)
     })
@@ -465,14 +514,22 @@ pub async fn ssh_connect(
 }
 
 #[tauri::command]
-pub async fn ssh_disconnect(connection_id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+pub async fn ssh_disconnect(
+    connection_id: String,
+    state: State<'_, RemoteState>,
+) -> Result<(), ErrorDto> {
     let remote = state.inner().clone();
     tokio::task::spawn_blocking(move || {
         let slot = remote.slot(&connection_id)?;
-        let mut guard = slot.connection.try_lock()
+        let mut guard = slot
+            .connection
+            .try_lock()
             .map_err(|_| error("busy", "Remote operation is active on this connection"))?;
         if slot.transfer.is_active() || slot.search.is_active() {
-            return Err(error("busy", "Finish or cancel this connection's active jobs"));
+            return Err(error(
+                "busy",
+                "Finish or cancel this connection's active jobs",
+            ));
         }
         // Lock order for disconnect: files, terminal, registry. Other operations
         // never hold both transport locks. Do not remove the slot until both are held.
@@ -492,18 +549,28 @@ pub async fn ssh_disconnect(connection_id: String, state: State<'_, RemoteState>
         drop(terminal_connection);
         drop(connection);
         Ok(())
-    }).await.map_err(|_| error("internal", "SSH disconnect worker failed"))?
+    })
+    .await
+    .map_err(|_| error("internal", "SSH disconnect worker failed"))?
 }
 
 #[tauri::command]
-pub async fn ssh_status(connection_id: String, state: State<'_, RemoteState>) -> Result<Option<ConnectionInfo>, ErrorDto> {
+pub async fn ssh_status(
+    connection_id: String,
+    state: State<'_, RemoteState>,
+) -> Result<Option<ConnectionInfo>, ErrorDto> {
     with_remote(state.inner().clone(), connection_id, |connection| {
         Ok(connection.as_ref().map(|c| c.info.clone()))
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn sftp_list(connection_id: String, path: String, state: State<'_, RemoteState>) -> Result<Listing, ErrorDto> {
+pub async fn sftp_list(
+    connection_id: String,
+    path: String,
+    state: State<'_, RemoteState>,
+) -> Result<Listing, ErrorDto> {
     validate_path(&path)?;
     with_remote(state.inner().clone(), connection_id, move |connection| {
         let connection = connection
@@ -698,56 +765,64 @@ pub async fn ssh_terminal_exchange(
         return Err(ErrorDto::validation("Terminal input or size exceeds limit"));
     }
     let input = Zeroizing::new(request.input);
-    with_terminal(state.inner().clone(), request.connection_id, move |connection| {
-        let connection = connection
-            .as_mut()
-            .ok_or_else(|| error("disconnected", "Connect first"))?;
-        let shell = connection
-            .shell
-            .as_mut()
-            .filter(|shell| shell.id == request.id)
-            .ok_or_else(|| error("disconnected", "Terminal is not open"))?;
-        if let Some(size) = request.size {
-            shell
-                .channel
-                .request_pty_size(size.cols, size.rows, None, None)
-                .map_err(|_| error("ssh", "Remote terminal resize failed"))?;
-        }
-        let mut result = TerminalReply {
-            accepted: 0,
-            output: Vec::new(),
-            state: "running",
-        };
-        // Only the dedicated terminal transport uses this blocking-mode switch.
-        // Restore blocking mode before releasing its mutex.
-        connection.session.set_blocking(false);
-        if !input.is_empty() {
-            match shell.channel.write(input.as_slice()) {
-                Ok(count) => result.accepted = count,
-                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                Err(_) => result.state = "failed",
+    with_terminal(
+        state.inner().clone(),
+        request.connection_id,
+        move |connection| {
+            let connection = connection
+                .as_mut()
+                .ok_or_else(|| error("disconnected", "Connect first"))?;
+            let shell = connection
+                .shell
+                .as_mut()
+                .filter(|shell| shell.id == request.id)
+                .ok_or_else(|| error("disconnected", "Terminal is not open"))?;
+            if let Some(size) = request.size {
+                shell
+                    .channel
+                    .request_pty_size(size.cols, size.rows, None, None)
+                    .map_err(|_| error("ssh", "Remote terminal resize failed"))?;
             }
-        }
-        if result.state == "running" {
-            let mut buffer = [0u8; 32768];
-            match shell.channel.read(&mut buffer) {
-                Ok(0) if shell.channel.eof() => result.state = "closed",
-                Ok(count) => result.output.extend_from_slice(&buffer[..count]),
-                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                Err(_) => result.state = "failed",
+            let mut result = TerminalReply {
+                accepted: 0,
+                output: Vec::new(),
+                state: "running",
+            };
+            // Only the dedicated terminal transport uses this blocking-mode switch.
+            // Restore blocking mode before releasing its mutex.
+            connection.session.set_blocking(false);
+            if !input.is_empty() {
+                match shell.channel.write(input.as_slice()) {
+                    Ok(count) => result.accepted = count,
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                    Err(_) => result.state = "failed",
+                }
             }
-        }
-        connection.session.set_blocking(true);
-        if result.state != "running" {
-            connection.shell = None;
-        }
-        Ok(result)
-    })
+            if result.state == "running" {
+                let mut buffer = [0u8; 32768];
+                match shell.channel.read(&mut buffer) {
+                    Ok(0) if shell.channel.eof() => result.state = "closed",
+                    Ok(count) => result.output.extend_from_slice(&buffer[..count]),
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                    Err(_) => result.state = "failed",
+                }
+            }
+            connection.session.set_blocking(true);
+            if result.state != "running" {
+                connection.shell = None;
+            }
+            Ok(result)
+        },
+    )
     .await
 }
 
 #[tauri::command]
-pub async fn ssh_terminal_close(connection_id: String, id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+pub async fn ssh_terminal_close(
+    connection_id: String,
+    id: String,
+    state: State<'_, RemoteState>,
+) -> Result<(), ErrorDto> {
     with_terminal(state.inner().clone(), connection_id, move |connection| {
         let Some(connection) = connection.as_mut() else {
             return Ok(());
@@ -778,12 +853,14 @@ mod tests {
         let remote = RemoteState::default();
         let first = uuid::Uuid::new_v4().to_string();
         let second = uuid::Uuid::new_v4().to_string();
-        let fixture = || Arc::new(ConnectionSlot {
-            connection: Mutex::new(None),
-            terminal: Mutex::new(None),
-            transfer: transfer::TransferState::default(),
-            search: search::SearchState::default(),
-        });
+        let fixture = || {
+            Arc::new(ConnectionSlot {
+                connection: Mutex::new(None),
+                terminal: Mutex::new(None),
+                transfer: transfer::TransferState::default(),
+                search: search::SearchState::default(),
+            })
+        };
         {
             let mut slots = remote.slots.lock().unwrap();
             slots.insert(first.clone(), fixture());
@@ -810,17 +887,34 @@ mod tests {
     #[test]
     fn key_authentication_requires_one_method_and_bounded_private_key() {
         let fixture = "-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic fixture\n-----END OPENSSH PRIVATE KEY-----\n";
-        let request = || PrivateKeyRequest { data: fixture.into(), passphrase: None };
-        assert!(Authentication::from_request(None, Some(request())).unwrap().validate().is_ok());
+        let request = || PrivateKeyRequest {
+            data: fixture.into(),
+            passphrase: None,
+        };
+        assert!(Authentication::from_request(None, Some(request()))
+            .unwrap()
+            .validate()
+            .is_ok());
         assert!(Authentication::from_request(Some("password".into()), Some(request())).is_err());
         assert!(Authentication::from_request(None, None).is_err());
-        assert!(Authentication::from_request(Some("password".into()), None).unwrap().validate().is_ok());
+        assert!(Authentication::from_request(Some("password".into()), None)
+            .unwrap()
+            .validate()
+            .is_ok());
         assert!(!valid_private_key("ssh-ed25519 public-key"));
         assert!(!valid_private_key("PuTTY-User-Key-File-3: ssh-ed25519"));
-        assert!(!valid_private_key("-----BEGIN OPENSSH PRIVATE KEY-----\ninvalid"));
+        assert!(!valid_private_key(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\ninvalid"
+        ));
         assert!(!valid_private_key(&"x".repeat(MAX_PRIVATE_KEY + 1)));
-        let invalid = PrivateKeyRequest { data: fixture.into(), passphrase: Some("x\0y".into()) };
-        assert!(Authentication::from_request(None, Some(invalid)).unwrap().validate().is_err());
+        let invalid = PrivateKeyRequest {
+            data: fixture.into(),
+            passphrase: Some("x\0y".into()),
+        };
+        assert!(Authentication::from_request(None, Some(invalid))
+            .unwrap()
+            .validate()
+            .is_err());
     }
 
     #[test]
