@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod capture_plan;
 pub mod network_transaction;
 pub mod rdap;
 pub mod subnet;
