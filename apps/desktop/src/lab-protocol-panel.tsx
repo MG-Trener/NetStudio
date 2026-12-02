@@ -5,7 +5,7 @@ import type {TcpStream} from './capture-model';
 
 type Field={number:number;value:string;limited:boolean};
 type Segment={name:string;fields:Field[];limited:boolean};
-type Event={protocol:'HL7'|'ASTM';kind:string;offset:number;length:number;state:string;messageType:string|null;controlId:string|null;ackCode:string|null;ackId:string|null;frameNumber:number|null;terminator:string|null;checksumExpected:string|null;checksumObserved:string|null;segments:Segment[];detailLimited:boolean};
+type Event={protocol:'HL7'|'ASTM';kind:string;offset:number;length:number;state:string;messageType:string|null;controlId:string|null;ackCode:string|null;ackId:string|null;frameNumber:number|null;terminator:string|null;checksumExpected:string|null;checksumObserved:string|null;astmPayloadPreview:string|null;segments:Segment[];detailLimited:boolean};
 type Analysis={events:Event[];limited:boolean;discontinuities:number};
 type AckCandidate={direction:'a_to_b'|'b_to_a';ackOffset:number;ackId:string;ackCode:string|null;candidateOffsets:number[]};
 type PairAnalysis={aToB:Analysis;bToA:Analysis;acknowledgements:AckCandidate[]};
@@ -55,6 +55,7 @@ export function LabProtocolPanel({stream,tr}:Props){
         {event.ackId!=null&&<p>MSA-1: {event.ackCode??'—'} · MSA-2: {event.ackId}</p>}
         {event.frameNumber!=null&&<p>{tr('Номер кадра','Frame number')}: {event.frameNumber} · {event.terminator??'—'}</p>}
         {event.checksumExpected!=null&&<p>{tr('Расчётная сумма','Calculated checksum')}: {event.checksumExpected} · {tr('Полученная','Observed')}: {event.checksumObserved??'—'}</p>}
+        {event.astmPayloadPreview!=null&&<><p className="muted">{tr('Фрагмент содержимого кадра (без склейки записей)','Frame payload preview (records not joined)')}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{event.astmPayloadPreview}</pre></>}
         {event.detailLimited&&<p className="error">{tr('Подробности ограничены по числу сегментов, полей или длине поля.','Details limited by segment count, field count or field length.')}</p>}
         {event.segments.map((s,i)=><details key={i}><summary>{s.name} · #{i+1}{s.limited?' · '+tr('сокращено','limited'):''}</summary><div className="table-scroll"><table><thead><tr><th>{tr('Поле','Field')}</th><th>{tr('Значение','Value')}</th></tr></thead><tbody>{s.fields.map(f=><tr key={f.number}><td>{s.name}-{f.number}</td><td style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.value}{f.limited?' …':''}</td></tr>)}</tbody></table></div></details>)}
         <button onClick={()=>setSelected(null)}>{tr('Закрыть подробности','Close details')}</button>
