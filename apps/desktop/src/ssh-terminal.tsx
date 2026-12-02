@@ -79,6 +79,11 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     // Preserve Ctrl+C and Ctrl+V for remote applications; use Ctrl+Shift+C/V for clipboard.
     terminal.attachCustomKeyEventHandler(event=>{
       const key=event.key.toLowerCase();
+      if(event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.metaKey&&key==='c'&&terminal.hasSelection()){
+        event.preventDefault();
+        if(event.type==='keydown'&&!event.repeat)void copySelection();
+        return false;
+      }
       if(event.ctrlKey&&event.shiftKey&&!event.altKey&&!event.metaKey&&(key==='c'||key==='v')){
         event.preventDefault();
         if(event.type==='keydown'&&!event.repeat){if(key==='c')void copySelection();else void pasteClipboard();}
@@ -169,7 +174,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     <div className="actions"><button className="primary" disabled={busy||status!=='idle'} onClick={()=>void open()}>{tr('Открыть SSH-терминал','Open SSH terminal')}</button><button disabled={status!=='running'&&status!=='paused'} onClick={close}>{tr('Закрыть терминал','Close terminal')}</button><button disabled={status!=='running'} onClick={()=>{if(queue.current.length<65536)queue.current.push(3);}} >Ctrl+C</button><button onClick={()=>clipboardActions.current?.copy()}>{tr('Копировать','Copy')} (Ctrl+Shift+C)</button><button disabled={status!=='running'} onClick={()=>clipboardActions.current?.paste()}>{tr('Вставить','Paste')} (Ctrl+Shift+V)</button><button disabled={!visible} onClick={()=>setExpanded(v=>!v)}>{expanded?tr('Свернуть','Restore'):tr('Развернуть','Maximize')}</button><span className="muted" role="status">{status}</span></div>
     {settings.showKeys&&<div className="terminal-keys" aria-label="Terminal function keys">{['\x1bOP','\x1bOQ','\x1bOR','\x1bOS','\x1b[15~','\x1b[17~','\x1b[18~','\x1b[19~','\x1b[20~','\x1b[21~'].map((sequence,i)=><button key={i} disabled={status!=='running'} onClick={()=>escapeKey(sequence)}>F{i+1}</button>)}<button disabled={status!=='running'} onClick={()=>escapeKey('\x1b')}>Esc</button></div>}
     <p className="muted">{tr('Интерактивная оболочка удалённого сервера. Команды выполняются только по вашему вводу; вывод не сохраняется в историю.','Interactive remote shell. Commands run only from your input; output is not persisted.')}</p>
-    <p className="muted">{tr('В MC мышь передаётся удалённому приложению; Shift при выделении позволяет выбрать текст терминала. Вставляемый многострочный текст может выполнить команды.','In MC, mouse input goes to the remote application; hold Shift to select terminal text. Pasting multiline text may execute commands.')}</p>
+    <p className="muted">{tr('В MC удерживайте Shift и выделите текст мышью, затем Ctrl+C (без выделения Ctrl+C отправляется на сервер). Ctrl+Shift+C также копирует. Вставка многострочного текста может выполнить команды.','In MC hold Shift to select text with the mouse, then Ctrl+C (without a selection Ctrl+C goes to the server). Ctrl+Shift+C also copies. Pasting multiline text may execute commands.')}</p>
     {error&&<p className="error" role="alert">{error}</p>}
     <div className="terminal-host" style={{background:TERMINAL_THEMES[settings.scheme].background}} ref={host}/>
   </section>;
