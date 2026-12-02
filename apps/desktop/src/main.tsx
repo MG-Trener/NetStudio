@@ -2,18 +2,16 @@ import React, {useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {active,api,errorText,type Calculation,type Capability,type History,type Job,type Settings} from './ipc';
 import {parseHosts,parsePorts} from './validation';
+import {closePanel,initialLayout,layoutKey,loadLayout,movePanel,openPanel,visiblePanels,type PanelId} from './layout';
+import {panels,moduleOrder,quickOrder} from './panels';
 import './style.css';
 
-const modules = [
-  ['Network Discovery','Обнаружение сети'],['Packet Analyzer','Анализ пакетов'],['Remote Manager','Удалённое управление'],['Protocol Studio','Протоколы'],
-  ['API Studio','API'],['System Diagnostics','Диагностика'],['Network Monitor','Мониторинг'],['Database Studio','Базы данных'],
-] as const;
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
 function App(){
   const [settings,setSettings]=useState<Settings>({locale:'ru',theme:'system'});
   const [cap,setCap]=useState<Capability|null>(null);
-  const [tab,setTab]=useState(0);
-  const [tool,setTool]=useState<'ip'|'scan'|'history'>('ip');
+  const [layout,setLayout]=useState(loadLayout);
+  const [layoutSaved,setLayoutSaved]=useState(true);
   const [input,setInput]=useState('192.168.50.106/24');
   const [calc,setCalc]=useState<Calculation|null>(null);
   const [hosts,setHosts]=useState('127.0.0.1');
@@ -85,25 +83,21 @@ function App(){
   }
   const resultRows=(results:Job['results'])=><div className="table-scroll"><table><thead><tr><th>{tr('Адрес и порт','Endpoint')}</th><th>{tr('Состояние','State')}</th><th>{tr('Время, мс','Elapsed, ms')}</th></tr></thead><tbody>{results.map(p=><tr key={p.endpoint}><td className="mono">{p.endpoint}</td><td className={'state '+p.state}>{stateLabel(p.state)}</td><td>{p.elapsed_ms}</td></tr>)}</tbody></table>{!results.length&&<p className="muted">{tr('Нет результатов','No results')}</p>}</div>;
   const saved=history.find(h=>h.id===selectedHistory);
-  return <div className="shell">
-    <header><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="top-controls">
-      <span className="muted">{cap?cap.os+' / '+cap.arch:tr('Среда не проверена','Runtime not checked')}</span>
-      <label>{tr('Язык','Language')} <select disabled={!ready||settingsPending} value={settings.locale} onChange={e=>void changeSettings({...settings,locale:e.target.value as Settings['locale']})}><option value="ru">RU</option><option value="en">EN</option></select></label>
-      <label>{tr('Тема','Theme')} <select disabled={!ready||settingsPending} value={settings.theme} onChange={e=>void changeSettings({...settings,theme:e.target.value as Settings['theme']})}><option value="system">{tr('Системная','System')}</option><option value="dark">{tr('Тёмная','Dark')}</option><option value="light">{tr('Светлая','Light')}</option></select></label>
-    </div></header>
-    <aside><div className="section-label">{tr('РАБОЧЕЕ ПРОСТРАНСТВО','WORKSPACE')}</div><div className="workspace">{tr('Локальный проект','Local workspace')}</div><div className="section-label">{tr('МОДУЛИ','MODULES')}</div>
-      {modules.map((m,i)=><button key={m[0]} onClick={()=>{setTab(i);setError('');}} className={'nav '+(tab===i?'selected':'')} aria-current={tab===i?'page':undefined}><span className="number">{String(i+1).padStart(2,'0')}</span><span>{settings.locale==='ru'?m[1]:m[0]}</span>{i!==0&&<span className="planned-dot" title={tr('Запланировано','Planned')}>·</span>}</button>)}
-      <p className="aside-note">{tr('Без облака. Без фонового сканирования.','No cloud. No background scanning.')}</p>
-    </aside>
-    <main><div className="breadcrumb">NetStudio / {modules[tab][0]}</div><h1>{settings.locale==='ru'?modules[tab][1]:modules[tab][0]}</h1>
-      {error&&<div role="alert" className="error">{error}<button onClick={()=>setError('')} aria-label={tr('Закрыть','Dismiss')}>×</button></div>}
-      {!ready&&<p className="muted">{tr('Ожидание локального IPC. Для работы запустите desktop-приложение.','Waiting for local IPC. Run the desktop application.')}</p>}
-      {tab!==0?<section className="panel"><h2>{tr('Запланировано','Planned')}</h2><p className="muted">{tr('Модуль ещё не реализован.','This module is not implemented yet.')}</p><p>{tr('Дорожная карта: docs/roadmap.md в репозитории.','Roadmap: docs/roadmap.md in the repository.')}</p></section>:<>
-        <nav className="tabs" aria-label={tr('Инструменты','Tools')}>{(['ip','scan','history'] as const).map((v,i)=><button key={v} className={tool===v?'selected':''} onClick={()=>{setTool(v);setError('');}}>{[tr('IP-калькулятор','IP calculator'),tr('TCP-порты','TCP ports'),tr('История','History')][i]}</button>)}</nav>
-        {tool==='ip'&&<section className="panel"><h2>{tr('IPv4 / IPv6','IPv4 / IPv6')}</h2><p className="muted">{tr('Локальный расчёт без сетевых запросов.','Local calculation without network requests.')}</p><form onSubmit={e=>{e.preventDefault();void calculate();}} className="form-row"><label>{tr('IP-адрес / префикс или маска','IP address / prefix or mask')}<input value={input} onChange={e=>{setInput(e.target.value);setCalc(null);}} maxLength={128} required spellCheck={false}/></label><button className="primary" disabled={!ready}>{tr('Рассчитать','Calculate')}</button></form>
+  useEffect(()=>{
+    try{localStorage.setItem(layoutKey,JSON.stringify(layout));setLayoutSaved(true);}
+    catch{setLayoutSaved(false);}
+  },[layout]);
+  const open=(id:PanelId)=>{setLayout(current=>openPanel(current,id));};
+  const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
+  const detail=(id:PanelId)=>settings.locale==='ru'?panels[id].detailRu:panels[id].detail;
+  const quickName=(id:PanelId)=>id==='scan'?tr('Сканер портов','Port scanner'):name(id);
+  const visible=visiblePanels(layout);
+  function renderPanel(id:PanelId){
+    switch(id){
+      case 'ip':return <section className="panel"><h2>{tr('IPv4 / IPv6','IPv4 / IPv6')}</h2><p className="muted">{tr('Локальный расчёт без сетевых запросов.','Local calculation without network requests.')}</p><form onSubmit={e=>{e.preventDefault();void calculate();}} className="form-row"><label>{tr('IP-адрес / префикс или маска','IP address / prefix or mask')}<input value={input} onChange={e=>{setInput(e.target.value);setCalc(null);}} maxLength={128} required spellCheck={false}/></label><button className="primary" disabled={!ready}>{tr('Рассчитать','Calculate')}</button></form>
           {calc&&<dl className="results">{Object.entries({[tr('Сеть','Network')]:calc.network+'/'+calc.prefix,[tr('Маска','Netmask')]:calc.netmask,[tr('Broadcast','Broadcast')]:calc.broadcast,[tr('Первый адрес','First address')]:calc.first,[tr('Последний адрес','Last address')]:calc.last,[tr('Всего адресов','Total addresses')]:calc.address_count,[tr('Доступных IPv4','Usable IPv4')]:calc.usable_count}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value??'—'}</dd></div>)}</dl>}
-        </section>}
-        {tool==='scan'&&<section className="panel"><h2>{tr('Проверка TCP-соединения','TCP connect probe')}</h2><p className="muted">{tr('Только выбранные IP. До 256 комбинаций, 32 одновременных соединения. Без ICMP и определения сервиса.','Selected IPs only. Up to 256 endpoints, 32 concurrent connects. No ICMP or service detection.')}</p>
+        </section>;
+      case 'scan':return <section className="panel"><h2>{tr('Проверка TCP-соединения','TCP connect probe')}</h2><p className="muted">{tr('Только выбранные IP. До 256 комбинаций, 32 одновременных соединения. Без ICMP и определения сервиса.','Selected IPs only. Up to 256 endpoints, 32 concurrent connects. No ICMP or service detection.')}</p>
           <form onSubmit={e=>{e.preventDefault();void start();}} className="scan-form">
             <label>{tr('IP-адреса (через пробел или запятую)','IP addresses (space or comma separated)')}<textarea value={hosts} maxLength={16000} onChange={e=>{setHosts(e.target.value);setAuthorized(false);}} disabled={pending||active(job)} spellCheck={false} required/></label>
             <label>{tr('Порты или диапазоны','Ports or ranges')}<input value={ports} maxLength={2000} onChange={e=>{setPorts(e.target.value);setAuthorized(false);}} disabled={pending||active(job)} required/></label>
@@ -112,14 +106,50 @@ function App(){
             <div className="actions"><button className="primary" disabled={!ready||!cap?.tcpConnect||!authorized||pending||active(job)}>{tr('Запустить','Start')}</button><button type="button" onClick={()=>void stop()} disabled={!job||job.state!=='running'}>{tr('Остановить','Stop')}</button></div>
           </form>
           {job&&<><div className="job-line"><strong>{stateLabel(job.state)}</strong><span>{job.results.length}/{job.total}</span></div><progress value={job.results.length} max={job.total}/>{!active(job)&&!job.history_saved&&<p role="alert" className="error">{tr('Результат не сохранён в историю.','Results were not saved to history.')}</p>}{resultRows(job.results)}</>}
-        </section>}
-        {tool==='history'&&<section className="panel"><h2>{tr('Последние 20 заданий','Last 20 jobs')}</h2><button onClick={()=>api.history().then(setHistory).catch(e=>setError(errorText(e)))} disabled={!ready}>{tr('Обновить','Refresh')}</button>
+        </section>;
+      case 'history':return <section className="panel"><h2>{tr('Последние 20 заданий','Last 20 jobs')}</h2><button onClick={()=>api.history().then(setHistory).catch(e=>setError(errorText(e)))} disabled={!ready}>{tr('Обновить','Refresh')}</button>
           {!history.length?<p className="muted">{tr('История пока пуста.','No history yet.')}</p>:<div className="history">{history.map(h=><button className={selectedHistory===h.id?'selected':''} key={h.id} onClick={()=>setSelectedHistory(h.id)}>{h.updatedAt} UTC · {stateLabel(h.state)} · {h.snapshot.results?.length??0}/{h.snapshot.total}</button>)}</div>}
           {saved&&resultRows(saved.snapshot.results??[])}
-        </section>}
-      </>}
+        </section>;
+      default:return <section className="planned-panel"><div className="planned-icon">{panels[id].symbol}</div><strong>{tr('Запланировано','Planned')} · {panels[id].stage}</strong><p className="muted">{detail(id)}</p><small>{tr('Дорожная карта: docs/roadmap.md','Roadmap: docs/roadmap.md')}</small></section>;
+    }
+  }
+  return <div className="shell studio-shell">
+    <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={()=>setLayout(initialLayout())} title={tr('Восстановить исходную раскладку','Reset layout')}>{tr('Сбросить раскладку','Reset layout')}</button></div><div className="top-controls">
+      <label>{tr('Язык','Language')} <select disabled={!ready||settingsPending} value={settings.locale} onChange={e=>void changeSettings({...settings,locale:e.target.value as Settings['locale']})}><option value="ru">RU</option><option value="en">EN</option></select></label>
+      <label>{tr('Тема','Theme')} <select disabled={!ready||settingsPending} value={settings.theme} onChange={e=>void changeSettings({...settings,theme:e.target.value as Settings['theme']})}><option value="system">{tr('Системная','System')}</option><option value="dark">{tr('Тёмная','Dark')}</option><option value="light">{tr('Светлая','Light')}</option></select></label>
+    </div></header>
+    <aside className="studio-sidebar"><button className="nav home" onClick={()=>setLayout(initialLayout())}>⌂ {tr('Рабочее пространство','Workspace')}</button>
+      <div className="section-label">{tr('МОДУЛИ','MODULES')}</div>
+      {moduleOrder.map(id=><button key={id} onClick={()=>open(id)} className={'nav module-nav module-'+id+(layout.selected===id?' selected':'')}><span className="module-symbol">{panels[id].symbol}</span><span><strong>{name(id)}</strong><small>{detail(id)}</small></span></button>)}
+      <div className="section-label">{tr('БЫСТРЫЕ ИНСТРУМЕНТЫ','QUICK TOOLS')}</div>
+      {quickOrder.map(id=><button key={id} className="nav quick-nav" onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{quickName(id)}</button>)}
+      <div className="section-label">{tr('ПОДКЛЮЧЕНИЯ','CONNECTIONS')}</div>
+      <div className="connections-empty"><p>{tr('Нет сохранённых подключений','No saved connections')}</p><small>{tr('Профили SSH/SFTP — этап E2','SSH/SFTP profiles — E2')}</small></div>
+    </aside>
+    <main className="studio-main">
+      <nav className="workspace-tabs" aria-label={tr('Открытые инструменты','Open tools')}>
+        {layout.tabs.map(id=><div className={'workspace-tab '+(layout.selected===id?'selected':'')} key={id}><button onClick={()=>open(id)} aria-current={layout.selected===id?'page':undefined}><span>{panels[id].symbol}</span> {id==='scan'?tr('Сеть / TCP','Network / TCP'):name(id)}</button><button aria-label={tr('Закрыть: ','Close: ')+name(id)} onClick={()=>setLayout(current=>closePanel(current,id))}>×</button></div>)}
+        <select aria-label={tr('Открыть инструмент','Open tool')} value="" onChange={e=>{const id=e.target.value as PanelId;if(id)open(id);}}><option value="">{tr('+ Инструмент','+ Tool')}</option>{Object.keys(panels).map(id=><option key={id} value={id}>{name(id as PanelId)}</option>)}</select>
+      </nav>
+      {error&&<div role="alert" className="error">{error}<button onClick={()=>setError('')} aria-label={tr('Закрыть','Dismiss')}>×</button></div>}
+      {!ready&&<p className="muted ipc-notice">{tr('Ожидание локального IPC. Запустите desktop-приложение.','Waiting for local IPC. Run the desktop application.')}</p>}
+      <div className={'dock-area '+(visible.length===1?'single':'')}>
+        {visible.map(id=><article key={id} className={'dock-panel '+(layout.selected===id?'focused':'')}>
+          <div className="dock-heading"><button className="dock-title" onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span>{name(id)}</button><span className="dock-actions">
+          {id==='scan'&&<button onClick={()=>open('history')}>{tr('История','History')}</button>}
+          {id==='remote'&&<button onClick={()=>open('sftp')}>SFTP</button>}
+          {id==='diagnostics'&&<button onClick={()=>open('netstat')}>Netstat</button>}
+          <button aria-label={tr('Переместить назад','Move earlier')} disabled={layout.tabs.indexOf(id)===0} onClick={()=>setLayout(current=>movePanel(current,id,-1))}>‹</button>
+          <button aria-label={tr('Переместить вперёд','Move later')} disabled={layout.tabs.indexOf(id)===layout.tabs.length-1} onClick={()=>setLayout(current=>movePanel(current,id,1))}>›</button>
+          <button aria-label={tr('Развернуть или восстановить','Maximize or restore')} onClick={()=>setLayout(current=>({...openPanel(current,id),maximized:!(current.maximized&&current.selected===id)}))}>{layout.maximized?'▣':'□'}</button>
+          <button aria-label={tr('Закрыть панель','Close panel')} onClick={()=>setLayout(current=>closePanel(current,id))}>×</button></span></div>
+          <div className="dock-content">{renderPanel(id)}</div>
+        </article>)}
+        {!visible.length&&<div className="planned-panel"><p>{tr('Откройте инструмент из боковой панели.','Open a tool from the sidebar.')}</p><button onClick={()=>setLayout(initialLayout())}>{tr('Восстановить раскладку','Restore layout')}</button></div>}
+      </div>
     </main>
-    <footer><span className="status-dot"/>{tr('Локальный режим · внешние сервисы не реализованы','Local mode · external services not implemented')}<span className="spacer"/>{job?stateLabel(job.state):tr('Нет активного задания','No active job')}</footer>
+    <footer className="studio-footer"><div className="footer-tools">{quickOrder.map(id=><button key={id} onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span> {quickName(id)}</button>)}</div><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{layoutSaved?tr('Раскладка сохранена','Layout saved'):tr('Раскладка не сохранена','Layout not saved')}</span><span>{active(job)?stateLabel(job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп','Stop')}</button>}</div></footer>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

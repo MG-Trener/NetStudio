@@ -12,3 +12,5 @@
 | E7 | Database and offline release | planned |
 
 Gate: no E2 before verified E0/E1 first slice. Source: ../NetStudio_CODEX_SPEC.md §14–15. Source code committed; no native acceptance yet. Pending: lockfiles, formatting, CI, native smoke, workspace CRUD, richer job events/capabilities, IP split/overlap, broader E1.
+
+UI-01: reference-inspired multi-panel workspace shell added in E0/E1; layout navigation/persistence tests authored, native visual acceptance pending. See ui-shell.md.

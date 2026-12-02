@@ -11,3 +11,5 @@ Local checks (2026-12-02, source commit a031c7c):
 - GitHub Actions Foundation CI run 46800836097 was in progress at observation; no successful native build yet.
 
 Outstanding: cargo fmt (source not yet rustfmt-verified), clippy/test/build, pnpm lint/typecheck/test/build, lockfiles, license/security scans, runtime smoke on Windows 11 and Debian 13, offline install/egress, running cancellation and controlled refused/timeout acceptance. CI runners do not substitute for clean target VM tests.
+
+Foundation CI run 46800836097 completed on windows-2022 and ubuntu-24.04: frontend lint/typecheck/unit/build, Rust tests/Clippy, native binary build all succeeded; rustfmt check failed on both. Applied the exact reported format diffs to six Rust files (commit bc035b1), pending rerun. UI-01 adds six layout unit tests; new UI checks pending. Native execution on Windows 11/Debian 13 is still unverified.

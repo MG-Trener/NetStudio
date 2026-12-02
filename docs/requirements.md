@@ -19,3 +19,5 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 | R13 | Stack | in_progress | Rust/Tauri/React/Tokio/SQLite code added; dependency locks and native verification pending |
 | R14 | Offline / Windows / Linux | in_progress | Local assets and no external-service code; offline package and native testing pending |
 | R15 | Workspace / eight modules | in_progress | Eight navigation entries, default workspace, settings, job history; CRUD and full modules pending |
+
+UI-01 (R15, in_progress): four-panel workspace, session tabs, quick launch, local layout persistence and planned module states; full docking and workspace CRUD pending. Original E0/E1 CI compilation and unit tests passed on Windows/Ubuntu; formatting and visual verification remain gates.

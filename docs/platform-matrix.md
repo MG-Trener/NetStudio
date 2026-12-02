@@ -12,3 +12,5 @@
 | Offline installer | not verified | not verified |
 
 Windows 10, Debian 12 and Ubuntu 24.04 remain secondary targets. Debian 11 is a remote target, not a guaranteed desktop host. CI Ubuntu is not Debian 13 native acceptance. Npcap/WinPcap independence is a release gate: inspect dependency tree and run clean VM tests.
+
+CI evidence (foundation run 46800836097): native binary compilation, Rust and frontend tests passed on Windows Server 2022 and Ubuntu 24.04; formatting failed. These runners do not prove runtime smoke on Windows 11 or Debian 13. UI-01 native visual check pending.
