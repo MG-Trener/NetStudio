@@ -57,3 +57,5 @@
 .discovery-panel progress{width:100%}.discovery-panel .scan-form{max-width:1100px}.discovery-panel .remote-fields{grid-template-columns:1fr 1fr 1fr}.discovery-panel .actions{flex-wrap:wrap}@media(max-width:900px){.discovery-panel .remote-fields{grid-template-columns:1fr}}
 
 .adapt-section .adapt-diff p{white-space:normal;overflow-wrap:anywhere}.adapt-section .adapt-facts strong{overflow-wrap:anywhere}
+
+.firewall-rules{max-height:460px;overflow:auto}.firewall-panel .editor-search select{max-width:220px}.firewall-panel .adapt-facts p{margin:6px 0}.firewall-panel .transfer-plan p{overflow-wrap:anywhere}.firewall-panel form.adapt-section{max-width:1100px}

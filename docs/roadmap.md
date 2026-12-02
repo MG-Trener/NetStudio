@@ -78,3 +78,5 @@ E3 separate helper prototype: netstudio-net-helper workspace crate, simulation-o
 Manual CI now includes experimental native-lab feature type-check and default simulation process tests via workspace cargo test. No execution until owner requests build.
 
 E3 Firewall first source slice: read ActiveStore profiles/rules and port/address filter evidence, bounded to 1500 rules and existing process limits; typed inbound TCP/UDP allow proposal for one explicit port/profile and LocalSubnet or private IPv4 /24–/32. No apply, no rule deletion/profile toggles. Unbuilt.
+
+E3 Firewall UI: separate sidebar tool, profile settings, active rule list, search/port/direction/action/enabled filters, pagination and rule conditions detail, one-port inbound allow proposal with restrictions and warnings. No actual mutation. No build.

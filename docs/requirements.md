@@ -69,3 +69,5 @@ ND-05: transaction protocol modeled in core; actual independent watchdog, UAC, D
 ND-05 helper: isolated simulation process and optional experimental native lease primitive source. No real apply/confirm IPC, no permanent address change, no live watchdog guarantee. Production gating remains.
 
 SD-02/R05: local Windows Firewall read-only inventory and narrow rule plan IPC added. Unknown filter joins explicitly marked; no effective access guarantee. Mutation/rollback/remote management pending.
+
+SD-02 UI: Windows Firewall profiles/rules and explicit narrow allow proposal. Unknown filters retained in port search, special tokens not fully interpreted. No apply, emergency mode or Debian diagnostics yet.

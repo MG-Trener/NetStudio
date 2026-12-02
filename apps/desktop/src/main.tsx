@@ -8,6 +8,7 @@ import {PingPanel,usePing} from './ping-panel';
 import {pingActive} from './ping-model';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {AdaptPanel} from './adapt-panel';
+import {FirewallPanel} from './firewall-panel';
 import {IpAdvanced} from './ip-advanced';
 import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
@@ -114,6 +115,7 @@ function App(){
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
+      case 'firewall':return <FirewallPanel ready={ready} tr={tr}/>;
       case 'adapt':return <AdaptPanel ready={ready} tr={tr}/>;
       case 'diagnostics':return <DiagnosticsPanel key="diagnostics" ready={ready} tr={tr}/>;
       case 'netstat':return <DiagnosticsPanel key="netstat" ready={ready} tr={tr} initial="connections"/>;
