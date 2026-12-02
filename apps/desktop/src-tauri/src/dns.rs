@@ -12,13 +12,18 @@ impl Default for DnsState {
 }
 
 #[tauri::command]
-pub async fn dns_lookup(request: Request, state: State<'_, DnsState>) -> Result<Response, ErrorDto> {
+pub async fn dns_lookup(
+    request: Request,
+    state: State<'_, DnsState>,
+) -> Result<Response, ErrorDto> {
     if !request.authorized
         || request.server.is_unspecified()
         || request.server.is_multicast()
         || matches!(request.server, IpAddr::V4(ip) if ip.is_broadcast())
     {
-        return Err(ErrorDto::validation("Select an authorized unicast DNS server"));
+        return Err(ErrorDto::validation(
+            "Select an authorized unicast DNS server",
+        ));
     }
     let name = query_name(&request.name, request.record_type)
         .ok_or(ErrorDto::validation("Invalid DNS name or reverse IP"))?;

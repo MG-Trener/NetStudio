@@ -151,8 +151,7 @@ pub(crate) async fn run_with_env(
 }
 
 fn json<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ReadError> {
-    serde_json::from_str(raw.trim_start_matches('\u{feff}'))
-        .map_err(|_| ReadError::InvalidOutput)
+    serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|_| ReadError::InvalidOutput)
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -202,7 +201,10 @@ mod linux {
                     .iter()
                     .filter(|route| {
                         route.interface.as_deref() == Some(item.ifname.as_str())
-                            && matches!(route.destination.as_str(), "default" | "0.0.0.0/0" | "::/0")
+                            && matches!(
+                                route.destination.as_str(),
+                                "default" | "0.0.0.0/0" | "::/0"
+                            )
                     })
                     .filter_map(|route| route.gateway.clone())
                     .collect(),
@@ -283,7 +285,10 @@ mod linux {
     async fn all_routes() -> Result<Vec<Route>, ReadError> {
         let path = path("ip")?;
         let (v4, v6) = tokio::try_join!(
-            run(path.clone(), &["-j", "-4", "route", "show", "table", "main"]),
+            run(
+                path.clone(),
+                &["-j", "-4", "route", "show", "table", "main"]
+            ),
             run(path, &["-j", "-6", "route", "show", "table", "main"])
         )?;
         let mut all = routes(&v4)?;
@@ -297,7 +302,10 @@ mod linux {
             View::Interfaces => {
                 let raw = run(path("ip")?, &["-j", "address", "show"]).await?;
                 let routes = all_routes().await?;
-                Ok(("ip address + ip route", Rows::Interfaces(interfaces(&raw, &routes)?)))
+                Ok((
+                    "ip address + ip route",
+                    Rows::Interfaces(interfaces(&raw, &routes)?),
+                ))
             }
             View::Connections => {
                 let raw = run(path("ss")?, &["-H", "-n", "-t", "-u", "-a", "-p"]).await?;
@@ -327,15 +335,33 @@ mod windows {
         }
         // Scripts are constants. No input or remote target is interpolated.
         let script = match view {
-            View::Interfaces => r#"$a=@(Get-NetIPConfiguration -All | ForEach-Object { $i=$_; $idx=$i.InterfaceIndex; $adapter=$i.NetAdapter; $mtu=$null; $m=Get-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1; if($null -ne $m){$mtu=[uint32]$m.NlMtu}; [pscustomobject]@{name=[string]$i.InterfaceAlias;index=[uint32]$idx;mac=if($adapter -and $adapter.MacAddress){[string]$adapter.MacAddress}else{$null};state=if($adapter){[string]$adapter.Status}else{$null};mtu=$mtu;addresses=@(@($i.IPv4Address)+@($i.IPv6Address) | Where-Object {$_ -and $_.IPAddress} | ForEach-Object {"$($_.IPAddress)/$($_.PrefixLength)"});gateways=@(@($i.IPv4DefaultGateway)+@($i.IPv6DefaultGateway) | Where-Object {$_ -and $_.NextHop} | ForEach-Object {[string]$_.NextHop});dns=@($i.DNSServer | ForEach-Object {$_.ServerAddresses} | Where-Object {$_} | ForEach-Object {[string]$_})} });"#,
-            View::Connections => r#"$a=@(); $names=@{}; Get-Process -ErrorAction SilentlyContinue | ForEach-Object {$names[[int]$_.Id]=$_.ProcessName}; $a+=@(Get-NetTCPConnection | ForEach-Object {$p=[int]$_.OwningProcess; [pscustomobject]@{protocol='TCP';local=('{0}:{1}' -f ('['+$_.LocalAddress+']'),$_.LocalPort);remote=if($_.State.ToString() -eq 'Listen'){$null}else{('{0}:{1}' -f ('['+$_.RemoteAddress+']'),$_.RemotePort)};state=$_.State.ToString();owner=if($p -gt 0){("$p / "+$names[$p]).TrimEnd(' ','/')}else{$null}}}); $a+=@(Get-NetUDPEndpoint | ForEach-Object {$p=[int]$_.OwningProcess; [pscustomobject]@{protocol='UDP';local=('{0}:{1}' -f ('['+$_.LocalAddress+']'),$_.LocalPort);remote=$null;state='UNCONN';owner=if($p -gt 0){("$p / "+$names[$p]).TrimEnd(' ','/')}else{$null}}});"#,
-            View::Routes => r#"$a=@(Get-NetRoute | ForEach-Object {[pscustomobject]@{destination=[string]$_.DestinationPrefix;gateway=[string]$_.NextHop;interface=[string]$_.InterfaceAlias;metric=[uint32]$_.RouteMetric}});"#,
-            View::Neighbors => r#"$a=@(Get-NetNeighbor | ForEach-Object {[pscustomobject]@{ip=[string]$_.IPAddress;mac=if($_.LinkLayerAddress){[string]$_.LinkLayerAddress}else{$null};interface=[string]$_.InterfaceAlias;state=$_.State.ToString()}});"#,
+            View::Interfaces => {
+                r#"$a=@(Get-NetIPConfiguration -All | ForEach-Object { $i=$_; $idx=$i.InterfaceIndex; $adapter=$i.NetAdapter; $mtu=$null; $m=Get-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1; if($null -ne $m){$mtu=[uint32]$m.NlMtu}; [pscustomobject]@{name=[string]$i.InterfaceAlias;index=[uint32]$idx;mac=if($adapter -and $adapter.MacAddress){[string]$adapter.MacAddress}else{$null};state=if($adapter){[string]$adapter.Status}else{$null};mtu=$mtu;addresses=@(@($i.IPv4Address)+@($i.IPv6Address) | Where-Object {$_ -and $_.IPAddress} | ForEach-Object {"$($_.IPAddress)/$($_.PrefixLength)"});gateways=@(@($i.IPv4DefaultGateway)+@($i.IPv6DefaultGateway) | Where-Object {$_ -and $_.NextHop} | ForEach-Object {[string]$_.NextHop});dns=@($i.DNSServer | ForEach-Object {$_.ServerAddresses} | Where-Object {$_} | ForEach-Object {[string]$_})} });"#
+            }
+            View::Connections => {
+                r#"$a=@(); $names=@{}; Get-Process -ErrorAction SilentlyContinue | ForEach-Object {$names[[int]$_.Id]=$_.ProcessName}; $a+=@(Get-NetTCPConnection | ForEach-Object {$p=[int]$_.OwningProcess; [pscustomobject]@{protocol='TCP';local=('{0}:{1}' -f ('['+$_.LocalAddress+']'),$_.LocalPort);remote=if($_.State.ToString() -eq 'Listen'){$null}else{('{0}:{1}' -f ('['+$_.RemoteAddress+']'),$_.RemotePort)};state=$_.State.ToString();owner=if($p -gt 0){("$p / "+$names[$p]).TrimEnd(' ','/')}else{$null}}}); $a+=@(Get-NetUDPEndpoint | ForEach-Object {$p=[int]$_.OwningProcess; [pscustomobject]@{protocol='UDP';local=('{0}:{1}' -f ('['+$_.LocalAddress+']'),$_.LocalPort);remote=$null;state='UNCONN';owner=if($p -gt 0){("$p / "+$names[$p]).TrimEnd(' ','/')}else{$null}}});"#
+            }
+            View::Routes => {
+                r#"$a=@(Get-NetRoute | ForEach-Object {[pscustomobject]@{destination=[string]$_.DestinationPrefix;gateway=[string]$_.NextHop;interface=[string]$_.InterfaceAlias;metric=[uint32]$_.RouteMetric}});"#
+            }
+            View::Neighbors => {
+                r#"$a=@(Get-NetNeighbor | ForEach-Object {[pscustomobject]@{ip=[string]$_.IPAddress;mac=if($_.LinkLayerAddress){[string]$_.LinkLayerAddress}else{$null};interface=[string]$_.InterfaceAlias;state=$_.State.ToString()}});"#
+            }
         };
         let script = format!(
             "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); {script} ConvertTo-Json -InputObject @($a) -Depth 5 -Compress"
         );
-        let raw = run(executable, &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &script]).await?;
+        let raw = run(
+            executable,
+            &[
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &script,
+            ],
+        )
+        .await?;
         let rows = match view {
             View::Interfaces => Rows::Interfaces(json(&raw)?),
             View::Connections => Rows::Connections(json(&raw)?),
@@ -357,7 +383,11 @@ pub async fn snapshot(view: View) -> Result<Snapshot, ReadError> {
     {
         let truncated = data.len() > ROW_LIMIT;
         data.truncate();
-        Ok(Snapshot { source, truncated, data })
+        Ok(Snapshot {
+            source,
+            truncated,
+            data,
+        })
     }
 }
 
@@ -367,7 +397,9 @@ mod tests {
 
     #[test]
     fn linux_interface_and_route() {
-        let routes = linux::routes(r#"[{"dst":"default","gateway":"192.0.2.1","dev":"eth0","metric":100}]"#).unwrap();
+        let routes =
+            linux::routes(r#"[{"dst":"default","gateway":"192.0.2.1","dev":"eth0","metric":100}]"#)
+                .unwrap();
         let result = linux::interfaces(r#"[{"ifindex":2,"ifname":"eth0","operstate":"UP","mtu":1500,"addr_info":[{"local":"192.0.2.2","prefixlen":24}]}]"#, &routes).unwrap();
         assert_eq!(result[0].addresses, ["192.0.2.2/24"]);
         assert_eq!(result[0].gateways, ["192.0.2.1"]);
@@ -386,7 +418,8 @@ mod tests {
 
     #[test]
     fn neighbors_do_not_invent_mac() {
-        let rows = linux::neighbors(r#"[{"dst":"192.0.2.1","dev":"eth0","state":["FAILED"]}]"#).unwrap();
+        let rows =
+            linux::neighbors(r#"[{"dst":"192.0.2.1","dev":"eth0","state":["FAILED"]}]"#).unwrap();
         assert_eq!(rows[0].state.as_deref(), Some("FAILED"));
         assert!(rows[0].mac.is_none());
     }
@@ -394,7 +427,12 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires native OS networking utilities"]
     async fn native_inventory() {
-        for view in [View::Interfaces, View::Connections, View::Routes, View::Neighbors] {
+        for view in [
+            View::Interfaces,
+            View::Connections,
+            View::Routes,
+            View::Neighbors,
+        ] {
             let result = snapshot(view).await.unwrap();
             assert!(!result.source.is_empty());
             if matches!(view, View::Interfaces) {

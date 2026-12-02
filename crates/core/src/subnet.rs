@@ -95,7 +95,9 @@ pub struct Subnets {
 pub fn split(cidr: &str, prefix: u8) -> Result<Subnets, ErrorDto> {
     let net = network(cidr)?;
     if prefix < net.prefix || prefix > net.bits {
-        return Err(ErrorDto::validation("New prefix must be within the network"));
+        return Err(ErrorDto::validation(
+            "New prefix must be within the network",
+        ));
     }
     let delta = prefix - net.prefix;
     let total = if delta == 128 {
@@ -129,7 +131,11 @@ mod tests {
         let a = compare("192.168.1.5/24", "192.168.1.128/25").unwrap();
         assert!(a.same_family && a.overlaps && a.first_contains_second);
         assert!(!a.second_contains_first);
-        assert!(!compare("192.168.1.0/24", "192.168.2.0/24").unwrap().overlaps);
+        assert!(
+            !compare("192.168.1.0/24", "192.168.2.0/24")
+                .unwrap()
+                .overlaps
+        );
         assert!(!compare("0.0.0.0/0", "::/0").unwrap().same_family);
         assert!(contains("::/0", "ffff::1").unwrap());
         assert!(!contains("::/0", "127.0.0.1").unwrap());
@@ -141,7 +147,15 @@ mod tests {
     fn subnet_boundaries() {
         let split = split("192.0.2.9/24", 26).unwrap();
         assert_eq!(split.total, "4");
-        assert_eq!(split.items, ["192.0.2.0/26", "192.0.2.64/26", "192.0.2.128/26", "192.0.2.192/26"]);
+        assert_eq!(
+            split.items,
+            [
+                "192.0.2.0/26",
+                "192.0.2.64/26",
+                "192.0.2.128/26",
+                "192.0.2.192/26"
+            ]
+        );
         assert!(!split.truncated);
         let huge = super::split("::/0", 128).unwrap();
         assert_eq!(huge.total, "340282366920938463463374607431768211456");

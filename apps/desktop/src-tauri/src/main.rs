@@ -55,7 +55,10 @@ fn ip_calculate(input: String) -> Result<IpCalculation, ErrorDto> {
     netstudio_core::calculate(&input)
 }
 #[tauri::command]
-fn ip_compare(first: String, second: String) -> Result<netstudio_core::subnet::Comparison, ErrorDto> {
+fn ip_compare(
+    first: String,
+    second: String,
+) -> Result<netstudio_core::subnet::Comparison, ErrorDto> {
     netstudio_core::subnet::compare(&first, &second)
 }
 #[tauri::command]
