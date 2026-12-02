@@ -82,14 +82,84 @@ fn ip_split(cidr: String, prefix: u8) -> Result<netstudio_core::subnet::Subnets,
 fn capability_get() -> netstudio_platform::Capabilities {
     netstudio_platform::capabilities()
 }
+const SCAN_PAGE_SIZE: usize = 100;
+
+#[derive(Default, Serialize)]
+struct ScanCounts {
+    open: usize,
+    refused: usize,
+    timeout: usize,
+    unreachable: usize,
+    unknown: usize,
+}
+
+#[derive(Serialize)]
+struct JobPage {
+    id: String,
+    state: &'static str,
+    total: usize,
+    completed: usize,
+    counts: ScanCounts,
+    results: Vec<Probe>,
+    page: usize,
+    page_count: usize,
+    only_open: bool,
+    history_saved: bool,
+}
+
+fn job_page(job: &Job, requested_page: usize, only_open: bool) -> JobPage {
+    use netstudio_application::ProbeState;
+    let mut counts = ScanCounts::default();
+    for probe in &job.results {
+        match &probe.state {
+            ProbeState::Open => counts.open += 1,
+            ProbeState::Refused => counts.refused += 1,
+            ProbeState::Timeout => counts.timeout += 1,
+            ProbeState::Unreachable => counts.unreachable += 1,
+            ProbeState::Unknown => counts.unknown += 1,
+        }
+    }
+    let matching = if only_open {
+        counts.open
+    } else {
+        job.results.len()
+    };
+    let page_count = matching.div_ceil(SCAN_PAGE_SIZE).max(1);
+    let page = requested_page.min(page_count - 1);
+    let results = job
+        .results
+        .iter()
+        .filter(|probe| !only_open || probe.state == ProbeState::Open)
+        .skip(page * SCAN_PAGE_SIZE)
+        .take(SCAN_PAGE_SIZE)
+        .cloned()
+        .collect();
+    JobPage {
+        id: job.id.clone(),
+        state: job.state,
+        total: job.total,
+        completed: job.results.len(),
+        counts,
+        results,
+        page,
+        page_count,
+        only_open,
+        history_saved: job.history_saved,
+    }
+}
+
 #[tauri::command]
-fn job_get(state: State<'_, AppState>) -> Result<Option<Job>, ErrorDto> {
+fn job_get(
+    page: usize,
+    only_open: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<JobPage>, ErrorDto> {
     Ok(state
         .current
         .lock()
         .map_err(|_| internal())?
         .as_ref()
-        .map(|running| running.job.clone()))
+        .map(|running| job_page(&running.job, page, only_open)))
 }
 #[tauri::command]
 fn job_cancel(id: String, state: State<'_, AppState>) -> Result<(), ErrorDto> {
