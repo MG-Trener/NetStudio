@@ -48,7 +48,6 @@ export function PingPanel({ping,ready,tr}:Props){
   const [count,setCount]=useState('4');
   const [intervalMs,setIntervalMs]=useState(1000);
   const [timeoutMs,setTimeoutMs]=useState(1000);
-  const [authorized,setAuthorized]=useState(false);
   const job=ping.job;
   const running=pingActive(job);
   const disabled=running||ping.pending;
@@ -62,13 +61,12 @@ export function PingPanel({ping,ready,tr}:Props){
     <p className="muted">{tr('Только разрешённый IP-адрес. Интервал — пауза между запросами. Отсутствие ответа не доказывает отключение устройства.','Authorized IP only. Interval is the pause between probes. No reply does not establish that a device is offline.')}</p>
     {ping.available===false&&<p role="alert" className="error">{tr('Системный адаптер ICMP отсутствует.','System ICMP adapter is unavailable.')}</p>}
     {ping.error&&<p role="alert" className="error">{ping.error}</p>}
-    <form className="scan-form" onSubmit={e=>{e.preventDefault();void ping.start({target:target.trim(),count:count==='continuous'?null:Number(count),intervalMs,timeoutMs,authorized}).then(ok=>{if(ok)setAuthorized(false);});}}>
-      <label>{tr('IP-адрес (IPv4 / IPv6)','IP address (IPv4 / IPv6)')}<input value={target} maxLength={64} required disabled={disabled} spellCheck={false} onChange={e=>{setTarget(e.target.value);setAuthorized(false);}}/></label>
+    <form className="scan-form" onSubmit={e=>{e.preventDefault();void ping.start({target:target.trim(),count:count==='continuous'?null:Number(count),intervalMs,timeoutMs,authorized:true});}}>
+      <label>{tr('IP-адрес (IPv4 / IPv6)','IP address (IPv4 / IPv6)')}<input value={target} maxLength={64} required disabled={disabled} spellCheck={false} onChange={e=>{setTarget(e.target.value);}}/></label>
       <div className="ping-options"><label>{tr('Количество','Count')}<select value={count} disabled={disabled} onChange={e=>setCount(e.target.value)}>{['4','10','100','continuous'].map(v=><option key={v} value={v}>{v==='continuous'?tr('До остановки','Until stopped'):v}</option>)}</select></label>
       <label>{tr('Интервал','Interval')}<select disabled={disabled} value={intervalMs} onChange={e=>setIntervalMs(Number(e.target.value))}>{[1000,2000,5000,10000].map(v=><option key={v} value={v}>{v/1000} s</option>)}</select></label>
       <label>{tr('Таймаут','Timeout')}<select disabled={disabled} value={timeoutMs} onChange={e=>setTimeoutMs(Number(e.target.value))}>{[1000,2000,3000,5000].map(v=><option key={v} value={v}>{v/1000} s</option>)}</select></label></div>
-      <label className="check"><input type="checkbox" checked={authorized} disabled={disabled} onChange={e=>setAuthorized(e.target.checked)}/>{tr('Подтверждаю право проверки цели.','I am authorized to probe this target.')}</label>
-      <div className="actions"><button className="primary" disabled={!ready||ping.available!==true||disabled||!authorized}>{tr('Запустить','Start')}</button><button type="button" disabled={job?.state!=='running'} onClick={()=>void ping.stop()}>{tr('Остановить','Stop')}</button></div>
+      <div className="actions"><button className="primary" disabled={!ready||ping.available!==true||disabled}>{tr('Запустить','Start')}</button><button type="button" disabled={job?.state!=='running'} onClick={()=>void ping.stop()}>{tr('Остановить','Stop')}</button></div>
     </form>
     {job&&<><p className="job-line"><strong>{job.target} · {labels[job.state]??job.state}</strong><span>{job.completed}/{job.count??'∞'}</span></p>
       <dl className="results ping-results">{Object.entries({[tr('Ответы','Replies')]:String(job.replies),[tr('Потери','Loss')]:fmt(packetLoss(job))+(packetLoss(job)===null?'':'%'),[tr('Ошибки адаптера','Adapter errors')]:String(job.errors),['Min / Avg / Max, ms']:[stats.min,stats.avg,stats.max].map(fmt).join(' / '),['Jitter, ms']:fmt(stats.jitter)}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
