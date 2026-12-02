@@ -57,3 +57,5 @@ Search/tail backend source: matcher/path/hash tests authored, unrun. Require VM 
 Search/log UI source and bounded log buffer tests authored, not run. Test pause/resume while a poll is in flight, hidden tabs, UTF-8 chunk boundaries, regex errors, rotation, caps, session contention and reconnect. No build or live server interaction.
 
 Remote mutation validation tests authored for path/depth rules, typed delete confirmation, source metadata and move into own descendant. Not run. VM acceptance: mkdir/move/delete, nonempty directory, duplicate destination, permission denied, symlinks, stale metadata and uncertain remote response; no real files changed.
+
+File actions and queue helper tests authored, not run. Need Windows/Debian VM tests for queue stop at handoff, failed/uncertain operations, refresh, stale metadata, exact delete confirmation and no-overwrite behavior; no build/test dispatched.

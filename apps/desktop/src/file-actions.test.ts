@@ -1,0 +1,20 @@
+import {describe,it,expect} from 'vitest';
+import {makeMutation,enqueue,MAX_QUEUE,type TransferPlan} from './file-actions';
+describe('file operation plans',()=>{
+  it('uses selected listing path and resets confirmation',()=>{
+    expect(makeMutation('delete','/tmp',{name:'a.txt',kind:'file',size:3,modified:100})).toEqual({operation:'delete',source:'/tmp/a.txt',destination:null,expectedKind:'file',expectedSize:3,expectedModified:100,confirmed:false,deleteConfirmation:''});
+    expect(makeMutation('mkdir','/',null)?.destination).toBe('/new-directory');
+  });
+  it('refuses symlinks and missing metadata',()=>{
+    expect(makeMutation('delete','/tmp',{name:'a',kind:'symlink',size:0,modified:1})).toBeNull();
+    expect(makeMutation('move','/tmp',{name:'a',kind:'file',size:1})).toBeNull();
+  });
+  it('caps queue and rejects duplicates without mutating input',()=>{
+    const p:TransferPlan={direction:'upload',localPath:'C:\\temp\\a',remotePath:'/tmp/a'};
+    expect(enqueue([p],p)).toBeNull();
+    expect(enqueue(Array.from({length:MAX_QUEUE},(_,i)=>({...p,remotePath:'/tmp/'+i})),p)).toBeNull();
+    const first:TransferPlan[]=[];
+    expect(enqueue(first,p)).toEqual([p]);
+    expect(first).toEqual([]);
+  });
+});

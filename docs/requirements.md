@@ -45,3 +45,5 @@ RM-03: recursive search and incremental log backend added. Name/content, literal
 RM-03 UI search and log following integrated into Remote Manager and file pane. Bounded logs, explicit start, hidden/busy pause, filter, rotation heuristic and cancellation for search; no persistent payload. Native tests pending.
 
 RM-03: remote mkdir, rename/move and nonrecursive deletion source added. No root/link mutation, recursive delete or overwrite. Exact selected path and metadata preconditions; native acceptance pending.
+
+RM-03/R04: remote mutation UI, explicit confirmation, and bounded sequential transfer queue (32). Queue only within current session, stop on failure/cancel, no resume or persistence. Local mutations and same-side copy pending.

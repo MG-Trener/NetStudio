@@ -52,3 +52,5 @@ E2 read-only tools backend: bounded recursive name/content search, literal/regex
 E2 search/log UI: explicit scoped name/content search, plain/regex/case, progress/cancel/partial results, content hits open editor. Log viewer with manual start/restart/pause/resume, bounded UTF-8 streaming decode and display, Rust text/regex filter, auto-scroll and visible rotation/skip counters; pause reads when hidden/busy. File pane launches log viewer. Terminal polling pauses during other remote jobs. Source only.
 
 E2 remote file mutations: explicit mkdir (0700), no-overwrite rename/move, permanent single-file or empty-directory deletion with exact path typed confirmation, expected source type/size/mtime and parent checks. Source only.
+
+E2 mutation UI and sequential transfer queue: remote file/directory create, move/rename/delete review, exact delete path, refresh after response; up to 32 confirmed upload/download plans in memory, sequential execution, stop on failure/cancel/cleanup warning, no automatic retry. Local mutation and same-server copy still pending. No build.
