@@ -19,6 +19,14 @@ impl Default for Settings {
         }
     }
 }
+#[derive(Debug)]
+pub struct CacheEntry {
+    pub response: String,
+    pub source: String,
+    pub fetched_at: i64,
+    pub expires_at: i64,
+}
+
 #[derive(Clone)]
 pub struct Store {
     path: PathBuf,
@@ -33,7 +41,11 @@ impl Store {
         if version == 0 {
             tx.execute_batch(include_str!("../migrations/0001.sql"))?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if version != 1 {
+        }
+        if version <= 1 {
+            tx.execute_batch(include_str!("../migrations/0002.sql"))?;
+            tx.pragma_update(None, "user_version", 2)?;
+        } else if version != 2 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         // Jobs do not restart after a crash. Preserve the persisted input snapshot.
@@ -65,6 +77,29 @@ impl Store {
         })?;
         rows.collect()
     }
+    pub fn rdap_get(&self, key: &str) -> Result<Option<CacheEntry>> {
+        let c = self.connection()?;
+        let mut stmt = c.prepare("SELECT response_safe, source, fetched_at, expires_at FROM whois_cache WHERE key=?1")?;
+        let mut rows = stmt.query([key])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(CacheEntry {
+                response: row.get(0)?,
+                source: row.get(1)?,
+                fetched_at: row.get(2)?,
+                expires_at: row.get(3)?,
+            })),
+            None => Ok(None),
+        }
+    }
+
+    pub fn rdap_put(&self, key: &str, entry: &CacheEntry) -> Result<()> {
+        let mut c = self.connection()?;
+        let tx = c.transaction()?;
+        tx.execute("INSERT INTO whois_cache(key,response_safe,source,fetched_at,expires_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET response_safe=excluded.response_safe,source=excluded.source,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at", params![key,entry.response,entry.source,entry.fetched_at,entry.expires_at])?;
+        tx.execute("DELETE FROM whois_cache WHERE key IN (SELECT key FROM whois_cache ORDER BY fetched_at DESC, key DESC LIMIT -1 OFFSET 256)", [])?;
+        tx.commit()
+    }
+
     pub fn settings(&self) -> Result<Settings> {
         let c = self.connection()?;
         let mut statement = c.prepare("SELECT value_json FROM settings WHERE key='appearance'")?;
@@ -93,6 +128,25 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rdap_cache_upgrade_and_reopen() {
+        let dir = std::env::temp_dir().join(format!("netstudio-cache-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("test.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(include_str!("../migrations/0001.sql")).unwrap();
+            c.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let store = Store::initialize(&path).unwrap();
+        assert!(store.rdap_get("8.8.8.8").unwrap().is_none());
+        store.rdap_put("8.8.8.8", &CacheEntry { response: "{}".into(), source: "fixture".into(), fetched_at: 1, expires_at: 2 }).unwrap();
+        let reopened = Store::initialize(&path).unwrap();
+        assert_eq!(reopened.rdap_get("8.8.8.8").unwrap().unwrap().expires_at, 2);
+        assert_eq!(reopened.settings().unwrap().locale, "ru");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn migration_and_recovery() {
         let dir = std::env::temp_dir().join(format!("netstudio-test-{}", uuid::Uuid::new_v4()));

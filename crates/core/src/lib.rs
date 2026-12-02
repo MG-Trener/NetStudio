@@ -1,3 +1,4 @@
+pub mod rdap;
 pub mod subnet;
 
 use serde::{Deserialize, Serialize};

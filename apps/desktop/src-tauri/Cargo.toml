@@ -18,3 +18,4 @@ netstudio-core.workspace = true
 netstudio-application.workspace = true
 netstudio-storage.workspace = true
 netstudio-platform.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
