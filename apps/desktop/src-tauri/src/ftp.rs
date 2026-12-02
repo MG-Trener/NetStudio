@@ -35,6 +35,7 @@ pub enum Request {
     Cwd { path: String },
     Download { path: String, destination: String },
     Upload { data: String },
+    UploadLocal { source: String, #[serde(rename = "expectedSize")] expected_size: u64, #[serde(rename = "expectedModified")] expected_modified: u64 },
     Disconnect,
 }
 #[derive(Serialize)]
@@ -143,6 +144,21 @@ impl Control {
         if !matches!(self.response().await?.code,226|250) { return Err(fail("FTP transfer completion not confirmed")); }
         Ok(Some(out))
     }
+    async fn upload_unique(&mut self, bytes: &[u8]) -> Result<Reply, ErrorDto> {
+        if bytes.len() > FILE_LIMIT { return Err(ErrorDto::validation("FTP upload exceeds 8 MiB")); }
+        let mut socket = self.passive().await?;
+        // STOU only: no STOR fallback or overwrite.
+        let r = self.require("STOU", None, &[125,150]).await?;
+        let name = r.text.strip_prefix("FILE: ").filter(|v| safe(v,2048)).map(str::to_owned);
+        socket.write_all(bytes).await.map_err(|_|fail("FTP upload interrupted; server may retain a partial file"))?;
+        socket.shutdown().await.map_err(|_|fail("FTP upload completion uncertain"))?;
+        drop(socket);
+        if !matches!(self.response().await?.code,226|250) { return Err(fail("FTP upload completion uncertain")); }
+        let mut reply = Reply::new("completed",true);
+        reply.transferred = Some(bytes.len());
+        reply.unique_name = name;
+        Ok(reply)
+    }
     async fn listing(&mut self) -> Result<Reply, ErrorDto> {
         let mut reply = Reply::new("completed",true);
         let pwd = self.require("PWD",None,&[257]).await?;
@@ -231,6 +247,26 @@ async fn login(host: IpAddr, port: u16, username: String, password: Zeroizing<St
     Ok(control)
 }
 
+fn read_selected_local(source: &str, size: u64, modified: u64) -> Result<Vec<u8>,ErrorDto> {
+    use std::{fs, io::Read};
+    if size > FILE_LIMIT as u64 { return Err(ErrorDto::validation("FTP upload exceeds 8 MiB")); }
+    let path = local_files::checked_path(source)?;
+    let matches = |meta: &fs::Metadata| meta.is_file() && !local_files::is_link(meta)
+        && meta.len() == size && local_files::modified_ms(meta) == Some(modified);
+    if !matches(&local_files::existing(&path)?) { return Err(fail("Local selection changed; refresh directory")); }
+    let file = fs::File::open(&path).map_err(|_|fail("Cannot open selected local file"))?;
+    if !matches(&file.metadata().map_err(|_|fail("Cannot inspect selected local file"))?) {
+        return Err(fail("Local selection changed; refresh directory"));
+    }
+    let mut bytes = Vec::new();
+    (&file).take(FILE_LIMIT as u64 + 1).read_to_end(&mut bytes).map_err(|_|fail("Cannot read selected local file"))?;
+    if bytes.len() as u64 != size || !matches(&file.metadata().map_err(|_|fail("Cannot inspect selected local file"))?)
+        || !matches(&local_files::existing(&path)?) {
+        return Err(fail("Local file changed during read; refresh directory"));
+    }
+    Ok(bytes)
+}
+
 fn save_download(destination: &str, bytes: &[u8]) -> Result<(),ErrorDto> {
     use std::{fs,io::Write};
     let path=local_files::checked_path(destination)?;
@@ -307,15 +343,12 @@ async fn execute(slot: &mut Option<Control>, request: Request) -> Result<Reply,E
                     if data.len()>FILE_LIMIT.div_ceil(3)*4{return Err(ErrorDto::validation("FTP upload exceeds 8 MiB"));}
                     let bytes=STANDARD.decode(data).map_err(|_|ErrorDto::validation("Invalid FTP upload encoding"))?;
                     if bytes.len()>FILE_LIMIT{return Err(ErrorDto::validation("FTP upload exceeds 8 MiB"));}
-                    let mut socket=control.passive().await?;
-                    // RFC 959 STOU only: no STOR fallback or overwrite.
-                    let r=control.require("STOU",None,&[125,150]).await?;
-                    let name=r.text.strip_prefix("FILE: ").filter(|v|safe(v,2048)).map(str::to_owned);
-                    socket.write_all(&bytes).await.map_err(|_|fail("FTP upload interrupted; server may retain a partial file"))?;
-                    socket.shutdown().await.map_err(|_|fail("FTP upload completion uncertain"))?;
-                    drop(socket);
-                    if !matches!(control.response().await?.code,226|250){return Err(fail("FTP upload completion uncertain"));}
-                    let mut reply=Reply::new("completed",true);reply.transferred=Some(bytes.len());reply.unique_name=name;Ok(reply)
+                    control.upload_unique(&bytes).await
+                }
+                Request::UploadLocal { source, expected_size, expected_modified } => {
+                    let bytes = tokio::task::spawn_blocking(move || read_selected_local(&source, expected_size, expected_modified))
+                        .await.map_err(|_|fail("Local file reader failed"))??;
+                    control.upload_unique(&bytes).await
                 }
                 _=>Err(ErrorDto::validation("Invalid FTP operation")),
             }
