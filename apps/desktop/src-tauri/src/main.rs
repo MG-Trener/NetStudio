@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ping;
+
 use netstudio_application::Probe;
 use netstudio_core::{ErrorDto, IpCalculation, ScanRequest};
 use netstudio_storage::{Settings, Store};
@@ -206,6 +208,7 @@ async fn settings_update(settings: Settings, state: State<'_, AppState>) -> Resu
 
 fn main() {
     tauri::Builder::default()
+        .manage(ping::PingState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -225,12 +228,17 @@ fn main() {
             port_scan_start,
             job_list,
             settings_get,
-            settings_update
+            settings_update,
+            ping::ping_available,
+            ping::ping_get,
+            ping::ping_start,
+            ping::ping_cancel
         ])
         .build(tauri::generate_context!())
         .expect("NetStudio startup failed")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+                app.state::<ping::PingState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {
                     if let Some(running) = guard.as_ref() {

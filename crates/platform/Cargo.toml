@@ -6,3 +6,5 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true

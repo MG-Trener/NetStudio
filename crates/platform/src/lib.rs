@@ -1,3 +1,5 @@
+pub mod ping;
+
 use serde::Serialize;
 
 #[derive(Serialize)]
