@@ -224,19 +224,23 @@ fn mlsd(bytes: &[u8]) -> Result<(Vec<Entry>,bool),ErrorDto> {
     for line in text.lines().filter(|s|!s.is_empty()) {
         if rows.len() == ENTRY_LIMIT { limited = true; break; }
         let Some((facts,name)) = line.split_once(' ') else { limited=true; continue; };
-        if !safe(name,2048) || name.starts_with('-') || name.contains('/') || name.contains('\\') || matches!(name,"."|"..") { limited=true; continue; }
         let mut kind = "other";
+        let mut type_seen = false;
         let mut size = None;
         for fact in facts.split(';') {
             if let Some((k,v)) = fact.split_once('=') {
                 if k.eq_ignore_ascii_case("type") {
+                    if type_seen {limited=true;}
+                    type_seen=true;
                     kind = match v.to_ascii_lowercase().as_str() { "file"=>"file","dir"=>"directory","cdir"|"pdir"=>"skip",_=>"other" };
                 } else if k.eq_ignore_ascii_case("size") {
                     size = v.parse::<u64>().ok().filter(|&v|v<=9_007_199_254_740_991);
                 }
             }
         }
-        if kind != "skip" { rows.push(Entry { name:name.to_owned(),kind,size }); }
+        if kind == "skip" { continue; }
+        if !type_seen || !safe(name,2048) || name.starts_with('-') || name.contains('/') || name.contains('\\') || matches!(name,"."|"..") { limited=true; continue; }
+        rows.push(Entry { name:name.to_owned(),kind,size });
     }
     Ok((rows,limited))
 }
@@ -296,10 +300,12 @@ async fn execute(slot: &mut Option<Control>, request: Request, progress: &transf
         Request::Connect {host,port,username,password,authorized,cleartext,mode,initial_remote} => {
             let password=Zeroizing::new(password);
             if slot.is_some(){return Err(fail("Disconnect the current FTP session first"));}
+            if let Some(directory)=initial_remote.as_deref() {
+                remote_path(directory)?;
+                if !directory.starts_with('/') {return Err(ErrorDto::validation("Initial FTP directory must be absolute"));}
+            }
             let mut control=login(host,port,username,password,authorized,cleartext,mode).await?;
             if let Some(directory)=initial_remote {
-                remote_path(&directory)?;
-                if !directory.starts_with('/') {return Err(ErrorDto::validation("Initial FTP directory must be absolute"));}
                 control.require("CWD",Some(&directory),&[250]).await?;
             }
             let reply=control.listing().await?;
@@ -482,5 +488,8 @@ mod tests{
         assert_eq!(rows.len(),2);assert_eq!(rows[1].size,Some(42));assert!(limited);
         assert!(remote_path("x\r\nDELE x").is_err());
         assert!(remote_path("-option").is_err());
+        let (rows,limited)=mlsd(b"type=cdir; .\r\ntype=pdir; ..\r\n").unwrap();
+        assert!(rows.is_empty());assert!(!limited);
+        assert!(mlsd(b"size=1; missing-type\r\n").unwrap().1);
     }
 }
