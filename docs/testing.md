@@ -59,3 +59,5 @@ Search/log UI source and bounded log buffer tests authored, not run. Test pause/
 Remote mutation validation tests authored for path/depth rules, typed delete confirmation, source metadata and move into own descendant. Not run. VM acceptance: mkdir/move/delete, nonempty directory, duplicate destination, permission denied, symlinks, stale metadata and uncertain remote response; no real files changed.
 
 File actions and queue helper tests authored, not run. Need Windows/Debian VM tests for queue stop at handoff, failed/uncertain operations, refresh, stale metadata, exact delete confirmation and no-overwrite behavior; no build/test dispatched.
+
+Static source follow-up: preserve polling of an already-started next queue item when cancellation IPC fails at handoff; cancel by current job ID. Not tested. Queue remains in-memory, manual retry only.

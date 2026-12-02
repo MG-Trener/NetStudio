@@ -73,7 +73,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
                   // No automatic retries on failed or uncertain responses.
                   try{
                     const next=await invoke<string>('sftp_transfer_start',{request:{connectionId,...work.plans[work.index],confirmed:true}});
-                    if(!disposed){currentId.current=next;lastState.current='starting';setSnapshot({id:next,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});if(work.stop)await invoke('sftp_transfer_cancel',{id:next});}
+                    if(!disposed){currentId.current=next;lastState.current='starting';setSnapshot({id:next,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});if(work.stop){try{await invoke('sftp_transfer_cancel',{id:next});}catch(e){setError(errorText(e));}}}
                     return;
                   }catch(e){if(!disposed)setError(errorText(e));}
                 }
@@ -166,8 +166,9 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
   }
   async function cancel(){
     if(batch.current)batch.current.stop=true;
-    if(!snapshot||!active(snapshot))return;
-    try{await invoke('sftp_transfer_cancel',{id:snapshot.id});}catch(e){setError(errorText(e));}
+    const id=currentId.current;
+    if(!id)return;
+    try{await invoke('sftp_transfer_cancel',{id});}catch(e){setError(errorText(e));}
   }
   function pane(side:'local'|'remote'){
     const isLocal=side==='local', listing=isLocal?local:remote, path=isLocal?localPath:remotePath, query=isLocal?localQuery:remoteQuery;
