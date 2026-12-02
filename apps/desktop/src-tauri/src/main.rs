@@ -7,6 +7,7 @@ mod rdap;
 mod remote;
 mod local_files;
 mod adapt;
+mod firewall;
 mod profiles;
 mod trace;
 
@@ -241,6 +242,7 @@ fn main() {
         .manage(remote::search::SearchState::default())
         .manage(profiles::ProfileState::default())
         .manage(adapt::AdaptState::default())
+        .manage(firewall::FirewallState::default())
         .manage(adapt::discovery::DiscoveryState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -270,6 +272,8 @@ fn main() {
             ping::ping_start,
             ping::ping_cancel,
             diagnostics::diagnostics_read,
+            firewall::firewall_inventory,
+            firewall::firewall_plan,
             adapt::adapt_inventory,
             adapt::adapt_plan,
             adapt::preparation::network_prepare,

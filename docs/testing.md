@@ -83,3 +83,5 @@ Pure future-helper transaction protocol and fixtures authored: arm-before-apply,
 Helper supervisor mock fixtures authored: fixed deadline, idempotent stop, identity mismatch and private scope. Simulation executable has fixed fixture and stdin EOF/stop behavior; no execution. Optional native-lab feature not compiled; verify Windows bindings, finite lifetime, DAD, permissions, interface/route/DHCP invariants and process-kill expiry in dedicated VM before wiring. No CI/build/test dispatched.
 
 Separate helper process integration tests authored for EOF cleanup (10 s test deadline) and refusal of live apply arguments. Future manually triggered CI adds cargo check -p netstudio-net-helper --features native-lab (type check only). Workflow remains workflow_dispatch only; no run dispatched. No privileged actions in test fixtures.
+
+Firewall planner scope/refusal tests authored, not run. Verify ActiveStore inventory permissions, InstanceID associations, localized values, policy source, missing/truncated filters and 20s/4MiB limits on Windows VM. No firewall modification, build or test invoked.

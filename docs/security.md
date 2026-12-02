@@ -21,3 +21,5 @@ Unprivileged SQLite v4 preparation is a single replaceable read-only proposal, n
 Pure network transaction model is not a security boundary, watchdog or IPC permission. Only a future trusted helper may originate arm/commit/rollback evidence and monotonic timestamps. No exposed apply endpoint. Runtime implementation and protected helper distribution remain mandatory.
 
 Helper prototype has no privileged IPC or live CLI. Optional experimental native primitive is unsafe to call without independent live preflight and trusted installed helper; no elevated PowerShell, no arbitrary command, no persistent settings. Identity read-before-delete not atomic. OS lifetime is a fallback hypothesis requiring crash/sleep/reboot tests, not proof of rollback. Default simulation only.
+
+Firewall read-only first slice, exact one-port inbound allow proposal, explicit profile and restricted source (LocalSubnet or private /24–/32), no arbitrary command or mutation. ActiveStore evidence not effective policy solver; no ownership implied by proposed ID. No global disable or bypass.

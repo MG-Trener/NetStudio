@@ -76,3 +76,5 @@ E3 transaction model: pure state machine for future helper, no apply IPC. Requir
 E3 separate helper prototype: netstudio-net-helper workspace crate, simulation-only executable, fixed 90-second lease supervisor with monotonic expiry and stdin disconnect/stop cleanup. Optional native-lab Windows primitive uses finite nonpersistent IP Helper address lifetime, DAD polling and identity-checked removal; not wired to executable/UI. Trusted distribution, UAC, independent live rollback and preflight remain gates.
 
 Manual CI now includes experimental native-lab feature type-check and default simulation process tests via workspace cargo test. No execution until owner requests build.
+
+E3 Firewall first source slice: read ActiveStore profiles/rules and port/address filter evidence, bounded to 1500 rules and existing process limits; typed inbound TCP/UDP allow proposal for one explicit port/profile and LocalSubnet or private IPv4 /24–/32. No apply, no rule deletion/profile toggles. Unbuilt.

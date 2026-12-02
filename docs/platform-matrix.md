@@ -52,3 +52,5 @@ Windows IPv4 discovery uses IP Helper SendARP, no packet driver. Restricted on-l
 Windows adapter GUID and persisted preparation added in source; independent elevated helper and watchdog not implemented.
 
 Windows native lease experiment (feature native-lab): IP Helper Create/Get/DeleteUnicastIpAddressEntry, GUID→LUID, 90-second lifetime, nonpersistent. Default helper only simulation, no real change or elevation. Not compiled/tested.
+
+Windows Firewall profiles/rules via fixed NetSecurity read-only PowerShell ActiveStore, no elevation; native verification pending. Debian firewall backend not yet implemented.
