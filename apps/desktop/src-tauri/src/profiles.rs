@@ -1,8 +1,14 @@
-use crate::{remote::{self, Endpoint, RemoteState, ConnectionInfo}, AppState};
+use crate::{
+    remote::{self, ConnectionInfo, Endpoint, RemoteState},
+    AppState,
+};
 use netstudio_core::ErrorDto;
 use netstudio_storage::{SshProfile, Store};
 use serde::Deserialize;
-use std::{net::IpAddr, sync::{Arc, Mutex}};
+use std::{
+    net::IpAddr,
+    sync::{Arc, Mutex},
+};
 use tauri::State;
 use zeroize::Zeroizing;
 
@@ -31,7 +37,11 @@ pub enum PasswordMode {
 }
 
 fn failure(code: &'static str, message: &'static str) -> ErrorDto {
-    ErrorDto { code, message, retryable: true }
+    ErrorDto {
+        code,
+        message,
+        retryable: true,
+    }
 }
 
 fn name(value: &str) -> Result<String, ErrorDto> {
@@ -46,7 +56,9 @@ fn profile(store: &Store, id: &str) -> Result<SshProfile, ErrorDto> {
     if uuid::Uuid::parse_str(id).is_err() {
         return Err(ErrorDto::validation("Invalid profile ID"));
     }
-    store.ssh_profile(id).map_err(|_| ErrorDto::storage())?
+    store
+        .ssh_profile(id)
+        .map_err(|_| ErrorDto::storage())?
         .ok_or_else(|| ErrorDto::validation("Profile not found"))
 }
 
@@ -66,26 +78,39 @@ fn entry(p: &SshProfile) -> Result<keyring::Entry, ErrorDto> {
 
 fn save_secret(p: &SshProfile, password: &str) -> Result<(), ErrorDto> {
     if !remote::valid_password(password) || password.encode_utf16().count() > 512 {
-        return Err(ErrorDto::validation("Saved password must contain 1–512 UTF-16 units"));
+        return Err(ErrorDto::validation(
+            "Saved password must contain 1–512 UTF-16 units",
+        ));
     }
     #[cfg(windows)]
-    return entry(p)?.set_password(password)
+    return entry(p)?
+        .set_password(password)
         .map_err(|_| failure("credential", "Could not save Windows credential"));
     #[cfg(not(windows))]
     {
         let _ = p;
-        Err(failure("unsupported", "Credential storage requires Windows"))
+        Err(failure(
+            "unsupported",
+            "Credential storage requires Windows",
+        ))
     }
 }
 
 fn load_secret(p: &SshProfile) -> Result<Zeroizing<String>, ErrorDto> {
     #[cfg(windows)]
-    return entry(p)?.get_password().map(Zeroizing::new)
-        .map_err(|_| failure("credential", "Saved password unavailable; update it in settings"));
+    return entry(p)?.get_password().map(Zeroizing::new).map_err(|_| {
+        failure(
+            "credential",
+            "Saved password unavailable; update it in settings",
+        )
+    });
     #[cfg(not(windows))]
     {
         let _ = p;
-        Err(failure("unsupported", "Credential storage requires Windows"))
+        Err(failure(
+            "unsupported",
+            "Credential storage requires Windows",
+        ))
     }
 }
 
@@ -100,7 +125,10 @@ fn remove_secret(p: &SshProfile) -> Result<(), ErrorDto> {
     #[cfg(not(windows))]
     {
         let _ = p;
-        Err(failure("unsupported", "Credential storage requires Windows"))
+        Err(failure(
+            "unsupported",
+            "Credential storage requires Windows",
+        ))
     }
 }
 
@@ -110,23 +138,32 @@ async fn serialized<T: Send + 'static>(
     action: impl FnOnce(Store) -> Result<T, ErrorDto> + Send + 'static,
 ) -> Result<T, ErrorDto> {
     tokio::task::spawn_blocking(move || {
-        let _guard = state.0.lock().map_err(|_| failure("internal", "Profile store unavailable"))?;
+        let _guard = state
+            .0
+            .lock()
+            .map_err(|_| failure("internal", "Profile store unavailable"))?;
         action(store)
-    }).await.map_err(|_| failure("internal", "Profile worker failed"))?
+    })
+    .await
+    .map_err(|_| failure("internal", "Profile worker failed"))?
 }
 
 #[tauri::command]
 pub async fn ssh_profiles_list(
-    app: State<'_, AppState>, state: State<'_, ProfileState>,
+    app: State<'_, AppState>,
+    state: State<'_, ProfileState>,
 ) -> Result<Vec<SshProfile>, ErrorDto> {
     serialized(state.inner().clone(), app.store.clone(), |store| {
         store.ssh_profiles().map_err(|_| ErrorDto::storage())
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn ssh_profile_create(
-    request: NewProfile, app: State<'_, AppState>, state: State<'_, ProfileState>,
+    request: NewProfile,
+    app: State<'_, AppState>,
+    state: State<'_, ProfileState>,
 ) -> Result<SshProfile, ErrorDto> {
     let password = request.password.map(Zeroizing::new);
     let p = SshProfile {
@@ -138,12 +175,23 @@ pub async fn ssh_profile_create(
         fingerprint: request.fingerprint,
         remember_password: request.remember_password,
     };
-    if !request.verified || !remote::valid_fingerprint(&p.fingerprint) || !remote::valid_username(&p.username) {
-        return Err(ErrorDto::validation("Independently verify server fingerprint and enter username"));
+    if !request.verified
+        || !remote::valid_fingerprint(&p.fingerprint)
+        || !remote::valid_username(&p.username)
+    {
+        return Err(ErrorDto::validation(
+            "Independently verify server fingerprint and enter username",
+        ));
     }
-    remote::validate_endpoint(&Endpoint { host: request.host, port: p.port, authorized: true })?;
+    remote::validate_endpoint(&Endpoint {
+        host: request.host,
+        port: p.port,
+        authorized: true,
+    })?;
     if !p.remember_password && password.is_some() {
-        return Err(ErrorDto::validation("Password supplied without save consent"));
+        return Err(ErrorDto::validation(
+            "Password supplied without save consent",
+        ));
     }
     serialized(state.inner().clone(), app.store.clone(), move |store| {
         // Insert metadata first, so a failed credential operation cannot leave an
@@ -151,12 +199,22 @@ pub async fn ssh_profile_create(
         let mut p = p;
         let remember = p.remember_password;
         p.remember_password = false;
-        if remember && password.as_ref().is_none_or(|s| !remote::valid_password(s.as_str()) || s.encode_utf16().count() > 512) {
-            return Err(ErrorDto::validation("Valid password required when saving is enabled"));
+        if remember
+            && password.as_ref().is_none_or(|s| {
+                !remote::valid_password(s.as_str()) || s.encode_utf16().count() > 512
+            })
+        {
+            return Err(ErrorDto::validation(
+                "Valid password required when saving is enabled",
+            ));
         }
-        store.ssh_profile_insert(&p).map_err(|_| ErrorDto::storage())?;
+        store
+            .ssh_profile_insert(&p)
+            .map_err(|_| ErrorDto::storage())?;
         if remember {
-            let secret = password.as_ref().ok_or_else(|| ErrorDto::validation("Password required"))?;
+            let secret = password
+                .as_ref()
+                .ok_or_else(|| ErrorDto::validation("Password required"))?;
             save_secret(&p, secret.as_str())?;
             if store.ssh_profile_update(&p.id, &p.name, true).is_err() {
                 remove_secret(&p)?;
@@ -165,13 +223,18 @@ pub async fn ssh_profile_create(
             p.remember_password = true;
         }
         Ok(p)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn ssh_profile_update(
-    id: String, label: String, mode: PasswordMode, password: Option<String>,
-    app: State<'_, AppState>, state: State<'_, ProfileState>,
+    id: String,
+    label: String,
+    mode: PasswordMode,
+    password: Option<String>,
+    app: State<'_, AppState>,
+    state: State<'_, ProfileState>,
 ) -> Result<SshProfile, ErrorDto> {
     let password = password.map(Zeroizing::new);
     let label = name(&label)?;
@@ -183,7 +246,9 @@ pub async fn ssh_profile_update(
         match mode {
             PasswordMode::Keep => {}
             PasswordMode::Replace => {
-                let secret = password.as_ref().ok_or_else(|| ErrorDto::validation("Password required"))?;
+                let secret = password
+                    .as_ref()
+                    .ok_or_else(|| ErrorDto::validation("Password required"))?;
                 save_secret(&p, secret.as_str())?;
                 p.remember_password = true;
             }
@@ -193,31 +258,45 @@ pub async fn ssh_profile_update(
             }
         }
         p.name = label;
-        store.ssh_profile_update(&p.id, &p.name, p.remember_password).map_err(|_| ErrorDto::storage())?;
+        store
+            .ssh_profile_update(&p.id, &p.name, p.remember_password)
+            .map_err(|_| ErrorDto::storage())?;
         Ok(p)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn ssh_profile_delete(
-    id: String, app: State<'_, AppState>, state: State<'_, ProfileState>,
+    id: String,
+    app: State<'_, AppState>,
+    state: State<'_, ProfileState>,
 ) -> Result<(), ErrorDto> {
     serialized(state.inner().clone(), app.store.clone(), move |store| {
         let p = profile(&store, &id)?;
         // Remove even if the flag is false, to clean up a partial save.
         remove_secret(&p)?;
-        store.ssh_profile_delete(&id).map_err(|_| ErrorDto::storage())
-    }).await
+        store
+            .ssh_profile_delete(&id)
+            .map_err(|_| ErrorDto::storage())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn ssh_connect_saved(
-    id: String, authorized: bool, password: Option<String>,
-    app: State<'_, AppState>, profiles: State<'_, ProfileState>, state: State<'_, RemoteState>,
+    id: String,
+    authorized: bool,
+    password: Option<String>,
+    app: State<'_, AppState>,
+    profiles: State<'_, ProfileState>,
+    state: State<'_, RemoteState>,
 ) -> Result<ConnectionInfo, ErrorDto> {
     let password = password.map(Zeroizing::new);
     if !authorized {
-        return Err(ErrorDto::validation("Confirm authorization for this connection"));
+        return Err(ErrorDto::validation(
+            "Confirm authorization for this connection",
+        ));
     }
     let (p, secret) = serialized(profiles.inner().clone(), app.store.clone(), move |store| {
         let p = profile(&store, &id)?;
@@ -227,12 +306,24 @@ pub async fn ssh_connect_saved(
             None => return Err(ErrorDto::validation("Enter the password for this profile")),
         };
         Ok((p, secret))
-    }).await?;
+    })
+    .await?;
     let endpoint = Endpoint {
-        host: p.host.parse().map_err(|_| ErrorDto::validation("Invalid saved IP address"))?,
-        port: p.port, authorized,
+        host: p
+            .host
+            .parse()
+            .map_err(|_| ErrorDto::validation("Invalid saved IP address"))?,
+        port: p.port,
+        authorized,
     };
-    remote::connect_verified(state.inner().clone(), endpoint, p.username, secret, p.fingerprint).await
+    remote::connect_verified(
+        state.inner().clone(),
+        endpoint,
+        p.username,
+        secret,
+        p.fingerprint,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -240,7 +331,15 @@ mod tests {
     use super::*;
     #[test]
     fn credential_identity_changes_with_endpoint_user_and_pin() {
-        let p = SshProfile { id: "fixture".into(), name: "Lab".into(), host: "192.0.2.1".into(), port: 22, username: "tester".into(), fingerprint: "pin".into(), remember_password: false };
+        let p = SshProfile {
+            id: "fixture".into(),
+            name: "Lab".into(),
+            host: "192.0.2.1".into(),
+            port: 22,
+            username: "tester".into(),
+            fingerprint: "pin".into(),
+            remember_password: false,
+        };
         let original = credential_identity(&p).unwrap();
         let mut changed = p.clone();
         changed.name = "Renamed".into();

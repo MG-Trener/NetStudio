@@ -1,15 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod diagnostics;
+mod adapt;
 mod diagnostic_log;
+mod diagnostics;
 mod dns;
+mod firewall;
+mod local_files;
 mod ping;
+mod profiles;
 mod rdap;
 mod remote;
-mod local_files;
-mod adapt;
-mod firewall;
-mod profiles;
 mod trace;
 
 use netstudio_application::Probe;
@@ -252,13 +252,13 @@ fn main() {
             let crash = log.clone();
             let previous = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
-                crash.event("application","error",0,"panic");
+                crash.event("application", "error", 0, "panic");
                 previous(info);
             }));
             app.manage(log.clone());
             let store = Store::initialize(&dir.join("netstudio.db"))
                 .map_err(|_| std::io::Error::other("Unable to initialize NetStudio storage"))?;
-            log.event("application","ok",0,"none");
+            log.event("application", "ok", 0, "none");
             app.manage(AppState {
                 store,
                 current: Arc::new(Mutex::new(None)),
@@ -337,11 +337,14 @@ fn main() {
         .expect("NetStudio startup failed")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
-                app.state::<diagnostic_log::LogState>().event("application","closed",0,"none");
+                app.state::<diagnostic_log::LogState>()
+                    .event("application", "closed", 0, "none");
                 app.state::<ping::PingState>().stop_on_exit();
                 app.state::<trace::TraceState>().stop_on_exit();
-                app.state::<adapt::discovery::DiscoveryState>().stop_on_exit();
-                app.state::<remote::transfer::TransferState>().stop_on_exit();
+                app.state::<adapt::discovery::DiscoveryState>()
+                    .stop_on_exit();
+                app.state::<remote::transfer::TransferState>()
+                    .stop_on_exit();
                 app.state::<remote::search::SearchState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {

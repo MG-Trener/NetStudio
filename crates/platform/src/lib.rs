@@ -1,7 +1,7 @@
-pub mod diagnostics;
 pub mod adapt;
-pub mod firewall;
+pub mod diagnostics;
 pub mod dns;
+pub mod firewall;
 pub mod ping;
 pub mod trace;
 

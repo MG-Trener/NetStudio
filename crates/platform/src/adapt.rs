@@ -57,9 +57,13 @@ pub struct Inventory {
 pub async fn inventory() -> Result<Inventory, ReadError> {
     use std::path::PathBuf;
     let root = PathBuf::from(std::env::var_os("SystemRoot").ok_or(ReadError::Unsupported)?);
-    if !root.is_absolute() { return Err(ReadError::Unsupported); }
+    if !root.is_absolute() {
+        return Err(ReadError::Unsupported);
+    }
     let executable = root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    if !executable.is_file() { return Err(ReadError::Unsupported); }
+    if !executable.is_file() {
+        return Err(ReadError::Unsupported);
+    }
     // Fixed command; no user text, no elevation, no outbound probe.
     let script = r#"
 $ErrorActionPreference='Stop'
@@ -79,9 +83,25 @@ $d=@(Get-NetRoute | ForEach-Object {[pscustomobject]@{index=[uint32]$_.Interface
 $truncated=($a.Count -gt 256 -or $b.Count -gt 4096 -or $c.Count -gt 4096 -or $d.Count -gt 4096)
 ConvertTo-Json -InputObject ([pscustomobject]@{adapters=@($a | Select-Object -First 256);addresses=@($b | Select-Object -First 4096);neighbors=@($c | Select-Object -First 4096);routes=@($d | Select-Object -First 4096);truncated=$truncated}) -Depth 6 -Compress
 "#;
-    let raw = crate::diagnostics::run_with_env(executable, &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], &[]).await?;
-    let value: Inventory = serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|_| ReadError::InvalidOutput)?;
-    if value.adapters.len() > 256 || value.addresses.len() > 4096 || value.neighbors.len() > 4096 || value.routes.len() > 4096 {
+    let raw = crate::diagnostics::run_with_env(
+        executable,
+        &[
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ],
+        &[],
+    )
+    .await?;
+    let value: Inventory = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+        .map_err(|_| ReadError::InvalidOutput)?;
+    if value.adapters.len() > 256
+        || value.addresses.len() > 4096
+        || value.neighbors.len() > 4096
+        || value.routes.len() > 4096
+    {
         return Err(ReadError::TooLarge);
     }
     Ok(value)
@@ -112,17 +132,33 @@ pub fn arp_observe(source: std::net::Ipv4Addr, target: std::net::Ipv4Addr) -> Ar
     let mut buffer = [0u32; 2];
     let mut length = 6u32;
     let code = unsafe {
-        SendARP(u32::from_ne_bytes(target.octets()), u32::from_ne_bytes(source.octets()),
-            buffer.as_mut_ptr(), &mut length)
+        SendARP(
+            u32::from_ne_bytes(target.octets()),
+            u32::from_ne_bytes(source.octets()),
+            buffer.as_mut_ptr(),
+            &mut length,
+        )
     };
     let bytes = [buffer[0].to_ne_bytes(), buffer[1].to_ne_bytes()].concat();
-    let mac = if code == 0 && length == 6 && bytes[..6].iter().any(|b| *b != 0) && bytes[0] & 1 == 0 {
-        Some(bytes[..6].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":"))
-    } else { None };
+    let mac = if code == 0 && length == 6 && bytes[..6].iter().any(|b| *b != 0) && bytes[0] & 1 == 0
+    {
+        Some(
+            bytes[..6]
+                .iter()
+                .map(|b| format!("{b:02X}"))
+                .collect::<Vec<_>>()
+                .join(":"),
+        )
+    } else {
+        None
+    };
     ArpObservation { mac, code }
 }
 
 #[cfg(not(windows))]
 pub fn arp_observe(_source: std::net::Ipv4Addr, _target: std::net::Ipv4Addr) -> ArpObservation {
-    ArpObservation { mac: None, code: 50 }
+    ArpObservation {
+        mac: None,
+        code: 50,
+    }
 }

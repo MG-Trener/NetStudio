@@ -144,10 +144,19 @@ impl Store {
     }
     pub fn network_preparation_get(&self) -> Result<Option<String>> {
         use rusqlite::OptionalExtension;
-        self.connection()?.query_row("SELECT payload FROM network_preparation WHERE slot=1",[],|r| r.get(0)).optional()
+        self.connection()?
+            .query_row(
+                "SELECT payload FROM network_preparation WHERE slot=1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
     }
-    pub fn network_preparation_discard(&self,id:&str)->Result<bool> {
-        Ok(self.connection()?.execute("DELETE FROM network_preparation WHERE slot=1 AND id=?1",[id])? == 1)
+    pub fn network_preparation_discard(&self, id: &str) -> Result<bool> {
+        Ok(self.connection()?.execute(
+            "DELETE FROM network_preparation WHERE slot=1 AND id=?1",
+            [id],
+        )? == 1)
     }
 
     pub fn ssh_profiles(&self) -> Result<Vec<SshProfile>> {
@@ -174,12 +183,20 @@ impl Store {
     }
 
     pub fn ssh_profile_update(&self, id: &str, name: &str, remember: bool) -> Result<()> {
-        let n = self.connection()?.execute("UPDATE ssh_profiles SET name=?2,remember_password=?3 WHERE id=?1", params![id,name,remember])?;
-        if n == 1 { Ok(()) } else { Err(rusqlite::Error::QueryReturnedNoRows) }
+        let n = self.connection()?.execute(
+            "UPDATE ssh_profiles SET name=?2,remember_password=?3 WHERE id=?1",
+            params![id, name, remember],
+        )?;
+        if n == 1 {
+            Ok(())
+        } else {
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        }
     }
 
     pub fn ssh_profile_delete(&self, id: &str) -> Result<()> {
-        self.connection()?.execute("DELETE FROM ssh_profiles WHERE id=?1", [id])?;
+        self.connection()?
+            .execute("DELETE FROM ssh_profiles WHERE id=?1", [id])?;
         Ok(())
     }
 
@@ -248,15 +265,31 @@ mod tests {
         let path = dir.join("test.db");
         {
             let c = Connection::open(&path).unwrap();
-            c.execute_batch(include_str!("../migrations/0001.sql")).unwrap();
-            c.execute_batch(include_str!("../migrations/0002.sql")).unwrap();
+            c.execute_batch(include_str!("../migrations/0001.sql"))
+                .unwrap();
+            c.execute_batch(include_str!("../migrations/0002.sql"))
+                .unwrap();
             c.pragma_update(None, "user_version", 2).unwrap();
         }
         let store = Store::initialize(&path).unwrap();
-        let p = SshProfile { id: "fixture".into(), name: "Lab".into(), host: "192.0.2.1".into(), port: 22, username: "tester".into(), fingerprint: "fixture-pin".into(), remember_password: false };
+        let p = SshProfile {
+            id: "fixture".into(),
+            name: "Lab".into(),
+            host: "192.0.2.1".into(),
+            port: 22,
+            username: "tester".into(),
+            fingerprint: "fixture-pin".into(),
+            remember_password: false,
+        };
         store.ssh_profile_insert(&p).unwrap();
-        store.ssh_profile_update(&p.id, "Lab renamed", true).unwrap();
-        let saved = Store::initialize(&path).unwrap().ssh_profile(&p.id).unwrap().unwrap();
+        store
+            .ssh_profile_update(&p.id, "Lab renamed", true)
+            .unwrap();
+        let saved = Store::initialize(&path)
+            .unwrap()
+            .ssh_profile(&p.id)
+            .unwrap()
+            .unwrap();
         assert_eq!(saved.name, "Lab renamed");
         assert!(saved.remember_password);
         assert_eq!(saved.host, p.host);
@@ -268,23 +301,31 @@ mod tests {
 
     #[test]
     fn network_preparation_upgrade_reopen_and_compare_delete() {
-        let dir = std::env::temp_dir().join(format!("netstudio-network-{}",uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("netstudio-network-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let path=dir.join("test.db");
+        let path = dir.join("test.db");
         {
-            let c=Connection::open(&path).unwrap();
-            c.execute_batch(include_str!("../migrations/0001.sql")).unwrap();
-            c.execute_batch(include_str!("../migrations/0002.sql")).unwrap();
-            c.execute_batch(include_str!("../migrations/0003.sql")).unwrap();
-            c.pragma_update(None,"user_version",3).unwrap();
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(include_str!("../migrations/0001.sql"))
+                .unwrap();
+            c.execute_batch(include_str!("../migrations/0002.sql"))
+                .unwrap();
+            c.execute_batch(include_str!("../migrations/0003.sql"))
+                .unwrap();
+            c.pragma_update(None, "user_version", 3).unwrap();
         }
-        let store=Store::initialize(&path).unwrap();
+        let store = Store::initialize(&path).unwrap();
         assert!(store.network_preparation_get().unwrap().is_none());
-        store.network_preparation_put("old","{}",1).unwrap();
-        store.network_preparation_put("new","{\"prepared\":true}",2).unwrap();
-        let reopened=Store::initialize(&path).unwrap();
+        store.network_preparation_put("old", "{}", 1).unwrap();
+        store
+            .network_preparation_put("new", "{\"prepared\":true}", 2)
+            .unwrap();
+        let reopened = Store::initialize(&path).unwrap();
         assert!(!reopened.network_preparation_discard("old").unwrap());
-        assert_eq!(reopened.network_preparation_get().unwrap().unwrap(),"{\"prepared\":true}");
+        assert_eq!(
+            reopened.network_preparation_get().unwrap().unwrap(),
+            "{\"prepared\":true}"
+        );
         assert!(reopened.network_preparation_discard("new").unwrap());
         assert!(reopened.network_preparation_get().unwrap().is_none());
         std::fs::remove_dir_all(dir).unwrap();

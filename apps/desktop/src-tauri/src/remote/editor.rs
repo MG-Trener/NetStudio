@@ -3,7 +3,11 @@ use netstudio_core::ErrorDto;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use ssh2::{ErrorCode, FileStat, OpenFlags, OpenType, RenameFlags, Sftp};
-use std::{io::{Read, Write}, path::Path, time::{Duration, Instant}};
+use std::{
+    io::{Read, Write},
+    path::Path,
+    time::{Duration, Instant},
+};
 use tauri::State;
 
 const LIMIT: usize = 512 * 1024;
@@ -57,7 +61,8 @@ fn deadline(start: Instant) -> Result<(), ErrorDto> {
 
 fn file_path(raw: &str) -> Result<(), ErrorDto> {
     validate_path(raw)?;
-    if !raw.starts_with('/') || !raw.rsplit('/').next().is_some_and(valid_name)
+    if !raw.starts_with('/')
+        || !raw.rsplit('/').next().is_some_and(valid_name)
         || raw.split('/').any(|part| part == ".")
     {
         return Err(ErrorDto::validation("Use an absolute file path"));
@@ -66,62 +71,106 @@ fn file_path(raw: &str) -> Result<(), ErrorDto> {
 }
 
 fn same_stat(a: &FileStat, b: &FileStat) -> bool {
-    a.is_file() && b.is_file() && a.size == b.size && a.mtime == b.mtime
-        && a.uid == b.uid && a.gid == b.gid && a.perm == b.perm
+    a.is_file()
+        && b.is_file()
+        && a.size == b.size
+        && a.mtime == b.mtime
+        && a.uid == b.uid
+        && a.gid == b.gid
+        && a.perm == b.perm
 }
 
 fn version(raw: &[u8], stat: &FileStat) -> String {
     let mut digest = Sha256::new();
-    digest.update(format!("{:?}:{:?}:{:?}:{:?}:{:?}:", stat.size, stat.mtime, stat.uid, stat.gid, stat.perm));
+    digest.update(format!(
+        "{:?}:{:?}:{:?}:{:?}:{:?}:",
+        stat.size, stat.mtime, stat.uid, stat.gid, stat.perm
+    ));
     digest.update(raw);
     format!("{:x}", digest.finalize())
 }
 
 fn decode(raw: &[u8]) -> Result<(String, &'static str, bool), ErrorDto> {
     let bom = raw.starts_with(&[0xef, 0xbb, 0xbf]);
-    let text = std::str::from_utf8(if bom { &raw[3..] } else { raw })
-        .map_err(|_| ErrorDto::validation("Editor requires valid UTF-8; use preview for other encodings"))?;
-    if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
-        return Err(ErrorDto::validation("Binary/control-character file is not editable"));
+    let text = std::str::from_utf8(if bom { &raw[3..] } else { raw }).map_err(|_| {
+        ErrorDto::validation("Editor requires valid UTF-8; use preview for other encodings")
+    })?;
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(ErrorDto::validation(
+            "Binary/control-character file is not editable",
+        ));
     }
     let crlf = text.contains("\r\n");
     let normalized = text.replace("\r\n", "\n");
-    if normalized.contains('\r') || (crlf && text.matches('\n').count() != text.matches("\r\n").count()) {
-        return Err(ErrorDto::validation("Mixed or unsupported line endings; editing refused"));
+    if normalized.contains('\r')
+        || (crlf && text.matches('\n').count() != text.matches("\r\n").count())
+    {
+        return Err(ErrorDto::validation(
+            "Mixed or unsupported line endings; editing refused",
+        ));
     }
     Ok((normalized, if crlf { "CRLF" } else { "LF" }, bom))
 }
 
 fn encode(text: &str, newline: &str, bom: bool) -> Result<Vec<u8>, ErrorDto> {
-    if text.len() > LIMIT || text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) {
+    if text.len() > LIMIT
+        || text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
         return Err(ErrorDto::validation("Invalid editor text or size"));
     }
     let mut raw = Vec::new();
-    if bom { raw.extend_from_slice(&[0xef, 0xbb, 0xbf]); }
-    if newline == "CRLF" { raw.extend_from_slice(text.replace('\n', "\r\n").as_bytes()); }
-    else { raw.extend_from_slice(text.as_bytes()); }
-    if raw.len() > LIMIT { return Err(ErrorDto::validation("Encoded file exceeds 512 KiB")); }
+    if bom {
+        raw.extend_from_slice(&[0xef, 0xbb, 0xbf]);
+    }
+    if newline == "CRLF" {
+        raw.extend_from_slice(text.replace('\n', "\r\n").as_bytes());
+    } else {
+        raw.extend_from_slice(text.as_bytes());
+    }
+    if raw.len() > LIMIT {
+        return Err(ErrorDto::validation("Encoded file exceeds 512 KiB"));
+    }
     Ok(raw)
 }
 
 fn read_raw(sftp: &Sftp, path: &Path, start: Instant) -> Result<(Vec<u8>, FileStat), ErrorDto> {
     deadline(start)?;
-    let before = sftp.lstat(path).map_err(|_| error("sftp", "Cannot inspect remote file"))?;
+    let before = sftp
+        .lstat(path)
+        .map_err(|_| error("sftp", "Cannot inspect remote file"))?;
     if !before.is_file() || before.size.is_none_or(|n| n > LIMIT as u64) {
-        return Err(ErrorDto::validation("Only regular files up to 512 KiB with known size are supported"));
+        return Err(ErrorDto::validation(
+            "Only regular files up to 512 KiB with known size are supported",
+        ));
     }
-    let mut file = sftp.open(path).map_err(|_| error("sftp", "Cannot open remote file"))?;
+    let mut file = sftp
+        .open(path)
+        .map_err(|_| error("sftp", "Cannot open remote file"))?;
     let mut raw = Vec::new();
     let mut buffer = [0u8; 8192];
     loop {
         deadline(start)?;
-        let count = file.read(&mut buffer).map_err(|_| error("sftp", "Remote read failed"))?;
-        if count == 0 { break; }
-        if raw.len() + count > LIMIT { return Err(ErrorDto::validation("File exceeds editor limit")); }
+        let count = file
+            .read(&mut buffer)
+            .map_err(|_| error("sftp", "Remote read failed"))?;
+        if count == 0 {
+            break;
+        }
+        if raw.len() + count > LIMIT {
+            return Err(ErrorDto::validation("File exceeds editor limit"));
+        }
         raw.extend_from_slice(&buffer[..count]);
     }
-    file.close().map_err(|_| error("sftp", "Remote read close failed"))?;
-    let after = sftp.lstat(path).map_err(|_| error("sftp", "Cannot recheck remote file"))?;
+    file.close()
+        .map_err(|_| error("sftp", "Remote read close failed"))?;
+    let after = sftp
+        .lstat(path)
+        .map_err(|_| error("sftp", "Cannot recheck remote file"))?;
     if !same_stat(&before, &after) || after.size != Some(raw.len() as u64) {
         return Err(error("conflict", "Remote file changed during read"));
     }
@@ -132,10 +181,21 @@ fn load(sftp: &Sftp, path: &str, start: Instant) -> Result<Loaded, ErrorDto> {
     let (raw, stat) = read_raw(sftp, Path::new(path), start)?;
     let (text, newline, bom) = decode(&raw)?;
     let document = Document {
-        path: path.to_owned(), text, version: version(&raw, &stat), newline, bom,
-        permissions: stat.perm.map(|p| format!("{:04o}", p & 0o7777)).unwrap_or_else(|| "unknown".into()),
+        path: path.to_owned(),
+        text,
+        version: version(&raw, &stat),
+        newline,
+        bom,
+        permissions: stat
+            .perm
+            .map(|p| format!("{:04o}", p & 0o7777))
+            .unwrap_or_else(|| "unknown".into()),
     };
-    Ok(Loaded { document, raw, stat })
+    Ok(Loaded {
+        document,
+        raw,
+        stat,
+    })
 }
 
 fn sibling(path: &str, suffix: &str) -> String {
@@ -153,47 +213,82 @@ fn missing(sftp: &Sftp, path: &Path) -> Result<(), ErrorDto> {
 
 // Never truncate an existing file. Track the created name before writing so
 // an uncertain failure can report the exact temporary/backup path to the UI.
-fn write_private(sftp: &Sftp, path: &str, raw: &[u8], start: Instant, created: &mut bool) -> Result<FileStat, ErrorDto> {
+fn write_private(
+    sftp: &Sftp,
+    path: &str,
+    raw: &[u8],
+    start: Instant,
+    created: &mut bool,
+) -> Result<FileStat, ErrorDto> {
     deadline(start)?;
-    let mut file = sftp.open_mode(Path::new(path), OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE, 0o600, OpenType::File)
+    let mut file = sftp
+        .open_mode(
+            Path::new(path),
+            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE,
+            0o600,
+            OpenType::File,
+        )
         .map_err(|_| error("sftp", "Cannot create exclusive private file"))?;
     *created = true;
-    let stat = file.stat().map_err(|_| error("sftp", "Cannot verify private file permissions"))?;
+    let stat = file
+        .stat()
+        .map_err(|_| error("sftp", "Cannot verify private file permissions"))?;
     if !stat.is_file() || stat.perm.is_none_or(|p| p & 0o077 != 0) {
         return Err(error("permissions", "Server did not create a private file"));
     }
     for chunk in raw.chunks(8192) {
         deadline(start)?;
-        file.write_all(chunk).map_err(|_| error("sftp", "Remote write failed"))?;
+        file.write_all(chunk)
+            .map_err(|_| error("sftp", "Remote write failed"))?;
     }
-    file.flush().map_err(|_| error("sftp", "Remote flush failed"))?;
-    file.close().map_err(|_| error("sftp", "Remote close failed"))?;
+    file.flush()
+        .map_err(|_| error("sftp", "Remote flush failed"))?;
+    file.close()
+        .map_err(|_| error("sftp", "Remote close failed"))?;
     let (check, stat) = read_raw(sftp, Path::new(path), start)?;
-    if check != raw { return Err(error("integrity", "Remote read-back content differs")); }
+    if check != raw {
+        return Err(error("integrity", "Remote read-back content differs"));
+    }
     Ok(stat)
 }
 
 #[tauri::command]
-pub async fn sftp_editor_open(connection_id: String, path: String, state: State<'_, RemoteState>) -> Result<Document, ErrorDto> {
+pub async fn sftp_editor_open(
+    connection_id: String,
+    path: String,
+    state: State<'_, RemoteState>,
+) -> Result<Document, ErrorDto> {
     file_path(&path)?;
     with_remote(state.inner().clone(), move |connection| {
-        let connection = connection.as_ref().filter(|c| c.info.id == connection_id)
+        let connection = connection
+            .as_ref()
+            .filter(|c| c.info.id == connection_id)
             .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
         Ok(load(&connection.sftp, &path, Instant::now())?.document)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn sftp_editor_save(request: SaveRequest, state: State<'_, RemoteState>) -> Result<SaveReply, ErrorDto> {
+pub async fn sftp_editor_save(
+    request: SaveRequest,
+    state: State<'_, RemoteState>,
+) -> Result<SaveReply, ErrorDto> {
     file_path(&request.path)?;
     if !request.confirmed || request.text.len() > LIMIT || request.version.len() != 64 {
-        return Err(ErrorDto::validation("Confirm save with a valid document version"));
+        return Err(ErrorDto::validation(
+            "Confirm save with a valid document version",
+        ));
     }
     if let Some(path) = &request.destination {
         file_path(path)?;
-        if path == &request.path { return Err(ErrorDto::validation("Save As requires a different path")); }
+        if path == &request.path {
+            return Err(ErrorDto::validation("Save As requires a different path"));
+        }
     } else if !request.metadata_warning_accepted {
-        return Err(ErrorDto::validation("Acknowledge metadata and replacement limitations"));
+        return Err(ErrorDto::validation(
+            "Acknowledge metadata and replacement limitations",
+        ));
     }
     with_remote(state.inner().clone(), move |connection| {
         let connection = connection.as_ref().filter(|c| c.info.id == request.connection_id)
@@ -287,7 +382,14 @@ mod tests {
 
     #[test]
     fn version_binds_content_and_metadata() {
-        let mut stat = FileStat { size: Some(3), uid: Some(1000), gid: Some(1000), perm: Some(0o100644), atime: Some(1), mtime: Some(2) };
+        let mut stat = FileStat {
+            size: Some(3),
+            uid: Some(1000),
+            gid: Some(1000),
+            perm: Some(0o100644),
+            atime: Some(1),
+            mtime: Some(2),
+        };
         let first = version(b"abc", &stat);
         assert_ne!(first, version(b"abd", &stat));
         stat.atime = Some(3);

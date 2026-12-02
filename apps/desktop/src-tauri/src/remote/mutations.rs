@@ -45,10 +45,16 @@ pub struct Reply {
 pub(super) fn components(raw: &str) -> Result<Vec<&str>, ErrorDto> {
     validate_path(raw)?;
     if !raw.starts_with('/') || raw.ends_with('/') || raw.len() > 4096 {
-        return Err(ErrorDto::validation("Select a non-root absolute path without trailing slash"));
+        return Err(ErrorDto::validation(
+            "Select a non-root absolute path without trailing slash",
+        ));
     }
     let parts: Vec<_> = raw[1..].split('/').collect();
-    if parts.len() > 32 || !parts.iter().all(|part| valid_name(part) && part.len() <= 255) {
+    if parts.len() > 32
+        || !parts
+            .iter()
+            .all(|part| valid_name(part) && part.len() <= 255)
+    {
         return Err(ErrorDto::validation("Invalid path component or depth"));
     }
     Ok(parts)
@@ -59,29 +65,53 @@ fn validate(request: &Request) -> Result<(), ErrorDto> {
         return Err(ErrorDto::validation("Confirm the exact file operation"));
     }
     match request.operation {
-        Operation::Mkdir if request.source.is_none() && request.expected_kind.is_none()
-            && request.delete_confirmation.is_none() => {
-            components(request.destination.as_deref().ok_or_else(|| ErrorDto::validation("Destination required"))?)?;
+        Operation::Mkdir
+            if request.source.is_none()
+                && request.expected_kind.is_none()
+                && request.delete_confirmation.is_none() =>
+        {
+            components(
+                request
+                    .destination
+                    .as_deref()
+                    .ok_or_else(|| ErrorDto::validation("Destination required"))?,
+            )?;
         }
         Operation::Move | Operation::Delete => {
-            let source = request.source.as_deref().ok_or_else(|| ErrorDto::validation("Source required"))?;
+            let source = request
+                .source
+                .as_deref()
+                .ok_or_else(|| ErrorDto::validation("Source required"))?;
             components(source)?;
-            if request.expected_kind.is_none() || request.expected_modified.is_none()
+            if request.expected_kind.is_none()
+                || request.expected_modified.is_none()
                 || (request.expected_kind == Some(Kind::File) && request.expected_size.is_none())
             {
-                return Err(ErrorDto::validation("Refresh source metadata before mutation"));
+                return Err(ErrorDto::validation(
+                    "Refresh source metadata before mutation",
+                ));
             }
             match request.operation {
                 Operation::Move => {
-                    let target = request.destination.as_deref().ok_or_else(|| ErrorDto::validation("Destination required"))?;
+                    let target = request
+                        .destination
+                        .as_deref()
+                        .ok_or_else(|| ErrorDto::validation("Destination required"))?;
                     components(target)?;
-                    if target == source || target.starts_with(&format!("{source}/")) || request.delete_confirmation.is_some() {
+                    if target == source
+                        || target.starts_with(&format!("{source}/"))
+                        || request.delete_confirmation.is_some()
+                    {
                         return Err(ErrorDto::validation("Invalid move destination"));
                     }
                 }
                 Operation::Delete => {
-                    if request.destination.is_some() || request.delete_confirmation.as_deref() != Some(source) {
-                        return Err(ErrorDto::validation("Type the exact source path to confirm permanent deletion"));
+                    if request.destination.is_some()
+                        || request.delete_confirmation.as_deref() != Some(source)
+                    {
+                        return Err(ErrorDto::validation(
+                            "Type the exact source path to confirm permanent deletion",
+                        ));
                     }
                 }
                 _ => unreachable!(),
@@ -98,9 +128,13 @@ pub(super) fn check_parents(sftp: &Sftp, raw: &str) -> Result<(), ErrorDto> {
     for part in parts.iter().take(parts.len() - 1) {
         path.push('/');
         path.push_str(part);
-        let stat = sftp.lstat(Path::new(&path)).map_err(|_| error("sftp", "Cannot inspect parent directory"))?;
+        let stat = sftp
+            .lstat(Path::new(&path))
+            .map_err(|_| error("sftp", "Cannot inspect parent directory"))?;
         if !stat.is_dir() {
-            return Err(ErrorDto::validation("Parent must be a real directory, not a link"));
+            return Err(ErrorDto::validation(
+                "Parent must be a real directory, not a link",
+            ));
         }
     }
     Ok(())
@@ -110,28 +144,47 @@ fn missing(sftp: &Sftp, raw: &str) -> Result<(), ErrorDto> {
     check_parents(sftp, raw)?;
     match sftp.lstat(Path::new(raw)) {
         Err(e) if e.code() == ErrorCode::SFTP(2) => Ok(()),
-        Ok(_) => Err(error("exists", "Destination already exists; overwrite refused")),
+        Ok(_) => Err(error(
+            "exists",
+            "Destination already exists; overwrite refused",
+        )),
         Err(_) => Err(error("sftp", "Cannot verify destination")),
     }
 }
 
 fn matches(stat: &FileStat, request: &Request) -> bool {
-    let kind = if stat.is_file() { Some(Kind::File) } else if stat.is_dir() { Some(Kind::Directory) } else { None };
-    kind.is_some() && kind == request.expected_kind && stat.mtime == request.expected_modified
+    let kind = if stat.is_file() {
+        Some(Kind::File)
+    } else if stat.is_dir() {
+        Some(Kind::Directory)
+    } else {
+        None
+    };
+    kind.is_some()
+        && kind == request.expected_kind
+        && stat.mtime == request.expected_modified
         && (kind != Some(Kind::File) || stat.size == request.expected_size)
 }
 
 fn check_source(sftp: &Sftp, raw: &str, request: &Request) -> Result<(), ErrorDto> {
     check_parents(sftp, raw)?;
-    let stat = sftp.lstat(Path::new(raw)).map_err(|_| error("sftp", "Cannot inspect selected source"))?;
+    let stat = sftp
+        .lstat(Path::new(raw))
+        .map_err(|_| error("sftp", "Cannot inspect selected source"))?;
     if !matches(&stat, request) {
-        return Err(error("conflict", "Source type, size or modification time changed; refresh before retry"));
+        return Err(error(
+            "conflict",
+            "Source type, size or modification time changed; refresh before retry",
+        ));
     }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn sftp_mutate(request: Request, state: State<'_, RemoteState>) -> Result<Reply, ErrorDto> {
+pub async fn sftp_mutate(
+    request: Request,
+    state: State<'_, RemoteState>,
+) -> Result<Reply, ErrorDto> {
     validate(&request)?;
     with_remote(state.inner().clone(), move |connection| {
         let connection = connection.as_ref().filter(|c| c.info.id == request.connection_id)
@@ -175,15 +228,30 @@ mod tests {
     use super::*;
 
     fn request() -> Request {
-        Request { connection_id: "fixture".into(), operation: Operation::Delete,
-            source: Some("/tmp/example".into()), destination: None, expected_kind: Some(Kind::File),
-            expected_size: Some(5), expected_modified: Some(100), confirmed: true,
-            delete_confirmation: Some("/tmp/example".into()) }
+        Request {
+            connection_id: "fixture".into(),
+            operation: Operation::Delete,
+            source: Some("/tmp/example".into()),
+            destination: None,
+            expected_kind: Some(Kind::File),
+            expected_size: Some(5),
+            expected_modified: Some(100),
+            confirmed: true,
+            delete_confirmation: Some("/tmp/example".into()),
+        }
     }
 
     #[test]
     fn root_and_traversal_rejected() {
-        for path in ["/", "/tmp/", "/tmp/../x", "/tmp/./x", "/tmp//x", "relative", "/tmp/a\\b"] {
+        for path in [
+            "/",
+            "/tmp/",
+            "/tmp/../x",
+            "/tmp/./x",
+            "/tmp//x",
+            "relative",
+            "/tmp/a\\b",
+        ] {
             assert!(components(path).is_err(), "{path}");
         }
         assert!(components("/tmp/имя файла").is_ok());

@@ -12,11 +12,11 @@ use std::{
 use tauri::State;
 use zeroize::Zeroizing;
 
-pub mod transfer;
 pub mod editor;
+pub mod mutations;
 pub mod search;
 pub mod tail;
-pub mod mutations;
+pub mod transfer;
 
 const IO_TIMEOUT: u32 = 5000;
 const MAX_ROWS: usize = 1000;
@@ -100,37 +100,41 @@ pub(crate) fn validate_endpoint(endpoint: &Endpoint) -> Result<SocketAddr, Error
         || endpoint.host.is_multicast()
         || matches!(endpoint.host, IpAddr::V4(ip) if ip.is_broadcast())
     {
-        return Err(ErrorDto::validation("Confirm an authorized unicast SSH address and port"));
+        return Err(ErrorDto::validation(
+            "Confirm an authorized unicast SSH address and port",
+        ));
     }
     Ok(SocketAddr::new(endpoint.host, endpoint.port))
 }
 
 fn handshake(endpoint: &Endpoint) -> Result<Session, ErrorDto> {
-    let socket = TcpStream::connect_timeout(
-        &validate_endpoint(endpoint)?,
-        Duration::from_secs(5),
-    )
-    .map_err(|_| error("connect", "SSH TCP connection failed"))?;
-    socket.set_read_timeout(Some(Duration::from_secs(5)))
+    let socket = TcpStream::connect_timeout(&validate_endpoint(endpoint)?, Duration::from_secs(5))
+        .map_err(|_| error("connect", "SSH TCP connection failed"))?;
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| error("connect", "Cannot configure SSH socket"))?;
-    socket.set_write_timeout(Some(Duration::from_secs(5)))
+    socket
+        .set_write_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| error("connect", "Cannot configure SSH socket"))?;
-    let mut session = Session::new()
-        .map_err(|_| error("ssh", "Cannot initialize SSH session"))?;
+    let mut session = Session::new().map_err(|_| error("ssh", "Cannot initialize SSH session"))?;
     session.set_tcp_stream(socket);
     session.set_timeout(IO_TIMEOUT);
-    session.handshake().map_err(|_| error("ssh", "SSH handshake failed"))?;
+    session
+        .handshake()
+        .map_err(|_| error("ssh", "SSH handshake failed"))?;
     Ok(session)
 }
 
 fn fingerprint(session: &Session) -> Result<String, ErrorDto> {
-    let hash = session.host_key_hash(HashType::Sha256)
+    let hash = session
+        .host_key_hash(HashType::Sha256)
         .ok_or_else(|| error("host_key", "Server fingerprint unavailable"))?;
     Ok(format!("SHA256:{}", STANDARD_NO_PAD.encode(hash)))
 }
 
 pub(crate) fn valid_fingerprint(value: &str) -> bool {
-    value.strip_prefix("SHA256:")
+    value
+        .strip_prefix("SHA256:")
         .and_then(|s| STANDARD_NO_PAD.decode(s).ok())
         .is_some_and(|bytes| bytes.len() == 32)
 }
@@ -147,18 +151,27 @@ fn check_pin(expected: &str, actual: &str) -> Result<(), ErrorDto> {
 }
 
 fn validate_path(path: &str) -> Result<(), ErrorDto> {
-    if path.is_empty() || path.len() > 4096 || (!path.starts_with('/') && path != ".")
+    if path.is_empty()
+        || path.len() > 4096
+        || (!path.starts_with('/') && path != ".")
         || path.chars().any(|c| c.is_control() || c == '\\')
         || path.split('/').any(|part| part == "..")
     {
-        return Err(ErrorDto::validation("Use an absolute POSIX path or . without parent traversal"));
+        return Err(ErrorDto::validation(
+            "Use an absolute POSIX path or . without parent traversal",
+        ));
     }
     Ok(())
 }
 
 fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && name.len() <= 4096
-        && !name.chars().any(|c| c.is_control() || c == '/' || c == '\\')
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name.len() <= 4096
+        && !name
+            .chars()
+            .any(|c| c.is_control() || c == '/' || c == '\\')
 }
 
 async fn with_remote<T: Send + 'static>(
@@ -166,10 +179,14 @@ async fn with_remote<T: Send + 'static>(
     op: impl FnOnce(&mut Option<Connection>) -> Result<T, ErrorDto> + Send + 'static,
 ) -> Result<T, ErrorDto> {
     tokio::task::spawn_blocking(move || {
-        let mut guard = state.0.try_lock()
+        let mut guard = state
+            .0
+            .try_lock()
             .map_err(|_| error("busy", "Another remote operation is active"))?;
         op(&mut guard)
-    }).await.map_err(|_| error("internal", "Remote worker failed"))?
+    })
+    .await
+    .map_err(|_| error("internal", "Remote worker failed"))?
 }
 
 #[tauri::command]
@@ -182,7 +199,8 @@ pub async fn ssh_fingerprint(
             return Err(error("busy", "Disconnect the current SSH session first"));
         }
         fingerprint(&handshake(&endpoint)?)
-    }).await
+    })
+    .await
 }
 
 pub(crate) fn valid_username(value: &str) -> bool {
@@ -204,20 +222,26 @@ pub(crate) async fn connect_verified(
         if connection.is_some() {
             return Err(error("busy", "Disconnect the current SSH session first"));
         }
-        if !valid_fingerprint(&expected) || !valid_username(&username)
+        if !valid_fingerprint(&expected)
+            || !valid_username(&username)
             || !valid_password(password.as_str())
         {
-            return Err(ErrorDto::validation("Verified SHA256 host key and valid credentials required"));
+            return Err(ErrorDto::validation(
+                "Verified SHA256 host key and valid credentials required",
+            ));
         }
         let session = handshake(&endpoint)?;
         let actual = fingerprint(&session)?;
         check_pin(&expected, &actual)?;
-        session.userauth_password(&username, password.as_str())
+        session
+            .userauth_password(&username, password.as_str())
             .map_err(|_| error("authentication", "SSH password authentication failed"))?;
         if !session.authenticated() {
             return Err(error("authentication", "SSH authentication incomplete"));
         }
-        let sftp = session.sftp().map_err(|_| error("sftp", "SFTP subsystem unavailable"))?;
+        let sftp = session
+            .sftp()
+            .map_err(|_| error("sftp", "SFTP subsystem unavailable"))?;
         let info = ConnectionInfo {
             id: uuid::Uuid::new_v4().to_string(),
             host: endpoint.host.to_string(),
@@ -225,9 +249,15 @@ pub(crate) async fn connect_verified(
             username,
             fingerprint: actual,
         };
-        *connection = Some(Connection { info: info.clone(), sftp, shell: None, session });
+        *connection = Some(Connection {
+            info: info.clone(),
+            sftp,
+            shell: None,
+            session,
+        });
         Ok(info)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -237,9 +267,18 @@ pub async fn ssh_connect(
 ) -> Result<ConnectionInfo, ErrorDto> {
     let password = Zeroizing::new(request.password);
     if !request.verified {
-        return Err(ErrorDto::validation("Verify the server host key before authentication"));
+        return Err(ErrorDto::validation(
+            "Verify the server host key before authentication",
+        ));
     }
-    connect_verified(state.inner().clone(), request.endpoint, request.username, password, request.fingerprint).await
+    connect_verified(
+        state.inner().clone(),
+        request.endpoint,
+        request.username,
+        password,
+        request.fingerprint,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -247,25 +286,36 @@ pub async fn ssh_disconnect(state: State<'_, RemoteState>) -> Result<(), ErrorDt
     with_remote(state.inner().clone(), |connection| {
         *connection = None;
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn ssh_status(state: State<'_, RemoteState>) -> Result<Option<ConnectionInfo>, ErrorDto> {
     with_remote(state.inner().clone(), |connection| {
         Ok(connection.as_ref().map(|c| c.info.clone()))
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn sftp_list(path: String, state: State<'_, RemoteState>) -> Result<Listing, ErrorDto> {
     validate_path(&path)?;
     with_remote(state.inner().clone(), move |connection| {
-        let connection = connection.as_ref().ok_or_else(|| error("disconnected", "Connect first"))?;
+        let connection = connection
+            .as_ref()
+            .ok_or_else(|| error("disconnected", "Connect first"))?;
         let start = Instant::now();
-        let mut dir = connection.sftp.opendir(Path::new(&path))
+        let mut dir = connection
+            .sftp
+            .opendir(Path::new(&path))
             .map_err(|_| error("sftp", "Cannot open remote directory"))?;
-        let mut result = Listing { path, rows: Vec::new(), truncated: false, skipped: 0 };
+        let mut result = Listing {
+            path,
+            rows: Vec::new(),
+            truncated: false,
+            skipped: 0,
+        };
         for _ in 0..MAX_ROWS {
             if start.elapsed() >= Duration::from_secs(15) {
                 result.truncated = true;
@@ -306,20 +356,34 @@ pub async fn sftp_list(path: String, state: State<'_, RemoteState>) -> Result<Li
         }
         result.truncated = true;
         Ok(result)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn sftp_preview(path: String, state: State<'_, RemoteState>) -> Result<Preview, ErrorDto> {
+pub async fn sftp_preview(
+    path: String,
+    state: State<'_, RemoteState>,
+) -> Result<Preview, ErrorDto> {
     validate_path(&path)?;
     with_remote(state.inner().clone(), move |connection| {
-        let connection = connection.as_ref().ok_or_else(|| error("disconnected", "Connect first"))?;
+        let connection = connection
+            .as_ref()
+            .ok_or_else(|| error("disconnected", "Connect first"))?;
         let path = Path::new(&path);
-        let stat = connection.sftp.lstat(path).map_err(|_| error("sftp", "Cannot inspect remote file"))?;
+        let stat = connection
+            .sftp
+            .lstat(path)
+            .map_err(|_| error("sftp", "Cannot inspect remote file"))?;
         if !stat.is_file() {
-            return Err(ErrorDto::validation("Preview accepts regular files only; symlinks are not followed automatically"));
+            return Err(ErrorDto::validation(
+                "Preview accepts regular files only; symlinks are not followed automatically",
+            ));
         }
-        let mut file = connection.sftp.open(path).map_err(|_| error("sftp", "Cannot open remote file"))?;
+        let mut file = connection
+            .sftp
+            .open(path)
+            .map_err(|_| error("sftp", "Cannot open remote file"))?;
         let start = Instant::now();
         let mut bytes = Vec::new();
         let mut buffer = [0u8; 8192];
@@ -328,8 +392,12 @@ pub async fn sftp_preview(path: String, state: State<'_, RemoteState>) -> Result
                 return Err(error("timeout", "Remote preview deadline exceeded"));
             }
             let remaining = (MAX_PREVIEW + 1 - bytes.len()).min(buffer.len());
-            let size = file.read(&mut buffer[..remaining]).map_err(|_| error("sftp", "Remote file read failed"))?;
-            if size == 0 { break; }
+            let size = file
+                .read(&mut buffer[..remaining])
+                .map_err(|_| error("sftp", "Remote file read failed"))?;
+            if size == 0 {
+                break;
+            }
             bytes.extend_from_slice(&buffer[..size]);
         }
         let truncated = bytes.len() > MAX_PREVIEW;
@@ -340,7 +408,8 @@ pub async fn sftp_preview(path: String, state: State<'_, RemoteState>) -> Result
             encoding: if valid { "UTF-8" } else { "UTF-8 (lossy)" },
             truncated,
         })
-    }).await
+    })
+    .await
 }
 
 struct Shell {
@@ -383,21 +452,33 @@ pub async fn ssh_terminal_open(
         return Err(ErrorDto::validation("Invalid terminal dimensions"));
     }
     with_remote(state.inner().clone(), move |connection| {
-        let connection = connection.as_mut().ok_or_else(|| error("disconnected", "Connect first"))?;
+        let connection = connection
+            .as_mut()
+            .ok_or_else(|| error("disconnected", "Connect first"))?;
         if connection.shell.is_some() {
             return Err(error("busy", "Close the existing terminal first"));
         }
-        let mut channel = connection.session.channel_session()
+        let mut channel = connection
+            .session
+            .channel_session()
             .map_err(|_| error("ssh", "Cannot open SSH channel"))?;
-        channel.handle_extended_data(ExtendedData::Merge)
+        channel
+            .handle_extended_data(ExtendedData::Merge)
             .map_err(|_| error("ssh", "Cannot configure terminal streams"))?;
-        channel.request_pty("xterm-256color", None, Some((size.cols, size.rows, 0, 0)))
+        channel
+            .request_pty("xterm-256color", None, Some((size.cols, size.rows, 0, 0)))
             .map_err(|_| error("ssh", "Server refused PTY allocation"))?;
-        channel.shell().map_err(|_| error("ssh", "Server refused interactive shell"))?;
+        channel
+            .shell()
+            .map_err(|_| error("ssh", "Server refused interactive shell"))?;
         let id = uuid::Uuid::new_v4().to_string();
-        connection.shell = Some(Shell { id: id.clone(), channel });
+        connection.shell = Some(Shell {
+            id: id.clone(),
+            channel,
+        });
         Ok(id)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -410,14 +491,25 @@ pub async fn ssh_terminal_exchange(
     }
     let input = Zeroizing::new(request.input);
     with_remote(state.inner().clone(), move |connection| {
-        let connection = connection.as_mut().ok_or_else(|| error("disconnected", "Connect first"))?;
-        let shell = connection.shell.as_mut().filter(|shell| shell.id == request.id)
+        let connection = connection
+            .as_mut()
+            .ok_or_else(|| error("disconnected", "Connect first"))?;
+        let shell = connection
+            .shell
+            .as_mut()
+            .filter(|shell| shell.id == request.id)
             .ok_or_else(|| error("disconnected", "Terminal is not open"))?;
         if let Some(size) = request.size {
-            shell.channel.request_pty_size(size.cols, size.rows, None, None)
+            shell
+                .channel
+                .request_pty_size(size.cols, size.rows, None, None)
                 .map_err(|_| error("ssh", "Remote terminal resize failed"))?;
         }
-        let mut result = TerminalReply { accepted: 0, output: Vec::new(), state: "running" };
+        let mut result = TerminalReply {
+            accepted: 0,
+            output: Vec::new(),
+            state: "running",
+        };
         // All SFTP and terminal calls share the same mutex. Restore blocking
         // mode before another operation can acquire the session.
         connection.session.set_blocking(false);
@@ -442,20 +534,31 @@ pub async fn ssh_terminal_exchange(
             connection.shell = None;
         }
         Ok(result)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn ssh_terminal_close(id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
     with_remote(state.inner().clone(), move |connection| {
-        let Some(connection) = connection.as_mut() else { return Ok(()) };
-        if connection.shell.as_ref().is_some_and(|shell| shell.id == id) {
+        let Some(connection) = connection.as_mut() else {
+            return Ok(());
+        };
+        if connection
+            .shell
+            .as_ref()
+            .is_some_and(|shell| shell.id == id)
+        {
             if let Some(mut shell) = connection.shell.take() {
-                shell.channel.close().map_err(|_| error("ssh", "Terminal close not confirmed"))?;
+                shell
+                    .channel
+                    .close()
+                    .map_err(|_| error("ssh", "Terminal close not confirmed"))?;
             }
         }
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -466,8 +569,14 @@ mod tests {
     fn terminal_dimensions_are_bounded() {
         assert!(valid_terminal_size(TerminalSize { cols: 80, rows: 24 }));
         assert!(!valid_terminal_size(TerminalSize { cols: 0, rows: 24 }));
-        assert!(!valid_terminal_size(TerminalSize { cols: 501, rows: 24 }));
-        assert!(!valid_terminal_size(TerminalSize { cols: 80, rows: 201 }));
+        assert!(!valid_terminal_size(TerminalSize {
+            cols: 501,
+            rows: 24
+        }));
+        assert!(!valid_terminal_size(TerminalSize {
+            cols: 80,
+            rows: 201
+        }));
     }
 
     #[test]

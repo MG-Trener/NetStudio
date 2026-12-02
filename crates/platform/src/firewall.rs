@@ -3,51 +3,56 @@ use crate::diagnostics::ReadError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all="camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Profile {
-    pub name:String,
-    pub enabled:String,
-    pub default_inbound:String,
-    pub default_outbound:String,
-    pub allow_local_rules:String,
-    pub allow_inbound_rules:String,
+    pub name: String,
+    pub enabled: String,
+    pub default_inbound: String,
+    pub default_outbound: String,
+    pub allow_local_rules: String,
+    pub allow_inbound_rules: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all="camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Rule {
-    pub id:String,
-    pub name:String,
-    pub enabled:String,
-    pub direction:String,
-    pub action:String,
-    pub profile:String,
-    pub source_type:String,
-    pub policy_source:String,
-    pub protocol:String,
-    pub local_ports:Vec<String>,
-    pub remote_ports:Vec<String>,
-    pub local_addresses:Vec<String>,
-    pub remote_addresses:Vec<String>,
-    pub filters_known:bool,
+    pub id: String,
+    pub name: String,
+    pub enabled: String,
+    pub direction: String,
+    pub action: String,
+    pub profile: String,
+    pub source_type: String,
+    pub policy_source: String,
+    pub protocol: String,
+    pub local_ports: Vec<String>,
+    pub remote_ports: Vec<String>,
+    pub local_addresses: Vec<String>,
+    pub remote_addresses: Vec<String>,
+    pub filters_known: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all="camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Inventory {
-    pub profiles:Vec<Profile>,
-    pub rules:Vec<Rule>,
-    pub total:usize,
-    pub truncated:bool,
-    pub filters_incomplete:bool,
+    pub profiles: Vec<Profile>,
+    pub rules: Vec<Rule>,
+    pub total: usize,
+    pub truncated: bool,
+    pub filters_incomplete: bool,
 }
 #[cfg(windows)]
-pub async fn inventory()->Result<Inventory,ReadError>{
-    let root=std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or(ReadError::Unsupported)?);
-    if !root.is_absolute(){return Err(ReadError::Unsupported);}
-    let exe=root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    if !exe.is_file(){return Err(ReadError::Unsupported);}
+pub async fn inventory() -> Result<Inventory, ReadError> {
+    let root =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or(ReadError::Unsupported)?);
+    if !root.is_absolute() {
+        return Err(ReadError::Unsupported);
+    }
+    let exe = root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    if !exe.is_file() {
+        return Err(ReadError::Unsupported);
+    }
     // Query active policy, then associate bulk filters by InstanceID. Missing
     // or ambiguous associations are explicitly unknown; never infer Any.
-    let script=r#"
+    let script = r#"
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
@@ -81,10 +86,26 @@ $r=@($all | Select-Object -First 1500 | ForEach-Object {
 $incomplete=$incomplete -or (@($r | Where-Object {-not $_.filtersKnown}).Count -gt 0)
 ConvertTo-Json -InputObject ([pscustomobject]@{profiles=$p;rules=$r;total=$all.Count;truncated=($all.Count -gt 1500);filtersIncomplete=$incomplete}) -Depth 6 -Compress
 "#;
-    let raw=crate::diagnostics::run_with_env(exe,&["-NoLogo","-NoProfile","-NonInteractive","-Command",script],&[]).await?;
-    let value:Inventory=serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|_|ReadError::InvalidOutput)?;
-    if value.profiles.len()>3||value.rules.len()>1500||value.total<value.rules.len(){return Err(ReadError::InvalidOutput);}
+    let raw = crate::diagnostics::run_with_env(
+        exe,
+        &[
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ],
+        &[],
+    )
+    .await?;
+    let value: Inventory = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+        .map_err(|_| ReadError::InvalidOutput)?;
+    if value.profiles.len() > 3 || value.rules.len() > 1500 || value.total < value.rules.len() {
+        return Err(ReadError::InvalidOutput);
+    }
     Ok(value)
 }
 #[cfg(not(windows))]
-pub async fn inventory()->Result<Inventory,ReadError>{Err(ReadError::Unsupported)}
+pub async fn inventory() -> Result<Inventory, ReadError> {
+    Err(ReadError::Unsupported)
+}
