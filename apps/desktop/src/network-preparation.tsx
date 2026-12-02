@@ -4,20 +4,20 @@ import {errorText} from './ipc';
 
 type InputPlan={index:number;adapterName:string;target:string;subnet:string;candidates:string[];blockers:string[]};
 type Preparation={id:string;createdAt:number;index:number;adapterName:string;adapterGuid:string;target:string;candidate:string;prefix:number;configHash:string;blockers:string[];before:{adapters:{index:number;dhcp:string|null;dns:string[]}[];addresses:{index:number;ip:string;prefix:number;state:string}[];routes:{index:number;destination:string;gateway:string;metric:number}[];truncated:boolean}};
-type Review={preparation:Preparation;state:string;configurationUnchanged:boolean;applyAvailable:boolean;watchdogAvailable:boolean};
+type BaselineCheck={state:'matches_baseline'|'different'|'unknown';adapterIdentityMatches:boolean;candidateAbsent:boolean;addressesMatch:boolean;routesMatch:boolean;adapterSettingsMatch:boolean};
+type Review={preparation:Preparation;state:string;configurationUnchanged:boolean;applyAvailable:boolean;watchdogAvailable:boolean;trialEligible:boolean;trialBlockers:string[];baselineCheck:BaselineCheck};
 type Props={plan:InputPlan|null;ready:boolean;tr:(ru:string,en:string)=>string};
 export function NetworkPreparation({plan,ready,tr}:Props){
   const [saved,setSaved]=useState<Preparation|null>(null);
   const [review,setReview]=useState<Review|null>(null);
   const [candidate,setCandidate]=useState('');
-  const [confirmed,setConfirmed]=useState(false);
   const [replace,setReplace]=useState(false);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const [loaded,setLoaded]=useState(false);
   const gate=useRef(false);
   const selected=plan?.candidates.includes(candidate)?candidate:plan?.candidates[0]??'';
-  useEffect(()=>{setConfirmed(false);setReplace(false);},[plan,selected]);
+  useEffect(()=>{setReplace(false);},[plan,selected]);
   useEffect(()=>{
     if(!ready)return;
     let stopped=false;
@@ -30,10 +30,10 @@ export function NetworkPreparation({plan,ready,tr}:Props){
     try{await fn();}catch(e){setError(errorText(e));}finally{gate.current=false;setPending(false);}
   }
   async function prepare(){
-    if(!plan||!selected||!confirmed||!loaded||(saved&&!replace))return;
+    if(!plan||!selected||!loaded||(saved&&!replace))return;
     await run(async()=>{
-      const p=await invoke<Preparation>('network_prepare',{request:{index:plan.index,target:plan.target,prefix:Number(plan.subnet.split('/')[1]),candidate:selected,confirmed}});
-      setSaved(p);setReview(null);setConfirmed(false);setReplace(false);
+      const p=await invoke<Preparation>('network_prepare',{request:{index:plan.index,target:plan.target,prefix:Number(plan.subnet.split('/')[1]),candidate:selected,confirmed:true}});
+      setSaved(p);setReview(null);setReplace(false);
     });
   }
   async function recheck(){setReview(null);await run(async()=>{const result=await invoke<Review>('network_preparation_review');setSaved(result.preparation);setReview(result);});}
@@ -47,16 +47,32 @@ export function NetworkPreparation({plan,ready,tr}:Props){
       <label>{tr('Предлагаемый дополнительный IP','Proposed extra IP')}<select value={selected} disabled={pending} onChange={e=>setCandidate(e.target.value)}>{plan.candidates.map(ip=><option key={ip} value={ip}>{ip}</option>)}</select></label>
       <div className="adapt-diff"><div>{tr('Не изменять существующие IP, DHCP, DNS и шлюз','Do not change existing IPs, DHCP, DNS or gateway')}</div><div className="mono">+ {selected}/{plan.subnet.split('/')[1]}</div></div>
       {plan.blockers.length>0&&<p className="error">{tr('Текущий план содержит ограничения. Сохранение не снимает запрет применения.','Current plan has blockers. Saving does not authorize application.')}</p>}
-      <label className="check"><input type="checkbox" checked={confirmed} disabled={pending} onChange={e=>setConfirmed(e.target.checked)}/>{tr('Подтверждаю сохранение выбранного плана и снимка на этом компьютере.','Confirm storing the selected proposal and inventory on this computer.')}</label>
       {saved&&<label className="check"><input type="checkbox" checked={replace} disabled={pending} onChange={e=>setReplace(e.target.checked)}/>{tr('Заменить предыдущий сохранённый план.','Replace previous saved proposal.')}</label>}
-      <button className="primary" disabled={!ready||!loaded||pending||!confirmed||!!saved&&!replace} onClick={()=>void prepare()}>{tr('Сохранить исходную конфигурацию и план','Save baseline and proposal')}</button>
+      <button className="primary" disabled={!ready||!loaded||pending||!!saved&&!replace} onClick={()=>void prepare()}>{tr('Сохранить исходную конфигурацию и план','Save baseline and proposal')}</button>
     </>}
     {saved&&<>
       <h3>{tr('Сохранённый снимок (изменения не применены)','Saved inventory (no changes applied)')}</h3>
       <p className="muted">{new Date(saved.createdAt*1000).toLocaleString()} · {saved.adapterName} #{saved.index}</p>
       <div className="adapt-facts"><div><small>GUID</small><strong>{saved.adapterGuid}</strong></div><div><small>{tr('Цель','Target')}</small><strong>{saved.target}</strong></div><div><small>{tr('Дополнительный IP','Extra IP')}</small><strong>{saved.candidate}/{saved.prefix}</strong></div><div><small>DHCP</small><strong>{before?.dhcp??'—'}</strong></div><div><small>DNS</small><strong>{before?.dns.join(', ')||'—'}</strong></div></div>
       <div className="adapt-diff"><div><strong>{tr('Исходные адреса','Original addresses')}</strong><p className="mono">{saved.before.addresses.filter(a=>a.index===saved.index).map(a=>a.ip+'/'+a.prefix).join(', ')||'—'}</p></div><div><strong>{tr('Исходные маршруты','Original routes')}</strong><p className="mono">{saved.before.routes.filter(r=>r.index===saved.index).map(r=>r.destination+' → '+r.gateway).join('; ')||'—'}</p></div></div>
-      {review&&<p role="status" className={review.state==='prepared'?'muted':'error'}>{labels[review.state]??review.state}</p>}
+      {review&&<div className="adapt-section">
+        <p role="status" className={review.state==='prepared'?'muted':'error'}>{labels[review.state]??review.state}</p>
+        <h3>{tr('Проверка исходной конфигурации','Baseline verification')}</h3>
+        <p className="muted">{tr('Сравнение с сохранённым снимком всех адаптеров. Это не подтверждение выполненного отката.','Comparison with saved inventory of all adapters. This does not confirm that rollback occurred.')}</p>
+        <p role="status">{review.baselineCheck.state==='matches_baseline'?tr('Снимок совпадает','Inventory matches'):review.baselineCheck.state==='unknown'?tr('Недостаточно данных','Insufficient data'):tr('Обнаружены отличия','Differences detected')}</p>
+        <div className="adapt-facts">{([
+          [tr('Идентификатор адаптера','Adapter identity'),review.baselineCheck.adapterIdentityMatches],
+          [tr('Дополнительный IP отсутствует','Extra IP absent'),review.baselineCheck.candidateAbsent],
+          [tr('Исходные IP-адреса','Original IP addresses'),review.baselineCheck.addressesMatch],
+          [tr('Маршруты и метрики','Routes and metrics'),review.baselineCheck.routesMatch],
+          [tr('Адаптеры, DHCP, DNS','Adapters, DHCP, DNS'),review.baselineCheck.adapterSettingsMatch]
+        ] as const).map(([label,ok])=><div key={label}><small>{label}</small><strong>{review.baselineCheck.state==='unknown'?tr('Неизвестно','Unknown'):ok?tr('Совпадает','Matches'):tr('Отличается','Differs')}</strong></div>)}</div>
+        <h3>{tr('Готовность временного IP','Temporary IP readiness')}</h3>
+        <p>{review.trialEligible?tr('Предварительные условия плана выполнены. Это не разрешение на изменение сети.','Proposal prerequisites met. This is not authorization to change the network.'):tr('Предварительные условия не выполнены.','Proposal prerequisites not met.')}</p>
+        {review.trialBlockers.map(code=><p className="error" key={code}>{({proposal_not_current:tr('План устарел или содержит ограничения','Proposal expired or blocked'),trial_prefix_unsupported:tr('Временный режим рассчитан на /24–/30','Temporary mode requires /24–/30'),baseline_not_matched:tr('Исходный снимок не совпадает','Baseline mismatch')} as Record<string,string>)[code]??code}</p>)}
+        <p className="muted">{tr('Предусмотренный срок временного адреса: 90 секунд. Независимый watchdog не подключён.','Planned temporary address lifetime: 90 seconds. Independent watchdog is not connected.')}</p>
+        <button disabled>{tr('Добавить временный IP — пока недоступно','Add temporary IP — unavailable')}</button>
+      </div>}
       <div className="actions"><button disabled={!ready||pending} onClick={()=>void recheck()}>{tr('Перепроверить конфигурацию','Recheck configuration')}</button><button disabled={!ready||pending} onClick={()=>void discard()}>{tr('Удалить сохранённый план','Discard saved proposal')}</button></div>
     </>}
     <p className="error">{tr('Применение, UAC и независимый watchdog пока не реализованы. Нет автоматического восстановления, и никакие настройки не изменяются.','Apply, UAC and independent watchdog are not implemented yet. No automatic recovery and no settings are changed.')}</p>
