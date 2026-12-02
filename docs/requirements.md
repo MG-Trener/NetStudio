@@ -73,3 +73,5 @@ SD-02/R05: local Windows Firewall read-only inventory and narrow rule plan IPC a
 SD-02 UI: Windows Firewall profiles/rules and explicit narrow allow proposal. Unknown filters retained in port search, special tokens not fully interpreted. No apply, emergency mode or Debian diagnostics yet.
 
 RM-01: up to eight separate SSH connections and mounted session tabs in Remote Manager, per-connection terminal/SFTP/job state, visible connection settings. Native acceptance pending. Compact file browser and ANSI/PTY rendering fix source added.
+
+RM-01 terminal follow-up: xterm raw binary mouse reports are forwarded separately from UTF-8 text; explicit clipboard copy/paste and Ctrl+Shift+C/V preserve remote Ctrl+C/V; xterm paste honors remote bracketed-paste mode, input queue remains bounded. Polling uses 25 ms after activity/queued input, 100 ms visible idle, 250 ms hidden idle or blocked. Clipboard permission and MC behavior require native verification. No automatic right-click paste, no saved terminal preferences. Source only.
