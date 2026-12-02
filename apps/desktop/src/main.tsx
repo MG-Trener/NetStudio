@@ -13,7 +13,7 @@ import {IpAdvanced} from './ip-advanced';
 import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
 import {TracePanel,useTrace,traceActive} from './trace-panel';
-import {RemotePanel} from './remote-panel';
+import {RemoteWorkspace,type Launch} from './remote-workspace';
 import {ProfilePanel} from './profile-panel';
 import {profileApi,type SshProfile} from './ssh-profiles';
 import {LogPanel} from './log-panel';
@@ -40,7 +40,7 @@ function App(){
   const [settingsPending,setSettingsPending]=useState(false);
   const [ready,setReady]=useState(false);
   const [profiles,setProfiles]=useState<SshProfile[]>([]);
-  const [profileId,setProfileId]=useState('');
+  const [launch,setLaunch]=useState<Launch|null>(null);
   const ping=usePing(ready);
   const trace=useTrace(ready);
   const requestInFlight=useRef(false);
@@ -107,14 +107,14 @@ function App(){
   const resultRows=(results:Job['results'])=><div className="table-scroll"><table><thead><tr><th>{tr('Адрес и порт','Endpoint')}</th><th>{tr('Состояние','State')}</th><th>{tr('Время, мс','Elapsed, ms')}</th></tr></thead><tbody>{results.map(p=><tr key={p.endpoint}><td className="mono">{p.endpoint}</td><td className={'state '+p.state}>{stateLabel(p.state)}</td><td>{p.elapsed_ms}</td></tr>)}</tbody></table>{!results.length&&<p className="muted">{tr('Нет результатов','No results')}</p>}</div>;
   const open=(requested:PanelId)=>{const id=requested==='sftp'?'remote':requested;setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
   const reset=()=>{setLayout(initialLayout());};
-  const launchProfile=(id:string)=>{setProfileId(id);open('remote');};
+  const launchProfile=(id:string)=>{setLaunch(current=>({profileId:id,sequence:(current?.sequence??0)+1}));open('remote');};
   const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
   const detail=(id:PanelId)=>settings.locale==='ru'?panels[id].detailRu:panels[id].detail;
   const quickName=(id:PanelId)=>id==='scan'?tr('Сканер портов','Port scanner'):name(id);
   const selected=layout.selected;
   function renderPanel(id:PanelId){
     switch(id){
-      case 'remote':return <RemotePanel visible={selected==='remote'} ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={()=>open('profiles')} refreshProfiles={refreshProfiles}/>;
+      case 'remote':return <RemoteWorkspace visible={selected==='remote'} ready={ready} tr={tr} profiles={profiles} launch={launch} manageProfiles={()=>open('profiles')} refreshProfiles={refreshProfiles}/>;
       case 'profiles':return <ProfilePanel visible={selected==='profiles'} ready={ready} tr={tr} profiles={profiles} refresh={refreshProfiles} launch={launchProfile}/>;
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;

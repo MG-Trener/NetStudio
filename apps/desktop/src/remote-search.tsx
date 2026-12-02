@@ -25,7 +25,7 @@ export function RemoteSearch({connectionId,busy,onBusy,openEditor,tr}:Props){
     async function poll(){
       try{
         if(id.current){
-          const value=await invoke<Snapshot|null>('remote_search_get');
+          const value=await invoke<Snapshot|null>('remote_search_get',{connectionId});
           if(!stopped&&value?.id===id.current){
             setSnapshot(value);
             if(!active(value)){id.current='';onBusy(false);}
@@ -47,7 +47,7 @@ export function RemoteSearch({connectionId,busy,onBusy,openEditor,tr}:Props){
     }catch(e){onBusy(false);setError(errorText(e));}
     finally{gate.current=false;setPending(false);}
   }
-  async function cancel(){if(!id.current)return;try{await invoke('remote_search_cancel',{id:id.current});}catch(e){setError(errorText(e));}}
+  async function cancel(){if(!id.current)return;try{await invoke('remote_search_cancel',{connectionId,id:id.current});}catch(e){setError(errorText(e));}}
   const states:Record<string,string>={running:tr('Поиск','Searching'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),limited:tr('Достигнут лимит','Limit reached'),cancelled:tr('Отменено','Cancelled'),failed:tr('Ошибка','Failed')};
   const limits:Record<string,string>={time_limit:tr('Лимит времени','Time limit'),entry_limit:tr('Лимит записей','Entry limit'),result_limit:tr('Лимит совпадений','Result limit'),content_limit:tr('Лимит чтения содержимого','Content read limit')};
   return <section className="remote-search">

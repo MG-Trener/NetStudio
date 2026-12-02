@@ -6,9 +6,9 @@ import '@xterm/xterm/css/xterm.css';
 import {errorText} from './ipc';
 type Size={cols:number;rows:number};
 type Reply={accepted:number;output:number[];state:'running'|'closed'|'failed'};
-type Props={visible:boolean;busy:boolean;tr:(ru:string,en:string)=>string};
+type Props={connectionId:string;visible:boolean;busy:boolean;tr:(ru:string,en:string)=>string};
 const isBusy=(e:unknown)=>typeof e==='object'&&e!==null&&'code' in e&&e.code==='busy';
-export function SshTerminal({visible,busy,tr}:Props){
+export function SshTerminal({connectionId,visible,busy,tr}:Props){
   const host=useRef<HTMLDivElement>(null);
   const term=useRef<Terminal|null>(null);
   const fit=useRef<FitAddon|null>(null);
@@ -19,6 +19,9 @@ export function SshTerminal({visible,busy,tr}:Props){
   const paused=useRef(false);
   const alive=useRef(false);
   const busyRef=useRef(busy);
+  const opening=useRef(false);
+  const visibleRef=useRef(visible);
+  visibleRef.current=visible;
   busyRef.current=busy;
   const [status,setStatus]=useState<'idle'|'opening'|'running'|'closing'|'paused'>('idle');
   const [error,setError]=useState('');
@@ -52,12 +55,12 @@ export function SshTerminal({visible,busy,tr}:Props){
       const current=id.current;
       try{
         if(current&&closing.current&&!busyRef.current){
-          await invoke('ssh_terminal_close',{id:current});
+          await invoke('ssh_terminal_close',{connectionId,id:current});
           if(!stopped){id.current='';closing.current=false;paused.current=false;queue.current=[];setStatus('idle');terminal.writeln('\r\n[Session closed]');}
         }else if(current&&!paused.current&&!busyRef.current){
           const sent=queue.current.slice(0,4096);
           const requested=resize.current;
-          const reply=await invoke<Reply>('ssh_terminal_exchange',{request:{id:current,input:sent,size:requested}});
+          const reply=await invoke<Reply>('ssh_terminal_exchange',{request:{connectionId,id:current,input:sent,size:requested}});
           if(!stopped){
             queue.current.splice(0,reply.accepted);
             if(resize.current===requested)resize.current=null;
@@ -78,18 +81,19 @@ export function SshTerminal({visible,busy,tr}:Props){
     }
     void tick();
     return()=>{stopped=true;alive.current=false;if(timer!==undefined)window.clearTimeout(timer);cancelAnimationFrame(raf);observer.disconnect();input.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;};
-  },[]);
+  },[connectionId]);
   useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fit.current?.fit();term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible]);
   async function open(){
-    if(!term.current||id.current)return;
+    if(!term.current||id.current||opening.current)return;
+    opening.current=true;
     setStatus('opening');setError('');paused.current=false;closing.current=false;queue.current=[];
     fit.current?.fit();
     const size={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};
     try{
-      const opened=await invoke<string>('ssh_terminal_open',{size});
-      if(!alive.current){void invoke('ssh_terminal_close',{id:opened}).catch(()=>{});return;}
-      id.current=opened;resize.current={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};term.current.reset();term.current.focus();setStatus('running');
-    }catch(e){if(alive.current){setError(errorText(e));setStatus('idle');}}
+      const opened=await invoke<string>('ssh_terminal_open',{connectionId,size});
+      if(!alive.current){void invoke('ssh_terminal_close',{connectionId,id:opened}).catch(()=>{});return;}
+      id.current=opened;resize.current={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};term.current.reset();if(visibleRef.current)term.current.focus();setStatus('running');
+    }catch(e){if(alive.current){setError(errorText(e));setStatus('idle');}}finally{opening.current=false;}
   }
   function escapeKey(sequence:string){if(!id.current||closing.current||paused.current)return;const data=new TextEncoder().encode(sequence);if(queue.current.length+data.length<=65536)queue.current.push(...data);term.current?.focus();}
   function close(){closing.current=true;queue.current=[];setStatus('closing');}

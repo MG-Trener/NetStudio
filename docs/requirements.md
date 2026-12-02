@@ -71,3 +71,5 @@ ND-05 helper: isolated simulation process and optional experimental native lease
 SD-02/R05: local Windows Firewall read-only inventory and narrow rule plan IPC added. Unknown filter joins explicitly marked; no effective access guarantee. Mutation/rollback/remote management pending.
 
 SD-02 UI: Windows Firewall profiles/rules and explicit narrow allow proposal. Unknown filters retained in port search, special tokens not fully interpreted. No apply, emergency mode or Debian diagnostics yet.
+
+RM-01: up to eight separate SSH connections and mounted session tabs in Remote Manager, per-connection terminal/SFTP/job state, visible connection settings. Native acceptance pending. Compact file browser and ANSI/PTY rendering fix source added.

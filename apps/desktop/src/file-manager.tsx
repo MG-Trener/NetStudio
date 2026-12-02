@@ -59,7 +59,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
     async function poll(){
       try{
         if(currentId.current){
-          const value=await invoke<Snapshot|null>('sftp_transfer_get');
+          const value=await invoke<Snapshot|null>('sftp_transfer_get',{connectionId});
           if(!disposed&&value&&value.id===currentId.current){
             setSnapshot(value);
             const previous=lastState.current;
@@ -74,7 +74,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
                   // No automatic retries on failed or uncertain responses.
                   try{
                     const next=await invoke<string>('sftp_transfer_start',{request:{connectionId,...work.plans[work.index],confirmed:true}});
-                    if(!disposed){currentId.current=next;lastState.current='starting';setSnapshot({id:next,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});if(work.stop){try{await invoke('sftp_transfer_cancel',{id:next});}catch(e){setError(errorText(e));}}}
+                    if(!disposed){currentId.current=next;lastState.current='starting';setSnapshot({id:next,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});if(work.stop){try{await invoke('sftp_transfer_cancel',{connectionId,id:next});}catch(e){setError(errorText(e));}}}
                     return;
                   }catch(e){if(!disposed)setError(errorText(e));}
                 }
@@ -106,7 +106,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
   }
   async function listRemote(path=remotePath){
     await operation(async()=>{
-      const value=await invoke<Listing>('sftp_list',{path});
+      const value=await invoke<Listing>('sftp_list',{connectionId,path});
       setRemote(value);setRemotePath(value.path);setRemoteSelected(null);invalidate();
     });
   }
@@ -145,7 +145,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
           if(local){try{const value=await invoke<Listing>('local_list',{path:local.path});setLocal(value);setLocalPath(value.path);}catch(e){setLocal(null);setError(errorText(e));}}
         }else{
           setRemoteSelected(null);
-          if(remote){try{const value=await invoke<Listing>('sftp_list',{path:remote.path});setRemote(value);setRemotePath(value.path);}catch(e){setRemote(null);setError(errorText(e));}}
+          if(remote){try{const value=await invoke<Listing>('sftp_list',{connectionId,path:remote.path});setRemote(value);setRemotePath(value.path);}catch(e){setRemote(null);setError(errorText(e));}}
         }
       }finally{isBusy.current(false);}
     });
@@ -181,7 +181,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
     if(batch.current)batch.current.stop=true;
     const id=currentId.current;
     if(!id)return;
-    try{await invoke('sftp_transfer_cancel',{id});}catch(e){setError(errorText(e));}
+    try{await invoke('sftp_transfer_cancel',{connectionId,id});}catch(e){setError(errorText(e));}
   }
   function pane(side:'local'|'remote'){
     const isLocal=side==='local', listing=isLocal?local:remote, path=isLocal?localPath:remotePath, query=isLocal?localQuery:remoteQuery;
