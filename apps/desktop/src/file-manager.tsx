@@ -173,7 +173,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openLog
     if(!newFolder||blockedRef.current)return;
     const {side,root,name}=newFolder;
     const trimmed=name.trim();
-    if(!trimmed||trimmed==='.'||trimmed==='..'||/[\\/\u0000-\u001f\u007f]/.test(trimmed)||trimmed.length>255){setError(tr('Введите только имя новой папки без разделителей пути.','Enter a folder name without path separators.'));return;}
+    if(!trimmed||trimmed==='.'||trimmed==='..'||(trimmed.includes('/')||trimmed.includes('\\')||[...trimmed].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))||trimmed.length>255){setError(tr('Введите только имя новой папки без разделителей пути.','Enter a folder name without path separators.'));return;}
     if((side==='local'?local:remote)?.path!==root){setNewFolder(null);return;}
     const base=makeMutation('mkdir',root,null,side);
     if(base)void mutate({...base,destination:(side==='local'?windowsJoin:posixJoin)(root,trimmed)},side);
