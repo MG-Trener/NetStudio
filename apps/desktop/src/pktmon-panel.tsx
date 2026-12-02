@@ -43,7 +43,7 @@ export function PktmonPanel({ready,tr}:Props){
       {rows.map((row,i)=><details key={i} open={i===0||undefined}><summary>{row.title} — {label(row.result.state)}</summary>{row.result.output!==null?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{row.result.output||tr('Пустой вывод','Empty output')}</pre>:<p className="muted">{label(row.result.state)}</p>}</details>)}
     </>}
     <h3>{tr('Захват и анализ','Capture and analysis')}</h3>
-    <p className="muted">{tr('Запись ETL и преобразование в PCAPNG ещё не подключены. NetStudio не изменяет существующие фильтры, не останавливает чужой захват и не запрашивает повышение прав.','ETL recording and PCAPNG conversion are not connected yet. NetStudio does not change existing filters, stop another capture or request elevation.')}</p>
+    <p className="muted">{tr('Запуск записи ETL ещё не подключён. Сохранённый ETL можно преобразовать и открыть ниже. NetStudio не изменяет существующие фильтры, не останавливает чужой захват и не запрашивает повышение прав.','ETL recording is not connected yet. Existing ETL can be converted and opened below. NetStudio does not change existing filters, stop another capture or request elevation.')}</p>
     <CapturePlanPanel ready={ready} tr={tr}/>
     <CapturePanel ready={ready} tr={tr}/>
   </section>;
