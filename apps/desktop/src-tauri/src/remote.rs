@@ -13,6 +13,7 @@ use tauri::State;
 use zeroize::Zeroizing;
 
 pub mod transfer;
+pub mod editor;
 
 const IO_TIMEOUT: u32 = 5000;
 const MAX_ROWS: usize = 1000;

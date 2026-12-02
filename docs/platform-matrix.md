@@ -36,3 +36,5 @@ Windows SSH password storage: keyring 3.6.3 windows-native; native vault use and
 SSH PTY xterm.js frontend and libssh2 channel source added, Windows host to Debian remote; unverified.
 
 E2 Windows local file listing and libssh2 upload/download source added; local publish requires hard links, SFTP server must honor no-overwrite rename; native acceptance pending.
+
+Remote text editor via libssh2 SFTP source added; Windows UI/remote Debian behavior unverified.

@@ -35,3 +35,5 @@ R06/R15: named SSH connection profiles in settings and sidebar; Windows-native p
 R01/R06: remote interactive PTY source added; xterm.js, keyboard/UTF-8 bytes, resize, Ctrl+C, bounded scrollback; single session only. Native verification, local ConPTY and multi-session support pending.
 
 R02/R04: dual-pane local/remote browser and transfer UI added. File selection and destination confirmation, progress, speed/ETA and cancel. No queue/resume, overwrite, editor or recursive operations; source only.
+
+RM-03: text editor backend source added, UTF-8 512 KiB, version/conflict checks, backup, verified temporary content, replacement and Save As. No ACL/xattr preservation, server-side lock or guaranteed atomic rename; unbuilt.

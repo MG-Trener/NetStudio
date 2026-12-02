@@ -278,6 +278,8 @@ fn main() {
             remote::ssh_status,
             remote::sftp_list,
             remote::sftp_preview,
+            remote::editor::sftp_editor_open,
+            remote::editor::sftp_editor_save,
             local_files::local_home,
             local_files::local_list,
             remote::transfer::sftp_transfer_start,

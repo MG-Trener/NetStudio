@@ -42,3 +42,5 @@ E2 interactive SSH PTY source: xterm.js 5.5.0, fit addon 0.10.0, one shell per a
 E2 transfer backend: Windows drive-path browser, no reparse traversal (best effort), authorized single-file streaming, no overwrite, progress/cancel. Source only, no build.
 
 E2 transfer UI: dual Windows/Debian file panes, directory navigation, name filters, selected file, explicit source/destination review, single upload/download, progress/speed/ETA/cancel and cleanup warning. Separate remote preview and terminal tabs retained. No build.
+
+E2 editor backend: bounded UTF-8, LF/CRLF/BOM preservation, content+metadata version SHA256, optimistic conflict check, exclusive private backup and temporary file with read-back, preserve basic mode/owner/group or refuse, explicit replacement or no-overwrite Save As. Server rename semantics and metadata limitations require VM acceptance; unbuilt.
