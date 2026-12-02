@@ -1,0 +1,48 @@
+import {useEffect,useRef,useState} from 'react';
+import {invoke} from './logged-invoke';
+import {errorText} from './ipc';
+type Status='reply'|'timeout'|'unreachable'|'no_reply'|'error';
+type Row={ip:string;result:{status:Status;rttMs:number|null}};
+type Snapshot={id:string;cidr:string;total:number;state:string;rows:Row[]};
+type Props={ready:boolean;tr:(ru:string,en:string)=>string;visible:boolean;busy:boolean;onBusy:(value:boolean)=>void};
+const active=(job:Snapshot|null)=>!!job&&['running','cancelling'].includes(job.state);
+export function SubnetPing({ready,tr,visible,busy,onBusy}:Props){
+  const [cidr,setCidr]=useState('192.168.50.0/24');
+  const [job,setJob]=useState<Snapshot|null>(null);
+  const [pending,setPending]=useState(false);
+  const [error,setError]=useState('');
+  const [filter,setFilter]=useState('all');
+  const gate=useRef(false);
+  const currentBusy=useRef(onBusy);currentBusy.current=onBusy;
+  useEffect(()=>{
+    if(!ready)return;
+    let disposed=false,timer:number|undefined;
+    async function poll(){
+      try{const value=await invoke<Snapshot|null>('subnet_ping_get');if(!disposed){setJob(value);currentBusy.current(active(value)||gate.current);}}
+      catch(e){if(!disposed)setError(errorText(e));}
+      finally{if(!disposed)timer=window.setTimeout(()=>void poll(),visible?600:1500);}
+    }
+    void poll();return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
+  },[ready,visible]);
+  async function start(){
+    if(!ready||!visible||busy||gate.current||active(job))return;
+    gate.current=true;setPending(true);setError('');onBusy(true);
+    try{await invoke('subnet_ping_start',{request:{cidr:cidr.trim(),authorized:true}});setJob(await invoke<Snapshot|null>('subnet_ping_get'));}
+    catch(e){setError(errorText(e));}
+    finally{gate.current=false;setPending(false);}
+  }
+  async function stop(){if(!job||!active(job))return;try{await invoke('subnet_ping_cancel',{id:job.id});}catch(e){setError(errorText(e));}}
+  const names:Record<Status,string>={reply:tr('Отвечает','Responds'),timeout:tr('Нет ответа','No reply'),unreachable:tr('Недостижим','Unreachable'),no_reply:tr('Нет ответа','No reply'),error:tr('Ошибка проверки','Probe error')};
+  const sorted=[...(job?.rows??[])].sort((a,b)=>Number(a.ip.split('.').at(-1))-Number(b.ip.split('.').at(-1)));
+  const rows=sorted.filter(row=>filter==='all'||(filter==='reply'?row.result.status==='reply':filter==='unconfirmed'?['timeout','no_reply'].includes(row.result.status):['unreachable','error'].includes(row.result.status)));
+  const replies=sorted.filter(row=>row.result.status==='reply').length;
+  const unanswered=sorted.filter(row=>['timeout','no_reply'].includes(row.result.status)).length;
+  const locked=pending||active(job)||busy;
+  return <section className="panel subnet-discovery">
+    <h2>{tr('Поиск устройств в подсети (Ping)','Subnet discovery (Ping)')}</h2>
+    <p className="muted">{tr('Проверьте только свою или разрешённую частную подсеть IPv4 /24–/30. Например 192.168.50.0/24. Не отвечающий IP — кандидат для дополнительной проверки, не гарантированно свободный адрес.','Probe only your own or authorized private IPv4 /24–/30 subnet, e.g. 192.168.50.0/24. No reply indicates a candidate for further verification, not a confirmed free address.')}</p>
+    <form className="form-row" onSubmit={e=>{e.preventDefault();void start();}}><label title={tr('Сеть и длина маски; адреса сети и broadcast исключаются','Network and prefix; network and broadcast excluded')}>{tr('Подсеть IPv4','IPv4 subnet')}<input value={cidr} onChange={e=>setCidr(e.target.value)} required maxLength={32} disabled={locked}/></label><button className="primary" title={tr('Проверить ICMP до 254 адресов','Probe up to 254 addresses by ICMP')} disabled={!ready||locked}>{tr('Найти устройства','Discover devices')}</button><button type="button" disabled={job?.state!=='running'} onClick={()=>void stop()}>{tr('Остановить','Stop')}</button></form>
+    {job&&<><div className="job-line"><strong>{job.cidr}</strong><span>{job.rows.length}/{job.total} · {({running:tr('Проверка','Running'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),cancelled:tr('Отменено','Cancelled'),failed:tr('Ошибка','Failed')} as Record<string,string>)[job.state]??job.state}</span></div><progress max={job.total} value={job.rows.length}/><div className="adapt-facts"><div><small>{tr('Отвечают','Responding')}</small><strong>{replies}</strong></div><div><small>{tr('Без ответа — занятость неизвестна','No reply — occupancy unknown')}</small><strong>{unanswered}</strong></div><div><small>{tr('Недостижимы / ошибки','Unreachable / errors')}</small><strong>{job.rows.length-replies-unanswered}</strong></div></div><select aria-label={tr('Фильтр адресов','Address filter')} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">{tr('Все адреса','All addresses')}</option><option value="reply">{tr('Отвечают','Responding')}</option><option value="unconfirmed">{tr('Нет ответа — кандидаты','No reply — candidates')}</option><option value="error">{tr('Недостижимы / ошибки','Unreachable / errors')}</option></select><div className="table-scroll"><table><thead><tr><th>IP</th><th>{tr('Результат','Result')}</th><th>RTT, ms</th></tr></thead><tbody>{rows.map(row=><tr key={row.ip}><td className="mono">{row.ip}</td><td>{names[row.result.status]}</td><td>{row.result.rttMs??'—'}</td></tr>)}</tbody></table></div><p className="muted">{tr('Проверьте кандидатов по ARP, DHCP/IPAM и локальной конфигурации. ICMP может быть заблокирован. Не назначайте адрес автоматически.','Verify candidates via ARP, DHCP/IPAM and local configuration. ICMP may be blocked. Never assign an address automatically.')}</p></>}
+    {error&&<p className="error" role="alert">{error}</p>}
+  </section>;
+}
