@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {errorText} from './ipc';
 type Summary={handle:string|null;name:string|null;objectClass:string|null;country:string|null;startAddress:string|null;endAddress:string|null;domain:string|null;status:string[]};
-type Response={target:string;status:'no_data'|'local_only'|'cached'|'stale'|'online';source:string|null;fetchedAt:number|null;expiresAt:number|null;summary:Summary|null};
+type Response={target:string;status:'no_data'|'local_only'|'cached'|'stale'|'online'|'no_rdap_service';source:string|null;fetchedAt:number|null;expiresAt:number|null;summary:Summary|null};
 type Props={ready:boolean;tr:(ru:string,en:string)=>string};
 export function RdapPanel({ready,tr}:Props){
   const [target,setTarget]=useState('');
@@ -11,6 +11,7 @@ export function RdapPanel({ready,tr}:Props){
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const messages:Record<Response['status'],string>={
+    no_rdap_service:tr('Для этого домена или IP в реестре IANA нет подходящего HTTPS RDAP-сервера. Это не означает, что домен не зарегистрирован. Классический WHOIS пока не реализован.','No eligible HTTPS RDAP service is listed in IANA for this target. This does not mean the domain is unregistered. Classic WHOIS is not implemented yet.'),
     no_data:tr('Нет доступных данных в локальном кэше.','No data available in local cache.'),
     local_only:tr('Частный, специальный или локальный адрес/домен: внешний запрос не нужен.','Private, special-use or local address/domain: no external lookup needed.'),
     cached:tr('Актуальные данные локального кэша.','Fresh local cache data.'),
@@ -32,6 +33,7 @@ export function RdapPanel({ready,tr}:Props){
     </form>
     {error&&<p className="error" role="alert">{error}</p>}
     {result&&<><p role="status"><strong>{result.target}</strong> · {messages[result.status]}</p>
+      {result.status==='no_rdap_service'&&<p className="muted">IANA: {result.source}</p>}
       {result.summary&&<><p className="muted">{tr('Источник:','Source:')} <span className="mono">{result.source}</span></p><p className="muted">{tr('Получено:','Fetched:')} {date(result.fetchedAt)} · {tr('Актуально до:','Fresh until:')} {date(result.expiresAt)}</p>
         <dl className="results">{Object.entries({[tr('Идентификатор','Handle')]:result.summary.handle,[tr('Название','Name')]:result.summary.name,[tr('Класс','Class')]:result.summary.objectClass,[tr('Страна регистрации','Registration country')]:result.summary.country,[tr('Начало диапазона','Range start')]:result.summary.startAddress,[tr('Конец диапазона','Range end')]:result.summary.endAddress,[tr('Домен','Domain')]:result.summary.domain,[tr('Статусы','Statuses')]:result.summary.status.join(', ')}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value||'—'}</dd></div>)}</dl>
         <p className="muted">{tr('Поля регистрации не являются геолокацией устройства. Контактные карточки и ссылки не сохраняются.','Registration fields are not device geolocation. Contact cards and links are not stored.')}</p>

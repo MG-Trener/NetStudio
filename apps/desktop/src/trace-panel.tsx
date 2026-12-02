@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {errorText} from './ipc';
-type Trace={source:string;state:string;reached:boolean;hops:{number:number;addresses:string[];observation:string}[]};
+type Trace={source:string;state:string;reached:boolean;hops:{number:number;addresses:string[];timings:string[]}[]};
 type Snapshot={id:string;target:string;state:string;result:Trace|null};
 export const traceActive=(job:Snapshot|null)=>!!job&&['running','cancelling'].includes(job.state);
 export function useTrace(ready:boolean){
@@ -47,7 +47,7 @@ export function TracePanel({trace,ready,tr}:Props){
   const result=trace.job?.result;
   const labels:Record<string,string>={running:tr('Выполняется','Running'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),cancelled:tr('Отменено','Cancelled'),failed:tr('Ошибка','Failed'),timeout:tr('Таймаут','Timeout'),unsupported:tr('Недоступно','Unavailable')};
   return <section className="panel"><h2>Traceroute</h2>
-    <p className="muted">{tr('Только разрешённый IP. Windows: ICMP, Linux: UDP. DNS-имена не запрашиваются. Отсутствие ответа не доказывает обрыв маршрута. Результаты появляются после окончания задания.','Authorized IP only. Windows: ICMP, Linux: UDP. No DNS lookup. Missing replies do not prove a broken route. Results appear when the job finishes.')}</p>
+    <p className="muted">{tr('Только разрешённый IP. Windows: ICMP. DNS-имена не запрашиваются. Отсутствие ответа не доказывает обрыв маршрута. Результаты появляются после окончания задания.','Authorized IP only. Windows: ICMP. No DNS lookup. Missing replies do not prove a broken route. Results appear when the job finishes.')}</p>
     {trace.available===false&&<p className="error">{tr('Системная утилита не установлена.','System utility is not installed.')}</p>}
     <form className="scan-form" onSubmit={e=>{e.preventDefault();void trace.start(target.trim(),maxHops,authorized).then(ok=>{if(ok)setAuthorized(false);});}}>
       <label>IP (IPv4 / IPv6)<input value={target} required maxLength={64} disabled={active} onChange={e=>{setTarget(e.target.value);setAuthorized(false);}}/></label>
@@ -58,7 +58,8 @@ export function TracePanel({trace,ready,tr}:Props){
     {trace.error&&<p role="alert" className="error">{trace.error}</p>}
     {trace.job&&<p role="status">{trace.job.target} · {labels[trace.job.state]??trace.job.state}</p>}
     {result&&<><p className="muted">{result.source} · {result.reached?tr('Адрес цели наблюдался в ответах','Target address observed in replies'):tr('Адрес цели не наблюдался в ответах','Target address not observed in replies')}</p>
-      <div className="table-scroll"><table><thead><tr><th>#</th><th>IP</th><th>{tr('Вывод утилиты / RTT','Utility output / RTT')}</th></tr></thead><tbody>{result.hops.map(h=><tr key={h.number}><td>{h.number}</td><td className="mono">{h.addresses.join(', ')||'—'}</td><td>{h.observation}</td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table><thead><tr><th>#</th><th>IP</th><th>{tr('RTT, мс','RTT, ms')}</th></tr></thead><tbody>{result.hops.map(h=><tr key={h.number}><td>{h.number}</td><td className="mono">{h.addresses.join(', ')||'—'}</td><td>{h.timings.length?h.timings.join(' / '):'—'}</td></tr>)}</tbody></table></div>
+      <p className="muted">{tr('* — нет измеренного ответа; — — время недоступно. IP промежуточного узла не подтверждает достижение цели.','* — no measured reply; — — timing unavailable. An intermediate IP does not establish destination reachability.')}</p>
       {!result.hops.length&&<p className="muted">{tr('Нет полученных переходов.','No received hops.')}</p>}
     </>}
   </section>;

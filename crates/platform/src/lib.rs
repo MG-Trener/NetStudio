@@ -3,6 +3,8 @@ pub mod dns;
 pub mod ping;
 pub mod trace;
 
+mod process;
+
 use serde::Serialize;
 
 #[derive(Serialize)]

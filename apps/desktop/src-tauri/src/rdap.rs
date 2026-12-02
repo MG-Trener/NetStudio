@@ -75,6 +75,10 @@ fn safe_base(raw: &str) -> Option<Url> {
     Some(url)
 }
 
+fn bootstrap_url_text(target: &Target) -> String {
+    format!("https://data.iana.org/rdap/{}.json", target.registry())
+}
+
 fn endpoint(bootstrap: &Bootstrap, target: &Target) -> Option<Url> {
     let mut best = None;
     let mut length = 0;
@@ -218,20 +222,16 @@ pub async fn rdap_lookup(
         .user_agent("NetStudio/0.1")
         .build()
         .map_err(|_| failure("network", "Unable to initialize HTTPS client"))?;
-    let bootstrap_url = Url::parse(&format!(
-        "https://data.iana.org/rdap/{}.json",
-        target.registry()
-    ))
+    let bootstrap_url = Url::parse(&bootstrap_url_text(&target))
     .map_err(|_| failure("internal", "Invalid registry URL"))?;
     let bytes = fetch(&client, bootstrap_url).await?;
     let bootstrap: Bootstrap = serde_json::from_slice(&bytes)
         .map_err(|_| failure("invalid_output", "Invalid IANA registry"))?;
-    let url = endpoint(&bootstrap, &target).ok_or_else(|| {
-        failure(
-            "unsupported",
-            "No eligible HTTPS RDAP service in IANA registry",
-        )
-    })?;
+    let Some(url) = endpoint(&bootstrap, &target) else {
+        result.status = "no_rdap_service";
+        result.source = Some(bootstrap_url_text(&target));
+        return Ok(result);
+    };
     let source = url.to_string();
     let bytes = fetch(&client, url).await?;
     let value: Value = serde_json::from_slice(&bytes)

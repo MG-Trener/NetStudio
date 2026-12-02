@@ -26,3 +26,5 @@ CI evidence (foundation run 46800836097): native binary compilation, Rust and fr
 UI-01 CI run 46804457486: Ubuntu all checks passed; Windows Rust and frontend unit tests passed but TypeScript TS6231 prevented native build. Explicit project and copy import remediation pending verification.
 
 Development preview checklist: preview-acceptance.md. Target Windows 11/Debian 13 runtime not tested. CI trace loopback passed on Windows Server 2022 and Ubuntu 24.04; executable upload requires all checks to pass.
+
+Windows preview 46818963189: all CI checks passed; executable artifact 15574997241 published. Owner confirmed app launches and demonstrated TCP, trace and .com RDAP. Windows console flash and trace encoding issue observed; UI-02 and adapter corrections pending retest.

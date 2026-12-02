@@ -1,13 +1,13 @@
 use serde::Serialize;
 use std::{net::IpAddr, path::PathBuf, time::Duration};
-use tokio::{io::AsyncReadExt, process::Command};
+use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Hop {
     pub number: u8,
     pub addresses: Vec<String>,
-    pub observation: String,
+    pub timings: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -16,6 +16,22 @@ pub struct Trace {
     pub state: &'static str,
     pub reached: bool,
     pub hops: Vec<Hop>,
+}
+
+fn timing_token(field: &str) -> Option<String> {
+    let number = field.strip_prefix('<').unwrap_or(field);
+    let normalized = number.replace(',', ".");
+    if normalized.is_empty()
+        || !normalized.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+        || !normalized.parse::<f64>().ok()?.is_finite()
+    {
+        return None;
+    }
+    Some(if field.starts_with('<') {
+        format!("<{normalized}")
+    } else {
+        normalized
+    })
 }
 
 fn parse_hops(raw: &str, limit: u8) -> Vec<Hop> {
@@ -30,6 +46,8 @@ fn parse_hops(raw: &str, limit: u8) -> Vec<Hop> {
             continue;
         }
         let mut addresses = Vec::new();
+        let mut timings = Vec::new();
+        let mut pending_time = None;
         for field in fields {
             let field = field.trim_matches(['[', ']', '(', ')', ',']);
             if let Ok(ip) = field.parse::<IpAddr>() {
@@ -37,12 +55,32 @@ fn parse_hops(raw: &str, limit: u8) -> Vec<Hop> {
                 if !addresses.contains(&address) {
                     addresses.push(address);
                 }
+                pending_time = None;
+            } else if field == "*" {
+                timings.push("*".to_string());
+                pending_time = None;
+            } else if field == "ms" || field == "мс" || field == "�" || field == "��" {
+                if let Some(value) = pending_time.take() {
+                    timings.push(value);
+                }
+            } else if let Some(value) = timing_token(field) {
+                pending_time = Some(value);
+            } else {
+                // Legacy Windows code pages may corrupt the localized time unit.
+                // Accept only a numeric token immediately followed by a short
+                // non-ASCII token, never localized status/prose.
+                if field.len() <= 12 && !field.is_ascii() {
+                    if let Some(value) = pending_time.take() {
+                        timings.push(value);
+                    }
+                }
+                pending_time = None;
             }
         }
         hops.push(Hop {
             number,
             addresses,
-            observation: line.chars().filter(|c| !c.is_control()).take(512).collect(),
+            timings,
         });
     }
     hops
@@ -99,7 +137,7 @@ pub async fn run(target: IpAddr, limit: u8, cancel: &CancellationToken) -> Trace
         result.state = "unsupported";
         return result;
     };
-    let mut command = Command::new(path);
+    let mut command = crate::process::system_command(path);
     let family = if target.is_ipv4() { "-4" } else { "-6" };
     let hops = limit.to_string();
     let target_text = target.to_string();
@@ -171,8 +209,19 @@ mod tests {
         let rows = parse_hops("Трассировка\n 1 <1 ms 1 ms 1 ms 192.0.2.1\n 2 * * * Превышен интервал\n 3 2001:db8::1 1.2 ms\n", 3);
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].addresses, ["192.0.2.1"]);
+        assert_eq!(rows[0].timings, ["<1", "1", "1"]);
         assert!(rows[1].addresses.is_empty());
+        assert_eq!(rows[1].timings, ["*", "*", "*"]);
         assert_eq!(rows[2].addresses, ["2001:db8::1"]);
+        assert_eq!(rows[2].timings, ["1.2"]);
+    }
+
+    #[test]
+    fn legacy_console_text_does_not_leak_into_hops() {
+        let rows = parse_hops(" 1 <1 �� 2 ms * 192.0.2.1 �текст\n 2 * * 192.0.2.2 ����", 2);
+        assert_eq!(rows[0].timings, ["<1", "2", "*"]);
+        assert_eq!(rows[1].addresses, ["192.0.2.2"]);
+        assert_eq!(rows[1].timings, ["*", "*"]);
     }
 
     #[tokio::test]

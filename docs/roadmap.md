@@ -28,3 +28,5 @@ ND-06 RDAP first slice: local special-use classification, offline cache and expl
 Traceroute first slice: authorized unicast IP, native numeric output, 1–20 hops, cancellation, bounded child process. CI development binaries uploaded only on successful jobs. E0/E1 acceptance remains open.
 
 First-slice preview acceptance: see preview-acceptance.md. No E2 work started. Closed-port and active-cancellation tests added; artifact integrity manifests added; target OS acceptance remains open.
+
+Owner Windows preview feedback: UI-02 single right tool, maximized window, hidden system utility consoles, numeric trace rendering, clearer unsupported RDAP. Retest before E2; classic WHOIS fallback remains planned.

@@ -1,7 +1,7 @@
 //! Read-only local network inventory. No network probes, elevation or arbitrary commands.
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, time::Duration};
-use tokio::{io::AsyncReadExt, process::Command};
+use tokio::io::AsyncReadExt;
 
 const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 const ROW_LIMIT: usize = 5000;
@@ -120,7 +120,7 @@ pub(crate) async fn run_with_env(
     args: &[&str],
     env: &[(&str, &str)],
 ) -> Result<String, ReadError> {
-    let mut command = Command::new(path);
+    let mut command = crate::process::system_command(path);
     command
         .args(args)
         .envs(env.iter().copied())

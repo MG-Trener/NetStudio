@@ -1,6 +1,5 @@
 use serde::Serialize;
 use std::{net::IpAddr, path::PathBuf, time::Duration};
-use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -113,7 +112,7 @@ pub async fn probe(
     let Some(path) = executable() else {
         return Some(PingResult::new(PingStatus::Error, None));
     };
-    let mut command = Command::new(path);
+    let mut command = crate::process::system_command(path);
     command.kill_on_drop(true);
     command.stdin(std::process::Stdio::null());
     #[cfg(target_os = "linux")]

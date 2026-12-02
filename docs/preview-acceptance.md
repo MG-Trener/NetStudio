@@ -21,7 +21,7 @@ Record each item as PASS / FAIL / BLOCKED / NOT RUN, OS/version, artifact commit
 
 | ID | Check | Expected result | Windows 11 |
 |---|---|---|---|
-| P01 | Start, resize, restart as standard user | Starts maximized, UI visible; no privilege prompt or Npcap requirement | NOT RUN |
+| P01 | Start, resize, restart as standard user | Starts maximized, UI visible; no flashing console windows during launch or tools; no privilege prompt or Npcap requirement | NOT RUN |
 | P02 | Switch tools from sidebar, RU/EN, themes | Right half shows exactly one tool, left context stays fixed, styled scrollbars, selection and settings survive restart; planned panels labeled | NOT RUN |
 | P03 | IP calculator 192.168.50.106/24, /31, ::/0; split /26 | Correct network, boundaries, exact counts; bounded output | NOT RUN |
 | P04 | Local controlled TCP listener; then stop listener | Open then Refused where OS reports refusal; use 3000 ms for closed-port check, preserve Timeout if deadline expires | NOT RUN |
@@ -31,7 +31,7 @@ Record each item as PASS / FAIL / BLOCKED / NOT RUN, OS/version, artifact commit
 | P08 | DNS A/AAAA/PTR against a controlled DNS fixture | Expected answers and error states; no default public server | NOT RUN |
 | P09 | RDAP private IP, uncached offline query | No external request; local classification or no data | NOT RUN |
 | P10 | Optional authorized public RDAP, then offline | Correct registry source, cached summary with TTL | NOT RUN |
-| P11 | Trace 127.0.0.1, stop authorized test | Numeric hops, cancellation; no automatic reverse DNS | NOT RUN |
+| P11 | Trace 127.0.0.1, stop authorized test | Numeric hops and RTT / missing measurements; no garbled console text; cancellation; no automatic reverse DNS | NOT RUN |
 | P12 | Restart without external Internet, monitor egress | Local tools work with preinstalled runtime; no spontaneous external network traffic | NOT RUN |
 | P13 | SQLite v1 to v2 upgrade and interrupted job | Data retained, interrupted scan never restarts | NOT RUN |
 | P14 | Clean OS offline installation without Npcap | Requires future offline package; currently blocked | BLOCKED |
