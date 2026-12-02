@@ -135,7 +135,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openLog
     }else if(direction==='download'&&remoteSelected&&['file','directory'].includes(remoteSelected.kind)){
       setPlan({direction,localPath:windowsJoin(local.path,remoteSelected.name),remotePath:posixJoin(remote.path,remoteSelected.name),recursive:remoteSelected.kind==='directory'});
     }
-    setMutation(null);setError('');
+    setMutation(null);setNewFolder(null);setError('');
   }
   function prepareMutation(operation:FileOperation,side:'local'|'remote'){
     const listing=side==='local'?local:remote;
@@ -218,7 +218,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openLog
     const list=isLocal?listLocal:listRemote;
     return <section className="file-pane"><h3>{isLocal?'Windows':tr('Сервер Debian','Debian server')}</h3>
       <form className="file-location" onSubmit={e=>{e.preventDefault();void list();}}>
-        <button type="button" disabled={blocked||!listing||(isLocal&&!listing.parent)} onClick={()=>void list(isLocal?listing?.parent??path:remoteParent())}>↑</button>
+        <button type="button" title={tr('Перейти в родительский каталог','Go to parent directory')} disabled={blocked||!listing||(isLocal&&!listing.parent)} onClick={()=>void list(isLocal?listing?.parent??path:remoteParent())}>↑</button>
         <input aria-label={tr('Каталог','Directory')} value={path} disabled={blocked} maxLength={4096} onChange={e=>{(isLocal?setLocalPath:setRemotePath)(e.target.value);invalidate();}} required/>
         <button disabled={blocked||!path}>{tr('Открыть','Open')}</button>
       </form>
@@ -228,12 +228,12 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openLog
       <div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th>{!isLocal&&<th>{tr('Права','Mode')}</th>}</tr></thead><tbody>{listing&&(isLocal?!!listing.parent:listing.path!=='/')&&<tr><td colSpan={isLocal?3:4}><button className="remote-file" disabled={blocked} title={tr('На уровень выше','Parent directory')} onClick={()=>void list(isLocal?listing.parent??path:remoteParent())}>↑ ..</button></td></tr>}
       {newFolder?.side===side&&listing?.path===newFolder.root&&<tr className="file-selected"><td colSpan={isLocal?3:4}><form className="inline-folder" onSubmit={e=>{e.preventDefault();createFolder();}}><span>▱</span><input autoFocus onFocus={e=>e.target.select()} aria-label={tr('Имя новой папки','New folder name')} value={newFolder.name} maxLength={255} disabled={blocked} onChange={e=>setNewFolder({...newFolder,name:e.target.value})} onKeyDown={e=>{if(e.key==='Escape')setNewFolder(null);}}/><button className="primary" disabled={blocked}>{tr('Создать','Create')}</button><button type="button" onClick={()=>setNewFolder(null)} disabled={blocked}>×</button></form></td></tr>}
       {sort(listing?.rows??[],query).map(row=><tr key={row.name} className={selection?.name===row.name?'file-selected':''} onClick={()=>{if(!blocked){setSelection(row);invalidate();}}} onDoubleClick={()=>{if(blocked)return;if(row.kind==='directory')void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));else if(!isLocal&&row.kind==='file')openEditor(posixJoin(listing?.path??path,row.name));}}>
-        <td><button className="remote-file" title={row.name} disabled={blocked} onKeyDown={e=>{if(e.key==='Enter'&&row.kind==='directory'){e.preventDefault();void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));}}}>{row.kind==='directory'?'▱':row.kind==='symlink'?'↗':'·'} {row.name}</button></td>
+        <td><button className="remote-file" title={row.kind==='directory'?tr('Двойной щелчок — открыть ','Double-click to open ')+row.name:row.name} disabled={blocked} onKeyDown={e=>{if(e.key==='Enter'&&row.kind==='directory'){e.preventDefault();void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));}}}>{row.kind==='directory'?'▱':row.kind==='symlink'?'↗':'·'} {row.name}</button></td>
         <td>{row.kind==='directory'?tr('Каталог','Directory'):row.kind==='file'?tr('Файл','File'):row.kind==='symlink'?tr('Ссылка','Link'):row.kind}</td><td>{bytes(row.size)}</td>{!isLocal&&<td className="mono">{row.permissions??'—'}</td>}
       </tr>)}</tbody></table></div>
       {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openEditor(posixJoin(listing.path,selection.name))}>{tr('Открыть в редакторе','Open in editor')}</button>}
       {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openLog(posixJoin(listing.path,selection.name))}>{tr('Наблюдать лог','Follow log')}</button>}
-      {listing&&<div className="actions file-mutation-actions"><button disabled={blocked} onClick={()=>prepareMutation('mkdir',side)}>{tr('Новый каталог','New directory')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('move',side)}>{tr('Переименовать / переместить','Rename / move')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('delete',side)}>{tr('Удалить','Delete')}</button></div>}
+      {listing&&<div className="actions file-mutation-actions"><button disabled={blocked} title={tr('Создать папку в текущем каталоге','Create a folder in this directory')} onClick={()=>prepareMutation('mkdir',side)}>{tr('Новая папка','New folder')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('move',side)}>{tr('Переименовать / переместить','Rename / move')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('delete',side)}>{tr('Удалить','Delete')}</button></div>}
       {!isLocal&&selection&&['file','directory'].includes(selection.kind)&&listing&&<button disabled={blocked} onClick={()=>prepare('remote_copy')}>{tr('Копировать внутри Debian','Copy within Debian')}</button>}
       {selection?.kind==='directory'&&<button disabled={blocked} onClick={()=>void list(isLocal?selection.path??path:posixJoin(listing?.path??path,selection.name))}>{tr('Открыть выбранный каталог','Open selected directory')}</button>}
     </section>;
