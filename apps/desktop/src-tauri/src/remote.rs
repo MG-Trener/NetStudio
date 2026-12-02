@@ -109,7 +109,11 @@ pub(crate) fn validate_endpoint(endpoint: &Endpoint) -> Result<SocketAddr, Error
 
 fn handshake(endpoint: &Endpoint) -> Result<Session, ErrorDto> {
     let socket = TcpStream::connect_timeout(&validate_endpoint(endpoint)?, Duration::from_secs(5))
-        .map_err(|_| error("connect", "SSH TCP connection failed"))?;
+        .map_err(|e| match e.kind() {
+            ErrorKind::ConnectionRefused => error("connect_refused", "SSH TCP connection refused"),
+            ErrorKind::TimedOut => error("connect_timeout", "SSH TCP connection timed out"),
+            _ => error("connect", "SSH TCP connection failed"),
+        })?;
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| error("connect", "Cannot configure SSH socket"))?;

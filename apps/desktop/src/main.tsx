@@ -114,7 +114,7 @@ function App(){
   const selected=layout.selected;
   function renderPanel(id:PanelId){
     switch(id){
-      case 'remote':return <RemotePanel visible={selected==='remote'} ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={()=>open('profiles')}/>;
+      case 'remote':return <RemotePanel visible={selected==='remote'} ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={()=>open('profiles')} refreshProfiles={refreshProfiles}/>;
       case 'profiles':return <ProfilePanel visible={selected==='profiles'} ready={ready} tr={tr} profiles={profiles} refresh={refreshProfiles} launch={launchProfile}/>;
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
