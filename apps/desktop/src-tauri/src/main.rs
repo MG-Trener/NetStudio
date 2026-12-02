@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod diagnostics;
+mod dns;
 mod ping;
 
 use netstudio_application::Probe;
@@ -223,6 +224,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ping::PingState::default())
         .manage(diagnostics::DiagnosticsState::default())
+        .manage(dns::DnsState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -250,7 +252,8 @@ fn main() {
             ping::ping_get,
             ping::ping_start,
             ping::ping_cancel,
-            diagnostics::diagnostics_read
+            diagnostics::diagnostics_read,
+            dns::dns_lookup
         ])
         .build(tauri::generate_context!())
         .expect("NetStudio startup failed")

@@ -112,9 +112,18 @@ impl ReadError {
 }
 
 async fn run(path: PathBuf, args: &[&str]) -> Result<String, ReadError> {
+    run_with_env(path, args, &[]).await
+}
+
+pub(crate) async fn run_with_env(
+    path: PathBuf,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> Result<String, ReadError> {
     let mut command = Command::new(path);
     command
         .args(args)
+        .envs(env.iter().copied())
         .env("LC_ALL", "C")
         .kill_on_drop(true)
         .stdin(std::process::Stdio::null())

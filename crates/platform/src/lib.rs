@@ -1,4 +1,5 @@
 pub mod diagnostics;
+pub mod dns;
 pub mod ping;
 
 use serde::Serialize;
