@@ -5,6 +5,7 @@ mod dns;
 mod ping;
 mod rdap;
 mod remote;
+mod local_files;
 mod profiles;
 mod trace;
 
@@ -235,6 +236,7 @@ fn main() {
         .manage(rdap::RdapState::default())
         .manage(trace::TraceState::default())
         .manage(remote::RemoteState::default())
+        .manage(remote::transfer::TransferState::default())
         .manage(profiles::ProfileState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -276,6 +278,11 @@ fn main() {
             remote::ssh_status,
             remote::sftp_list,
             remote::sftp_preview,
+            local_files::local_home,
+            local_files::local_list,
+            remote::transfer::sftp_transfer_start,
+            remote::transfer::sftp_transfer_get,
+            remote::transfer::sftp_transfer_cancel,
             remote::ssh_terminal_open,
             remote::ssh_terminal_exchange,
             remote::ssh_terminal_close,
@@ -291,6 +298,7 @@ fn main() {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 app.state::<ping::PingState>().stop_on_exit();
                 app.state::<trace::TraceState>().stop_on_exit();
+                app.state::<remote::transfer::TransferState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {
                     if let Some(running) = guard.as_ref() {

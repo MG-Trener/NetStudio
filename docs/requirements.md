@@ -7,7 +7,7 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 | R01 | Terminal / ping | in_progress | ICMP Ping source added; continuous mode, cancellation, stats; terminal and native verification pending |
 | R02 | Debian file manager | in_progress | Read-only SFTP listing and bounded text preview source added; dual-pane/edit/search/transfer pending |
 | R03 | Network adaptation | planned | — |
-| R04 | File transfer | planned | — |
+| R04 | File transfer | in_progress | Single-file upload/download source added, bounded streaming, cancel/progress, no-overwrite; native acceptance, resume and queue pending |
 | R05 | Port scan / firewall | in_progress | TCP connect source and tests added; firewall planned |
 | R06 | SSH | in_progress | SHA256 pin and password authentication source added; PTY, key/agent, saved profiles and acceptance pending |
 | R07 | SFTP | in_progress | Directory and file preview source added; operations/transfer pending |

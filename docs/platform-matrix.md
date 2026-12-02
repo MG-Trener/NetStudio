@@ -34,3 +34,5 @@ E2 source: libssh2-based SSH/SFTP read-only connection for Windows desktop to De
 Windows SSH password storage: keyring 3.6.3 windows-native; native vault use and dependency integration pending. No Linux credential storage implementation (desktop deferred).
 
 SSH PTY xterm.js frontend and libssh2 channel source added, Windows host to Debian remote; unverified.
+
+E2 Windows local file listing and libssh2 upload/download source added; local publish requires hard links, SFTP server must honor no-overwrite rename; native acceptance pending.

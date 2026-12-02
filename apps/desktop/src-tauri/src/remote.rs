@@ -12,6 +12,8 @@ use std::{
 use tauri::State;
 use zeroize::Zeroizing;
 
+pub mod transfer;
+
 const IO_TIMEOUT: u32 = 5000;
 const MAX_ROWS: usize = 1000;
 const MAX_PREVIEW: usize = 128 * 1024;
@@ -37,6 +39,7 @@ pub struct ConnectRequest {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionInfo {
+    id: String,
     host: String,
     port: u16,
     username: String,
@@ -212,6 +215,7 @@ pub(crate) async fn connect_verified(
         }
         let sftp = session.sftp().map_err(|_| error("sftp", "SFTP subsystem unavailable"))?;
         let info = ConnectionInfo {
+            id: uuid::Uuid::new_v4().to_string(),
             host: endpoint.host.to_string(),
             port: endpoint.port,
             username,
