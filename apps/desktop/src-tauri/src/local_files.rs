@@ -296,7 +296,7 @@ fn selected(raw: &str, request: &MutationRequest) -> Result<PathBuf, ErrorDto> {
 // MoveFileW refuses an existing destination. Do not replace this with
 // std::fs::rename, which may replace an existing Windows file.
 #[cfg(windows)]
-fn move_no_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
+pub(crate) fn move_no_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -319,7 +319,7 @@ fn move_no_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn move_no_replace(_source: &Path, _destination: &Path) -> std::io::Result<()> {
+pub(crate) fn move_no_replace(_source: &Path, _destination: &Path) -> std::io::Result<()> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "Windows only",
