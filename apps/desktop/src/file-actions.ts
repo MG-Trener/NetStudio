@@ -9,10 +9,10 @@ export function makeMutation(operation:FileOperation,root:string,entry:SelectedR
   const source=join(root,entry.name);
   return {operation,source,destination:operation==='move'?source:null,expectedKind:entry.kind,expectedSize:entry.size,expectedModified:entry.modified,confirmed:false,deleteConfirmation:operation==='delete'?'':null};
 }
-export type TransferPlan={direction:'upload'|'download'|'remote_copy';localPath:string;remotePath:string;remoteSource?:string};
+export type TransferPlan={direction:'upload'|'download'|'remote_copy';localPath:string;remotePath:string;remoteSource?:string;recursive?:boolean};
 export const MAX_QUEUE=32;
 export function enqueue(queue:TransferPlan[],plan:TransferPlan):TransferPlan[]|null{
   if(queue.length>=MAX_QUEUE)return null;
-  if(queue.some(p=>p.direction===plan.direction&&p.localPath===plan.localPath&&p.remotePath===plan.remotePath&&p.remoteSource===plan.remoteSource))return null;
+  if(queue.some(p=>p.direction===plan.direction&&p.localPath===plan.localPath&&p.remotePath===plan.remotePath&&p.remoteSource===plan.remoteSource&&!!p.recursive===!!plan.recursive))return null;
   return [...queue,{...plan}];
 }
