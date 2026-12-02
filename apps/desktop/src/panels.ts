@@ -6,7 +6,7 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   scan:{en:'Network and port scanner',ru:'Сканер сети и портов',symbol:'◎',stage:'E1',detail:'Check reachable TCP ports on selected addresses',detailRu:'Проверка доступных TCP-портов на выбранных адресах'},
   ip:{en:'IP Calculator',ru:'IP-калькулятор',symbol:'▦',stage:'E1',detail:'Calculate subnet boundaries and address ranges',detailRu:'Расчёт маски, границ подсети и диапазона IP'},
   packet:{en:'Packet Analyzer',ru:'Анализ пакетов',symbol:'≋',stage:'E4',detail:'Pktmon read-only inventory',detailRu:'Pktmon: состояние, фильтры и компоненты'},
-  remote:{en:'Remote Manager',ru:'Удалённое управление',symbol:'›_',stage:'E2',detail:'SSH terminal and remote files',detailRu:'SSH-терминал и удалённые файлы'},
+  remote:{en:'Remote Manager',ru:'Удалённое управление',symbol:'›_',stage:'E2',detail:'SSH terminal, SFTP and FTP files',detailRu:'SSH-терминал, SFTP и FTP'},
   protocol:{en:'Protocol Studio',ru:'Протоколы',symbol:'⇄',stage:'E5–E6',detail:'TCP/UDP, COM, HL7, ASTM',detailRu:'TCP/UDP, COM, HL7, ASTM'},
   api:{en:'API Studio',ru:'API',symbol:'{}',stage:'E5–E6',detail:'HTTP, REST, collections',detailRu:'HTTP, REST, коллекции'},
   diagnostics:{en:'System Diagnostics',ru:'Диагностика',symbol:'▣',stage:'E1–E3',detail:'Interfaces, local sockets, routes and neighbor cache',detailRu:'Адаптеры, локальные соединения, маршруты и соседи'},
