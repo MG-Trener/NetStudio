@@ -45,6 +45,60 @@ pub struct Review {
     configuration_unchanged: bool,
     apply_available: bool,
     watchdog_available: bool,
+    trial_eligible: bool,
+    trial_blockers: Vec<&'static str>,
+    baseline_check: BaselineCheck,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BaselineCheck {
+    state: &'static str,
+    adapter_identity_matches: bool,
+    candidate_absent: bool,
+    addresses_match: bool,
+    routes_match: bool,
+    adapter_settings_match: bool,
+}
+
+// Read-only comparison, never a claim that rollback was executed. Include
+// every adapter in the baseline, since a route change can affect other links.
+fn baseline_check(saved: &Preparation, current: &Inventory) -> BaselineCheck {
+    fn sorted<T: Ord>(mut rows: Vec<T>) -> Vec<T> {
+        rows.sort();
+        rows
+    }
+    let addresses = |s: &Inventory| {
+        sorted(s.addresses.iter().map(|a| (a.index, a.ip.clone(), a.prefix)).collect())
+    };
+    let routes = |s: &Inventory| {
+        sorted(s.routes.iter().map(|r| (r.index, r.destination.clone(), r.gateway.clone(), r.metric)).collect())
+    };
+    let adapters = |s: &Inventory| {
+        sorted(s.adapters.iter().map(|a| (
+            a.index, a.guid.clone(), a.name.clone(), a.mac.clone(), a.physical,
+            a.dhcp.clone(), sorted(a.dns.clone()),
+        )).collect())
+    };
+    let adapter_identity_matches = current.adapters.iter().any(|a|
+        a.index == saved.index && a.guid == saved.adapter_guid && a.physical
+    );
+    let candidate_absent = !current.addresses.iter().any(|a|
+        a.ip.parse::<Ipv4Addr>().ok() == Some(saved.candidate)
+    );
+    let addresses_match = addresses(&saved.before) == addresses(current);
+    let routes_match = routes(&saved.before) == routes(current);
+    let adapter_settings_match = adapters(&saved.before) == adapters(current);
+    let state = if current.truncated || saved.before.truncated {
+        "unknown"
+    } else if adapter_identity_matches && candidate_absent && addresses_match
+        && routes_match && adapter_settings_match {
+        "matches_baseline"
+    } else {
+        "different"
+    };
+    BaselineCheck { state, adapter_identity_matches, candidate_absent,
+        addresses_match, routes_match, adapter_settings_match }
 }
 
 fn now() -> Result<i64, ErrorDto> {
@@ -176,12 +230,21 @@ fn review(saved: Preparation, current: &Inventory) -> Result<Review, ErrorDto> {
     } else {
         "prepared"
     };
+    let baseline_check = baseline_check(&saved, current);
+    let mut trial_blockers = Vec::new();
+    if state != "prepared" { trial_blockers.push("proposal_not_current"); }
+    if !(24..=30).contains(&saved.prefix) { trial_blockers.push("trial_prefix_unsupported"); }
+    if baseline_check.state != "matches_baseline" { trial_blockers.push("baseline_not_matched"); }
+    let trial_eligible = trial_blockers.is_empty();
     Ok(Review {
         preparation: saved,
         state,
         configuration_unchanged: same && same_identity,
         apply_available: false,
         watchdog_available: false,
+        trial_eligible,
+        trial_blockers,
+        baseline_check,
     })
 }
 
@@ -302,9 +365,35 @@ mod tests {
         assert_eq!(r.state, "prepared");
         assert!(!r.apply_available);
         assert!(!r.watchdog_available);
+        assert!(r.trial_eligible);
+        assert_eq!(r.baseline_check.state, "matches_baseline");
         let mut changed = s;
         changed.adapters[0].dhcp = Some("Enabled".into());
         assert_eq!(review(p, &changed).unwrap().state, "configuration_changed");
+    }
+    #[test]
+    fn baseline_comparison_never_confuses_absence_with_restoration() {
+        let s = fixture();
+        let p = make(s.clone(), request()).unwrap();
+        let mut current = s.clone();
+        current.addresses.push(Address {
+            index: 2,
+            ip: p.candidate.to_string(),
+            prefix: p.prefix,
+            state: "Preferred".into(),
+        });
+        let check = baseline_check(&p, &current);
+        assert_eq!(check.state, "different");
+        assert!(!check.candidate_absent);
+        current.addresses.pop();
+        current.routes[0].metric += 1;
+        let check = baseline_check(&p, &current);
+        assert!(check.candidate_absent);
+        assert!(!check.routes_match);
+        assert_eq!(check.state, "different");
+        current.truncated = true;
+        assert_eq!(baseline_check(&p, &current).state, "unknown");
+        assert!(!review(p, &current).unwrap().trial_eligible);
     }
     #[test]
     fn expiry_and_candidate_change() {
