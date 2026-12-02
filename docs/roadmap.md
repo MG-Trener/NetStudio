@@ -70,3 +70,5 @@ E3 active discovery UI: configured IPv4 source, explicit CIDR/one-candidate mode
 E3 preparation: SQLite v4 stores one explicitly reviewed, unexecuted network proposal with fresh inventory, stable Windows adapter GUID, exact candidate, SHA256 stable configuration fingerprint and 5-minute review expiry. Recheck candidate, identity, DHCP/routes and config before next step. Apply remains unavailable; not a recovery journal or watchdog.
 
 E3 preparation UI: choose exact extra IP, consent to storing baseline, replace/discard proposal explicitly, restore saved proposal after app restart and recheck current configuration, show old addresses/DHCP/DNS/routes and GUID. No apply/watchdog.
+
+E3 transaction model: pure state machine for future helper, no apply IPC. Requires watchdog arm before apply, successful verification, separate confirmation/commit acknowledgment, rollback on deadline/UI loss and explicit recovery failure. Independent runtime remains pending.

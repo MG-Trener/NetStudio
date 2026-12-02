@@ -17,3 +17,5 @@ Remote mutations require explicit confirmation and exact connection UUID. Perman
 Network Auto-Adapt planning only: no automatic address or DHCP changes. Microsoft documents New-NetIPAddress disabling enabled DHCP, so no alias apply until dedicated privileged helper and independent rollback are verified. Manual CIDR, candidate addresses are unobserved only, not confirmed available. No subnet sweep or egress.
 
 Unprivileged SQLite v4 preparation is a single replaceable read-only proposal, never trusted for future privileged changes. No rollback commands from DB, no automatic apply, no secrets. Snapshot includes network inventory; explicit user storage, discard supported. Future helper must independently read/validate live state, use protected recovery journal and prove rollback armed before mutation.
+
+Pure network transaction model is not a security boundary, watchdog or IPC permission. Only a future trusted helper may originate arm/commit/rollback evidence and monotonic timestamps. No exposed apply endpoint. Runtime implementation and protected helper distribution remain mandatory.

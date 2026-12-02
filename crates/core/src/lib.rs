@@ -1,5 +1,6 @@
 pub mod rdap;
 pub mod subnet;
+pub mod network_transaction;
 
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
