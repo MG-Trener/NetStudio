@@ -22,6 +22,7 @@ pub mod transfer;
 const IO_TIMEOUT: u32 = 5000;
 const MAX_ROWS: usize = 1000;
 const MAX_PREVIEW: usize = 128 * 1024;
+const MAX_PRIVATE_KEY: usize = 64 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,9 +37,68 @@ pub struct Endpoint {
 pub struct ConnectRequest {
     endpoint: Endpoint,
     username: String,
-    password: String,
+    password: Option<String>,
+    private_key: Option<PrivateKeyRequest>,
     fingerprint: String,
     verified: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PrivateKeyRequest {
+    data: String,
+    passphrase: Option<String>,
+}
+
+enum Authentication {
+    Password(Zeroizing<String>),
+    PrivateKey {
+        data: Zeroizing<String>,
+        passphrase: Option<Zeroizing<String>>,
+    },
+}
+
+fn valid_private_key(data: &str) -> bool {
+    if data.len() > MAX_PRIVATE_KEY || data.contains('\0') {
+        return false;
+    }
+    let mut lines = data.trim().lines();
+    let Some(first) = lines.next() else { return false; };
+    let expected_end = match first.trim_end() {
+        "-----BEGIN OPENSSH PRIVATE KEY-----" => "-----END OPENSSH PRIVATE KEY-----",
+        "-----BEGIN RSA PRIVATE KEY-----" => "-----END RSA PRIVATE KEY-----",
+        "-----BEGIN EC PRIVATE KEY-----" => "-----END EC PRIVATE KEY-----",
+        "-----BEGIN PRIVATE KEY-----" => "-----END PRIVATE KEY-----",
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----" => "-----END ENCRYPTED PRIVATE KEY-----",
+        _ => return false,
+    };
+    lines.last().is_some_and(|last| last.trim_end() == expected_end)
+}
+
+impl Authentication {
+    fn from_request(password: Option<String>, private_key: Option<PrivateKeyRequest>) -> Result<Self, ErrorDto> {
+        let password = password.map(Zeroizing::new);
+        let private_key = private_key.map(|key| Self::PrivateKey {
+            data: Zeroizing::new(key.data),
+            passphrase: key.passphrase.map(Zeroizing::new),
+        });
+        match (password, private_key) {
+            (Some(password), None) => Ok(Self::Password(password)),
+            (None, Some(key)) => Ok(key),
+            _ => Err(ErrorDto::validation("Select exactly one SSH authentication method")),
+        }
+    }
+
+    fn validate(&self) -> Result<(), ErrorDto> {
+        match self {
+            Self::Password(password) if valid_password(password.as_str()) => Ok(()),
+            Self::PrivateKey { data, passphrase }
+                if valid_private_key(data.as_str())
+                    && passphrase.as_ref().is_none_or(|p| p.len() <= 1024 && !p.contains('\0')) => Ok(()),
+            Self::PrivateKey { .. } => Err(error("private_key", "Unsupported or invalid private key or passphrase")),
+            _ => Err(ErrorDto::validation("Valid SSH password required")),
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -286,14 +346,19 @@ pub(crate) fn valid_password(value: &str) -> bool {
 fn authenticate_pinned(
     endpoint: &Endpoint,
     username: &str,
-    password: &str,
+    authentication: &Authentication,
     expected: &str,
 ) -> Result<Session, ErrorDto> {
     let session = handshake(endpoint)?;
     check_pin(expected, &fingerprint(&session)?)?;
-    session
-        .userauth_password(username, password)
-        .map_err(|_| error("authentication", "SSH password authentication failed"))?;
+    match authentication {
+        Authentication::Password(password) => session
+            .userauth_password(username, password.as_str())
+            .map_err(|_| error("authentication", "SSH password authentication failed"))?,
+        Authentication::PrivateKey { data, passphrase } => session
+            .userauth_pubkey_memory(username, None, data.as_str().trim(), passphrase.as_ref().map(|p| p.as_str()))
+            .map_err(|_| error("key_authentication", "SSH private key authentication failed"))?,
+    }
     if !session.authenticated() {
         return Err(error("authentication", "SSH authentication incomplete"));
     }
@@ -307,6 +372,16 @@ pub(crate) async fn connect_verified(
     password: Zeroizing<String>,
     expected: String,
 ) -> Result<ConnectionInfo, ErrorDto> {
+    connect_authenticated(state, endpoint, username, Authentication::Password(password), expected).await
+}
+
+async fn connect_authenticated(
+    state: RemoteState,
+    endpoint: Endpoint,
+    username: String,
+    authentication: Authentication,
+    expected: String,
+) -> Result<ConnectionInfo, ErrorDto> {
     tokio::task::spawn_blocking(move || {
         let _gate = state.connect_gate.try_lock()
             .map_err(|_| error("busy", "Another SSH connection is opening"))?;
@@ -315,13 +390,13 @@ pub(crate) async fn connect_verified(
         }
         if !valid_fingerprint(&expected)
             || !valid_username(&username)
-            || !valid_password(password.as_str())
         {
             return Err(ErrorDto::validation(
                 "Verified SHA256 host key and valid credentials required",
             ));
         }
-        let session = authenticate_pinned(&endpoint, &username, password.as_str(), &expected)?;
+        authentication.validate()?;
+        let session = authenticate_pinned(&endpoint, &username, &authentication, &expected)?;
         let sftp = session
             .sftp()
             .map_err(|_| error("sftp", "SFTP subsystem unavailable"))?;
@@ -329,7 +404,7 @@ pub(crate) async fn connect_verified(
         // a separate TCP/SSH transport now, without retaining a reconnect secret.
         // Publish neither connection if the second transport fails.
         let terminal_session =
-            authenticate_pinned(&endpoint, &username, password.as_str(), &expected)
+            authenticate_pinned(&endpoint, &username, &authentication, &expected)
                 .map_err(|e| {
                     if e.code == "host_key_mismatch" {
                         e
@@ -337,7 +412,7 @@ pub(crate) async fn connect_verified(
                         error("terminal_connect", "Independent SSH terminal connection failed")
                     }
                 })?;
-        drop(password);
+        drop(authentication);
         let info = ConnectionInfo {
             id: uuid::Uuid::new_v4().to_string(),
             host: endpoint.host.to_string(),
@@ -371,17 +446,17 @@ pub async fn ssh_connect(
     request: ConnectRequest,
     state: State<'_, RemoteState>,
 ) -> Result<ConnectionInfo, ErrorDto> {
-    let password = Zeroizing::new(request.password);
+    let authentication = Authentication::from_request(request.password, request.private_key)?;
     if !request.verified {
         return Err(ErrorDto::validation(
             "Verify the server host key before authentication",
         ));
     }
-    connect_verified(
+    connect_authenticated(
         state.inner().clone(),
         request.endpoint,
         request.username,
-        password,
+        authentication,
         request.fingerprint,
     )
     .await
@@ -728,6 +803,22 @@ mod tests {
         assert!(remote.slot(&first).is_err());
         assert!(terminal_operation(&remote, &first, |_| Ok(())).is_err());
         assert!(remote.slot(&second).is_ok());
+    }
+
+    #[test]
+    fn key_authentication_requires_one_method_and_bounded_private_key() {
+        let fixture = "-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic fixture\n-----END OPENSSH PRIVATE KEY-----\n";
+        let request = || PrivateKeyRequest { data: fixture.into(), passphrase: None };
+        assert!(Authentication::from_request(None, Some(request())).unwrap().validate().is_ok());
+        assert!(Authentication::from_request(Some("password".into()), Some(request())).is_err());
+        assert!(Authentication::from_request(None, None).is_err());
+        assert!(Authentication::from_request(Some("password".into()), None).unwrap().validate().is_ok());
+        assert!(!valid_private_key("ssh-ed25519 public-key"));
+        assert!(!valid_private_key("PuTTY-User-Key-File-3: ssh-ed25519"));
+        assert!(!valid_private_key("-----BEGIN OPENSSH PRIVATE KEY-----\ninvalid"));
+        assert!(!valid_private_key(&"x".repeat(MAX_PRIVATE_KEY + 1)));
+        let invalid = PrivateKeyRequest { data: fixture.into(), passphrase: Some("x\0y".into()) };
+        assert!(Authentication::from_request(None, Some(invalid)).unwrap().validate().is_err());
     }
 
     #[test]
