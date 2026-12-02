@@ -32,7 +32,9 @@ impl PingRequest {
             || !(1000..=10000).contains(&self.interval_ms)
             || !(1000..=5000).contains(&self.timeout_ms)
         {
-            return Err(ErrorDto::validation("Invalid ping target, permission or limits"));
+            return Err(ErrorDto::validation(
+                "Invalid ping target, permission or limits",
+            ));
         }
         if !ping::available() {
             return Err(ErrorDto {
@@ -112,7 +114,12 @@ fn unavailable() -> ErrorDto {
 
 #[tauri::command]
 pub fn ping_get(state: State<'_, PingState>) -> Result<Option<PingSnapshot>, ErrorDto> {
-    Ok(state.0.lock().map_err(|_| unavailable())?.as_ref().map(|job| job.snapshot.clone()))
+    Ok(state
+        .0
+        .lock()
+        .map_err(|_| unavailable())?
+        .as_ref()
+        .map(|job| job.snapshot.clone()))
 }
 
 #[tauri::command]
@@ -123,7 +130,10 @@ pub fn ping_available() -> bool {
 #[tauri::command]
 pub fn ping_cancel(id: String, state: State<'_, PingState>) -> Result<(), ErrorDto> {
     let mut guard = state.0.lock().map_err(|_| unavailable())?;
-    let job = guard.as_mut().filter(|job| job.snapshot.id == id).ok_or(ErrorDto::validation("Unknown ping job"))?;
+    let job = guard
+        .as_mut()
+        .filter(|job| job.snapshot.id == id)
+        .ok_or(ErrorDto::validation("Unknown ping job"))?;
     if job.snapshot.state == "running" {
         job.snapshot.state = "cancelling";
         job.cancel.cancel();
@@ -139,7 +149,10 @@ pub fn ping_start(request: PingRequest, state: State<'_, PingState>) -> Result<S
     let state = state.inner().clone();
     {
         let mut guard = state.0.lock().map_err(|_| unavailable())?;
-        if guard.as_ref().is_some_and(|job| matches!(job.snapshot.state, "running" | "cancelling")) {
+        if guard
+            .as_ref()
+            .is_some_and(|job| matches!(job.snapshot.state, "running" | "cancelling"))
+        {
             return Err(ErrorDto {
                 code: "conflict",
                 message: "A ping job is already active",
@@ -165,14 +178,19 @@ pub fn ping_start(request: PingRequest, state: State<'_, PingState>) -> Result<S
         let mut terminal = "completed";
         let mut completed = 0u64;
         loop {
-            let Some(result) = ping::probe(request.target, request.timeout_ms, &cancel).await else {
+            let Some(result) = ping::probe(request.target, request.timeout_ms, &cancel).await
+            else {
                 terminal = "cancelled";
                 break;
             };
             let failed = result.status == PingStatus::Error;
             {
-                let Ok(mut guard) = state.0.lock() else { return; };
-                let Some(job) = guard.as_mut().filter(|job| job.snapshot.id == task_id) else { return; };
+                let Ok(mut guard) = state.0.lock() else {
+                    return;
+                };
+                let Some(job) = guard.as_mut().filter(|job| job.snapshot.id == task_id) else {
+                    return;
+                };
                 job.snapshot.record(result);
             }
             completed += 1;
@@ -180,7 +198,10 @@ pub fn ping_start(request: PingRequest, state: State<'_, PingState>) -> Result<S
                 terminal = "failed";
                 break;
             }
-            if request.count.is_some_and(|count| completed >= u64::from(count)) {
+            if request
+                .count
+                .is_some_and(|count| completed >= u64::from(count))
+            {
                 break;
             }
             tokio::select! {
@@ -191,7 +212,11 @@ pub fn ping_start(request: PingRequest, state: State<'_, PingState>) -> Result<S
         }
         if let Ok(mut guard) = state.0.lock() {
             if let Some(job) = guard.as_mut().filter(|job| job.snapshot.id == task_id) {
-                job.snapshot.state = if cancel.is_cancelled() { "cancelled" } else { terminal };
+                job.snapshot.state = if cancel.is_cancelled() {
+                    "cancelled"
+                } else {
+                    terminal
+                };
             }
         };
     });
@@ -215,9 +240,15 @@ mod tests {
             samples: VecDeque::new(),
         };
         for _ in 0..301 {
-            snapshot.record(PingResult { status: PingStatus::Reply, rtt_ms: Some(1.0) });
+            snapshot.record(PingResult {
+                status: PingStatus::Reply,
+                rtt_ms: Some(1.0),
+            });
         }
-        snapshot.record(PingResult { status: PingStatus::Error, rtt_ms: None });
+        snapshot.record(PingResult {
+            status: PingStatus::Error,
+            rtt_ms: None,
+        });
         assert_eq!(snapshot.completed, 302);
         assert_eq!(snapshot.replies, 301);
         assert_eq!(snapshot.errors, 1);

@@ -47,7 +47,11 @@ fn executable() -> Option<PathBuf> {
     if !root.is_absolute() {
         return None;
     }
-    let path = root.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+    let path = root
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
     path.is_file().then_some(path)
 }
 
@@ -117,7 +121,13 @@ pub async fn probe(
         let timeout = format!("{:.3}", timeout_ms as f64 / 1000.0);
         command
             .env("LC_ALL", "C")
-            .args(["-n", if target.is_ipv4() { "-4" } else { "-6" }, "-c", "1", "-W"])
+            .args([
+                "-n",
+                if target.is_ipv4() { "-4" } else { "-6" },
+                "-c",
+                "1",
+                "-W",
+            ])
             .arg(timeout)
             .arg(target.to_string());
     }
@@ -126,7 +136,13 @@ pub async fn probe(
         // Fixed script only; validated literal IP and numeric timeout travel via environment.
         let script = r#"$ErrorActionPreference='Stop'; $p=[System.Net.NetworkInformation.Ping]::new(); try { $r=$p.Send([System.Net.IPAddress]::Parse($env:NETSTUDIO_PING_IP),[int]$env:NETSTUDIO_PING_TIMEOUT); $s=$r.Status.ToString(); if($s -eq 'Success'){Write-Output ('reply '+$r.RoundtripTime.ToString([System.Globalization.CultureInfo]::InvariantCulture))} elseif($s -eq 'TimedOut'){Write-Output 'timeout'} elseif($s -like 'Destination*Unreachable' -or $s -eq 'BadRoute'){Write-Output 'unreachable'} else{Write-Output 'no_reply'} } catch {Write-Output 'error'; exit 1} finally {$p.Dispose()}"#;
         command
-            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script])
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ])
             .env("NETSTUDIO_PING_IP", target.to_string())
             .env("NETSTUDIO_PING_TIMEOUT", timeout_ms.to_string());
     }
@@ -148,7 +164,11 @@ pub async fn probe(
         };
         let stdout = String::from_utf8_lossy(&output.stdout);
         #[cfg(target_os = "linux")]
-        return Some(parse_linux(output.status.success(), output.status.code(), &stdout));
+        return Some(parse_linux(
+            output.status.success(),
+            output.status.code(),
+            &stdout,
+        ));
         #[cfg(target_os = "windows")]
         return Some(parse_windows(output.status.success(), &stdout));
     }
@@ -176,7 +196,10 @@ mod tests {
     fn windows_structured_output() {
         assert_eq!(parse_windows(true, "reply 0\r\n").rtt_ms, Some(0.0));
         assert_eq!(parse_windows(true, "timeout").status, PingStatus::Timeout);
-        assert_eq!(parse_windows(true, "unreachable").status, PingStatus::Unreachable);
+        assert_eq!(
+            parse_windows(true, "unreachable").status,
+            PingStatus::Unreachable
+        );
         assert_eq!(parse_windows(true, "reply NaN").status, PingStatus::Error);
         assert_eq!(parse_windows(false, "reply 0").status, PingStatus::Error);
     }
@@ -185,16 +208,22 @@ mod tests {
     async fn pre_cancelled_probe_does_not_start() {
         let token = CancellationToken::new();
         token.cancel();
-        assert!(probe("127.0.0.1".parse().unwrap(), 1000, &token).await.is_none());
+        assert!(probe("127.0.0.1".parse().unwrap(), 1000, &token)
+            .await
+            .is_none());
     }
 
     #[tokio::test]
     #[ignore = "native ICMP smoke requires installed adapter and permitted loopback"]
     async fn native_loopback() {
         assert!(available());
-        let result = probe("127.0.0.1".parse().unwrap(), 1000, &CancellationToken::new())
-            .await
-            .unwrap();
+        let result = probe(
+            "127.0.0.1".parse().unwrap(),
+            1000,
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(result.status, PingStatus::Reply);
     }
 }
