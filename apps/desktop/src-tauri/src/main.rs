@@ -241,7 +241,10 @@ async fn terminal_settings_get(state: State<'_, AppState>) -> Result<TerminalSet
 }
 
 #[tauri::command]
-async fn terminal_settings_update(settings: TerminalSettings, state: State<'_, AppState>) -> Result<(), ErrorDto> {
+async fn terminal_settings_update(
+    settings: TerminalSettings,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
     if !settings.valid() {
         return Err(ErrorDto::validation("Unsupported terminal preference"));
     }
