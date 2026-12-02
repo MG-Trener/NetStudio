@@ -35,9 +35,15 @@ pub struct TerminalSettings {
 impl Default for TerminalSettings {
     fn default() -> Self {
         Self {
-            scheme: "dark".into(), font: "consolas".into(), font_size: 13,
-            cursor: "block".into(), cursor_blink: true, scrollback: 3000,
-            scroll_on_input: true, show_keys: true, right_click: "native".into(),
+            scheme: "dark".into(),
+            font: "consolas".into(),
+            font_size: 13,
+            cursor: "block".into(),
+            cursor_blink: true,
+            scrollback: 3000,
+            scroll_on_input: true,
+            show_keys: true,
+            right_click: "native".into(),
         }
     }
 }
@@ -256,18 +262,28 @@ impl Store {
         let mut rows = statement.query([])?;
         if let Some(row) = rows.next()? {
             let raw: String = row.get(0)?;
-            if raw.len() > 4096 { return Err(rusqlite::Error::InvalidQuery); }
+            if raw.len() > 4096 {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
             let settings: TerminalSettings = serde_json::from_str(&raw).map_err(|error| {
-                rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
             })?;
-            if !settings.valid() { return Err(rusqlite::Error::InvalidQuery); }
+            if !settings.valid() {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
             Ok(settings)
         } else {
             Ok(TerminalSettings::default())
         }
     }
     pub fn save_terminal_settings(&self, settings: &TerminalSettings) -> Result<()> {
-        if !settings.valid() { return Err(rusqlite::Error::InvalidQuery); }
+        if !settings.valid() {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         let raw = serde_json::to_string(settings)
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         self.connection()?.execute("INSERT INTO settings(key,value_json) VALUES ('terminal.v1',?1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json", [raw])?;
@@ -394,10 +410,24 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("test.db");
         let store = Store::initialize(&path).unwrap();
-        assert_eq!(store.terminal_settings().unwrap(), TerminalSettings::default());
-        let mut settings = TerminalSettings { font_size: 18, scheme: "amber".into(), right_click: "copy".into(), ..TerminalSettings::default() };
+        assert_eq!(
+            store.terminal_settings().unwrap(),
+            TerminalSettings::default()
+        );
+        let mut settings = TerminalSettings {
+            font_size: 18,
+            scheme: "amber".into(),
+            right_click: "copy".into(),
+            ..TerminalSettings::default()
+        };
         store.save_terminal_settings(&settings).unwrap();
-        assert_eq!(Store::initialize(&path).unwrap().terminal_settings().unwrap(), settings);
+        assert_eq!(
+            Store::initialize(&path)
+                .unwrap()
+                .terminal_settings()
+                .unwrap(),
+            settings
+        );
         settings.scrollback = 10001;
         assert!(store.save_terminal_settings(&settings).is_err());
         assert_eq!(store.settings().unwrap().locale, "ru");
