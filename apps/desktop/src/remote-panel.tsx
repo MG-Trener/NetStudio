@@ -55,7 +55,7 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
   const [error,setError]=useState('');
   const selectedProfile=profiles.find(p=>p.id===profileId);
   const [useSaved,setUseSaved]=useState(true);
-  useEffect(()=>{credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setAuthMethod(selectedProfile?.rememberPassword?'password':selectedProfile?'key':'password');setObserved(null);setUseSaved(true);setError('');},[profileId]);
+  useEffect(()=>{credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setAuthMethod(selectedProfile?.authMethod??'password');setObserved(null);setUseSaved(true);setError('');},[profileId]);
   useEffect(()=>{if(!visible){credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setObserved(null);}},[visible]);
   const keyMode=authMethod==='key';
   const credentialReady=keyMode?!!keyFile&&keyFile.size>0&&keyFile.size<=65536:!!(selectedProfile?.rememberPassword&&useSaved)||!!password;
@@ -91,7 +91,7 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
           connectedSession(connected);
           if(!selectedProfile&&saveProfile){
             try{
-              const saved=await profileApi.create({name:profileName.trim()||user+'@'+target.host+':'+target.port,host:connected.host,port:connected.port,username:connected.username,fingerprint:connected.fingerprint,verified:true,rememberPassword:false,password:null});
+              const saved=await profileApi.create({name:profileName.trim()||user+'@'+target.host+':'+target.port,host:connected.host,port:connected.port,username:connected.username,fingerprint:connected.fingerprint,verified:true,rememberPassword:false,authMethod:'key',password:null});
               await refreshProfiles();chooseProfile(saved.id);
               setNotice(tr('Профиль сохранён без ключа и парольной фразы.','Profile saved without the key or passphrase.'));
             }catch(e){setNotice(tr('SSH подключён, но сохранение профиля не подтверждено.','SSH connected, but profile save was not confirmed.')+' '+sshError(e,tr,errorText));}
