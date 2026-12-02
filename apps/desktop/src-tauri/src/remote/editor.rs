@@ -290,7 +290,7 @@ pub async fn sftp_editor_save(
             "Acknowledge metadata and replacement limitations",
         ));
     }
-    with_remote(state.inner().clone(), move |connection| {
+    with_remote(state.inner().clone(), request.connection_id.clone(), move |connection| {
         let connection = connection.as_ref().filter(|c| c.info.id == request.connection_id)
             .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
         let sftp = &connection.sftp;

@@ -517,6 +517,9 @@ pub fn sftp_transfer_start(
     // Hold the connection while registering the job, preventing disconnect races.
     let connection_guard = slot.connection.try_lock().map_err(|_| error("busy", "SSH session busy; retry operation"))?;
     if connection_guard.is_none() { return Err(error("disconnected", "SSH connection closed")); }
+    if slot.search.is_active() {
+        return Err(error("busy", "Another file operation is active on this connection"));
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let cancel = CancellationToken::new();
     {
@@ -557,8 +560,8 @@ pub fn sftp_transfer_start(
                 start,
             };
             ctl.check()?;
-            let guard = slot.connection.try_lock()
-                .map_err(|_| error("busy", "SSH session busy; retry transfer"))?;
+            let guard = slot.connection.lock()
+                    .map_err(|_| error("internal", "SSH connection lock unavailable"))?;
             let connection = guard
                 .as_ref()
                 .filter(|c| c.info.id == request.connection_id)

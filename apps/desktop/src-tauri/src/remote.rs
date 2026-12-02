@@ -222,6 +222,9 @@ async fn with_remote<T: Send + 'static>(
         let slot = state.slot(&connection_id)?;
         let mut guard = slot.connection.try_lock()
             .map_err(|_| error("busy", "Another remote operation is active"))?;
+        if slot.transfer.is_active() || slot.search.is_active() {
+            return Err(error("busy", "File operation is active on this connection"));
+        }
         op(&mut guard)
     })
     .await
@@ -622,6 +625,32 @@ pub async fn ssh_terminal_close(connection_id: String, id: String, state: State<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_requires_exact_connection_ids() {
+        let remote = RemoteState::default();
+        let first = uuid::Uuid::new_v4().to_string();
+        let second = uuid::Uuid::new_v4().to_string();
+        let fixture = || Arc::new(ConnectionSlot {
+            connection: Mutex::new(None),
+            transfer: transfer::TransferState::default(),
+            search: search::SearchState::default(),
+        });
+        {
+            let mut slots = remote.slots.lock().unwrap();
+            slots.insert(first.clone(), fixture());
+            slots.insert(second.clone(), fixture());
+        }
+        let a = remote.slot(&first).unwrap();
+        let b = remote.slot(&second).unwrap();
+        assert!(!Arc::ptr_eq(&a, &b));
+        let _locked = a.connection.lock().unwrap();
+        assert!(b.connection.try_lock().is_ok());
+        assert!(remote.slot("invalid").is_err());
+        remote.slots.lock().unwrap().remove(&first);
+        assert!(remote.slot(&first).is_err());
+        assert!(remote.slot(&second).is_ok());
+    }
 
     #[test]
     fn terminal_dimensions_are_bounded() {
