@@ -103,6 +103,7 @@ impl Drop for Stage<'_>{
     fn drop(&mut self){
         drop(self.file.take());
         if !self.published {
+            if self.path.parent().is_none_or(|p|local_files::existing(p).is_err()) { self.progress.warning(); return; }
             // Only the app-generated regular staging file; never recursively remove.
             match fs::symlink_metadata(&self.path){
                 Ok(m) if m.is_file()&&!local_files::is_link(&m)=>{if fs::remove_file(&self.path).is_err(){self.progress.warning();}},
@@ -166,6 +167,25 @@ pub(super) async fn download(control:&mut Control,remote:&str,destination:&str,d
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn staging_cleanup_and_stale_metadata() {
+        let dir=std::env::temp_dir().join(format!("netstudio-ftp-stream-{}",uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let path=dir.join("sample.part");
+        fs::write(&path,b"abc").unwrap();
+        let meta=fs::metadata(&path).unwrap();
+        let modified=local_files::modified_ms(&meta).unwrap();
+        assert!(selected(&meta,3,modified));
+        assert!(!selected(&meta,4,modified));
+        assert!(!selected(&meta,3,modified.wrapping_add(1)));
+        let p=Progress::default();
+        p.begin(uuid::Uuid::new_v4().to_string(),Some(3)).unwrap();
+        { let _stage=Stage{path:path.clone(),file:Some(fs::File::open(&path).unwrap()),published:false,progress:&p}; }
+        assert!(!path.exists());
+        assert!(!p.snapshot().unwrap().unwrap().cleanup_warning);
+        fs::remove_dir(&dir).unwrap();
+    }
     #[test]
     fn progress_is_bounded_and_terminal(){
         let p=Progress::default();
