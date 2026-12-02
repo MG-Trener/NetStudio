@@ -448,6 +448,7 @@ fn main() {
             pktmon::pktmon_inventory,
             pktmon::pktmon_prepare,
             capture::capture_parse,
+            capture::capture_lab_analyze,
             capture::capture_convert_etl,
             firewall::firewall_inventory,
             firewall::firewall_plan,
