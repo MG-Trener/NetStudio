@@ -123,6 +123,9 @@ impl Control<'_> {
     fn cleanup_warning(&self) {
         self.state.update(self.id, |s| s.cleanup_warning = true);
     }
+    fn has_cleanup_warning(&self) -> bool {
+        self.state.0.lock().map(|guard| guard.as_ref().is_some_and(|job| job.snapshot.id == self.id && job.snapshot.cleanup_warning)).unwrap_or(true)
+    }
 }
 
 fn copy_exact(
@@ -695,6 +698,9 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
         files_done += 1;
         ctl.progress(bytes);
         ctl.state.update(ctl.id, |s| s.files_done = Some(files_done));
+        if ctl.has_cleanup_warning() {
+            return Err(error("transfer", "Temporary file cleanup not confirmed; directory transfer stopped"));
+        }
     }
     ctl.state.update(ctl.id, |s| s.partial_directory = false);
     Ok(())
@@ -866,8 +872,11 @@ mod tests {
         assert!(copy_exact(&mut &b"abc"[..], &mut Vec::new(), 2, &ctl).is_err());
         assert!(copy_exact(&mut &b"abc"[..], &mut Vec::new(), 4, &ctl).is_err());
         assert!(ctl.total(MAX_BYTES + 1).is_err());
+        let scanned = Control { expected_size: Some(3), ..ctl };
+        assert!(scanned.total(4).is_err());
+        assert!(scanned.total(3).is_ok());
         cancel.cancel();
-        assert!(copy_exact(&mut &b"abc"[..], &mut Vec::new(), 3, &ctl).is_err());
+        assert!(copy_exact(&mut &b"abc"[..], &mut Vec::new(), 3, &scanned).is_err());
     }
     #[test]
     fn directory_manifest_limits_and_names() {
