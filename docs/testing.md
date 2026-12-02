@@ -75,3 +75,5 @@ Discovery scope and route fixtures authored, unrun. Windows SendARP source and M
 Discovery UI IPC integration inspected in source only; verify changing source/interface while scan active, cancellation, partial time limit, cached/proxy ARP, and no off-link traffic in Windows VM. No builds/test dispatch or actual network probes.
 
 E3 preparation tests authored for v3→v4 migration, reopen, compare-and-delete, candidate validity, changed config and expiry. Not executed. No OS mutation, UAC or independent watchdog; do not claim recovery. Native GUID and full snapshot completeness need VM verification.
+
+Preparation UI source added. Need native test for restart, stale plans, concurrent preparation, expired state, SQLite migration and protected helper integration. No build or test invoked.

@@ -2,6 +2,7 @@ import {useState,useRef} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {errorText} from './ipc';
 import {DiscoveryPanel} from './discovery-panel';
+import {NetworkPreparation} from './network-preparation';
 
 type Adapter={index:number;name:string;description:string;status:string;mac:string;physical:boolean;dhcp:string|null;dns:string[]};
 type Address={index:number;ip:string;prefix:number;state:string};
@@ -101,6 +102,7 @@ export function AdaptPanel({ready,tr}:Props){
       <p className="error">{tr('Кандидаты можно отдельно проверить в уже настроенной локальной подсети. Отсутствие MAC не доказывает отсутствие конфликта. Автоматическое применение заблокировано до реализации независимого отката.','Candidates can be checked separately within an existing on-link subnet. Absence of a MAC does not prove vacancy. Automatic apply is blocked until independent rollback is implemented.')}</p>
       <button disabled>{tr('Применить — пока недоступно','Apply — not available yet')}</button>
     </div>}
+    <NetworkPreparation plan={plan} ready={ready&&!pending} tr={tr}/>
     {pending&&<p role="status" className="muted">{tr('Чтение конфигурации…','Reading configuration…')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
   </section>;

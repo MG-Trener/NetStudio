@@ -61,3 +61,5 @@ ND-04/05: bounded on-link IPv4 neighbor discovery and individual candidate evide
 ND-04/05 UI: on-link discovery and single-IP evidence integrated, separate consent and negative-result warning. Full ARP conflict/DAD for a not-yet-configured subnet, persistent observations and rollback pending.
 
 ND-05: persisted network preparation and stale-plan review IPC implemented; no mutation, no elevated helper, no independent rollback. Snapshot is inventory evidence, not a complete restorable configuration.
+
+ND-05 UI: explicit snapshot/proposal storage and recheck/discard; no executable restore or actual address assignment.
