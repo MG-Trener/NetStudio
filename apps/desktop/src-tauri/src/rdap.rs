@@ -111,9 +111,9 @@ fn endpoint(bootstrap: &Bootstrap, target: &Target) -> Option<Url> {
 // https://www.nic.kz/ru/news/announc-20-01-2026
 fn registry_fallback(target: &Target) -> Option<Url> {
     match target {
-        Target::Domain(name) if name.ends_with(".kz") => {
-            safe_base("https://rdap.nic.kz/")?.join(&format!("domain/{name}")).ok()
-        }
+        Target::Domain(name) if name.ends_with(".kz") => safe_base("https://rdap.nic.kz/")?
+            .join(&format!("domain/{name}"))
+            .ok(),
         _ => None,
     }
 }
