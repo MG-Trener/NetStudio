@@ -69,3 +69,5 @@ UI helper fixtures authored for local mutation path construction and remote-copy
 E3 plan tests authored for private subnet bounds, reserved/observed exclusions, route overlap, DHCP/default route and truncated inventory. No builds/tests or actual network change. Native adapter inventory, route/DHCP state, stale neighbor behavior and planner must be validated in Windows VM. No active probe or apply.
 
 E3 UI wired to inventory/plan IPC. Source inspection only; test on Windows VM with Ethernet/Wi-Fi/VPN/virtual adapters, no-link interface, no DHCP, overlapping routes and stale neighbors. No build or tests run; no network settings touched.
+
+Discovery scope and route fixtures authored, unrun. Windows SendARP source and MAC byte ordering, cached results, no-response codes, adapter changes during scan, cancel during native call and proxy ARP require VM tests. No actual probes or builds invoked.

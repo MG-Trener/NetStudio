@@ -1,3 +1,5 @@
+pub mod discovery;
+
 use netstudio_core::ErrorDto;
 use netstudio_platform::adapt::{inventory, Inventory};
 use serde::{Deserialize, Serialize};

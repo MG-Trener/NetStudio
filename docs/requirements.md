@@ -55,3 +55,5 @@ RM-03/R04 UI: mkdir/move/delete in either pane, same-server file copy directly o
 ND-04/05/R03: Windows inventory and passive neighbor evidence, manual private IPv4 /8–/30 planning, excludes local IPs, observed neighbors, gateways/DNS and target, flags route/DHCP hazards. Candidates not verified free, no active discovery or apply yet. Source only.
 
 R03 ND-04/05 UI: selected physical adapter, cache observations, manual private IPv4 prefix, current/candidate diff and blockers. Explicit no-apply state. Active discovery, conflict probe and rollback pending.
+
+ND-04/05: bounded on-link IPv4 neighbor discovery and individual candidate evidence via Windows SendARP. No off-subnet probes, no full DAD, no guaranteed vacancy, no persistent device history. Source only.

@@ -241,6 +241,7 @@ fn main() {
         .manage(remote::search::SearchState::default())
         .manage(profiles::ProfileState::default())
         .manage(adapt::AdaptState::default())
+        .manage(adapt::discovery::DiscoveryState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -271,6 +272,9 @@ fn main() {
             diagnostics::diagnostics_read,
             adapt::adapt_inventory,
             adapt::adapt_plan,
+            adapt::discovery::discovery_start,
+            adapt::discovery::discovery_get,
+            adapt::discovery::discovery_cancel,
             dns::dns_lookup,
             rdap::rdap_lookup,
             trace::trace_available,
@@ -312,6 +316,7 @@ fn main() {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 app.state::<ping::PingState>().stop_on_exit();
                 app.state::<trace::TraceState>().stop_on_exit();
+                app.state::<adapt::discovery::DiscoveryState>().stop_on_exit();
                 app.state::<remote::transfer::TransferState>().stop_on_exit();
                 app.state::<remote::search::SearchState>().stop_on_exit();
                 let state = app.state::<AppState>();

@@ -90,3 +90,38 @@ ConvertTo-Json -InputObject ([pscustomobject]@{adapters=@($a | Select-Object -Fi
 pub async fn inventory() -> Result<Inventory, ReadError> {
     Err(ReadError::Unsupported)
 }
+
+/// Resolve one on-link IPv4 neighbor using the Windows IP Helper API.
+/// SendARP can update the OS neighbor cache. No adapter setting is changed.
+/// The caller must validate the source address and on-link scope first.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArpObservation {
+    pub mac: Option<String>,
+    pub code: u32,
+}
+
+#[cfg(windows)]
+pub fn arp_observe(source: std::net::Ipv4Addr, target: std::net::Ipv4Addr) -> ArpObservation {
+    #[link(name = "iphlpapi")]
+    unsafe extern "system" {
+        fn SendARP(dest_ip: u32, src_ip: u32, mac: *mut u32, length: *mut u32) -> u32;
+    }
+    // IPAddr uses network-order bytes; aligned 8-byte buffer per API contract.
+    let mut buffer = [0u32; 2];
+    let mut length = 6u32;
+    let code = unsafe {
+        SendARP(u32::from_ne_bytes(target.octets()), u32::from_ne_bytes(source.octets()),
+            buffer.as_mut_ptr(), &mut length)
+    };
+    let bytes = [buffer[0].to_ne_bytes(), buffer[1].to_ne_bytes()].concat();
+    let mac = if code == 0 && length == 6 && bytes[..6].iter().any(|b| *b != 0) && bytes[0] & 1 == 0 {
+        Some(bytes[..6].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":"))
+    } else { None };
+    ArpObservation { mac, code }
+}
+
+#[cfg(not(windows))]
+pub fn arp_observe(_source: std::net::Ipv4Addr, _target: std::net::Ipv4Addr) -> ArpObservation {
+    ArpObservation { mac: None, code: 50 }
+}

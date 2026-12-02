@@ -62,3 +62,5 @@ E2 UI local Windows actions and same-server SFTP copy integrated into dual-pane 
 E3 first source slice: read-only physical/virtual adapter inventory, IPv4/IPv6 addresses, DHCP, DNS, routes and cached neighbors; manual private IPv4 target/prefix and bounded unobserved candidate planning, protects DHCP/default routes/other interface overlaps. No probe or network mutation. Apply/rollback deferred. No build.
 
 E3 UI: Network Auto-Adapt sidebar tool with manual read, physical adapter selection, addresses/DHCP/DNS/routes/neighbor cache, filter/paging, explicit device IP/prefix and fresh read-only plan with candidate list and warnings. No active scan or Apply. No build.
+
+E3 discovery backend: authorized canonical private IPv4 /24–/30 within selected existing on-link source subnet, fresh preflight, ambiguous route rejection, known addresses/cache evidence, sequential native SendARP with 250ms pacing, progress/cancel/partial time budget. No address changes; not a free-IP guarantee.
