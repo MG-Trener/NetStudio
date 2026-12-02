@@ -27,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev iputils-ping iproute2 dnsutils
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev iputils-ping iproute2 dnsutils traceroute
       - name: Install frontend dependencies
         run: pnpm install --no-frozen-lockfile
       - name: Frontend lint
@@ -54,12 +54,29 @@ jobs:
       - name: Native read-only inventory smoke
         if: always()
         run: cargo test -p netstudio-platform native_inventory -- --ignored
+      - name: Native trace loopback smoke
+        if: always()
+        run: cargo test -p netstudio-platform native_trace_loopback -- --ignored
       - name: Rust lint
         if: always()
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Native build (not installer)
         if: always()
         run: pnpm build:native
+      - name: Windows development executable
+        if: runner.os == 'Windows' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netstudio-windows-x64-dev
+          path: target/release/netstudio-desktop.exe
+          if-no-files-found: error
+      - name: Linux development executable
+        if: runner.os == 'Linux' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netstudio-linux-x64-dev
+          path: target/release/netstudio-desktop
+          if-no-files-found: error
       - name: Resolved dependency locks for review
         if: always()
         uses: actions/upload-artifact@v4

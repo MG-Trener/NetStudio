@@ -10,6 +10,7 @@ import {DiagnosticsPanel} from './diagnostics-panel';
 import {IpAdvanced} from './ip-advanced';
 import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
+import {TracePanel,useTrace,traceActive} from './trace-panel';
 import './style.css';
 
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
@@ -32,6 +33,7 @@ function App(){
   const [settingsPending,setSettingsPending]=useState(false);
   const [ready,setReady]=useState(false);
   const ping=usePing(ready);
+  const trace=useTrace(ready);
   const requestInFlight=useRef(false);
   const tr=(ru:string,en:string)=>settings.locale==='ru'?ru:en;
   const stateLabel=(state:string)=>settings.locale==='ru'?(states[state]??state):state;
@@ -101,6 +103,7 @@ function App(){
   const visible=visiblePanels(layout);
   function renderPanel(id:PanelId){
     switch(id){
+      case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
       case 'diagnostics':return <DiagnosticsPanel key="diagnostics" ready={ready} tr={tr}/>;
@@ -162,7 +165,7 @@ function App(){
         {!visible.length&&<div className="planned-panel"><p>{tr('Откройте инструмент из боковой панели.','Open a tool from the sidebar.')}</p><button onClick={()=>setLayout(initialLayout())}>{tr('Восстановить раскладку','Restore layout')}</button></div>}
       </div>
     </main>
-    <footer className="studio-footer"><div className="footer-tools">{quickOrder.map(id=><button key={id} onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span> {quickName(id)}</button>)}</div><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{layoutSaved?tr('Раскладка сохранена','Layout saved'):tr('Раскладка не сохранена','Layout not saved')}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}</div></footer>
+    <footer className="studio-footer"><div className="footer-tools">{quickOrder.map(id=><button key={id} onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span> {quickName(id)}</button>)}</div><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{layoutSaved?tr('Раскладка сохранена','Layout saved'):tr('Раскладка не сохранена','Layout not saved')}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):traceActive(trace.job)?'Trace: '+stateLabel(trace.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}{trace.job?.state==='running'&&<button onClick={()=>void trace.stop()}>{tr('Стоп Trace','Stop Trace')}</button>}</div></footer>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

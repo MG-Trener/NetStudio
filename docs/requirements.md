@@ -21,3 +21,5 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 | R15 | Workspace / eight modules | in_progress | Eight navigation entries, default workspace, settings, job history; CRUD and full modules pending |
 
 UI-01 (R15, in_progress): four-panel workspace, session tabs, quick launch, local layout persistence and planned module states; full docking and workspace CRUD pending. Original E0/E1 CI compilation and unit tests passed on Windows/Ubuntu; formatting and visual verification remain gates.
+
+ND-01 trace first slice: source added, pending native smoke; no automatic DNS or escalation. Target observed is not proof of full path or application availability.

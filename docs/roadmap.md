@@ -3,7 +3,7 @@
 | Stage | Scope | Status |
 |---|---|---|
 | E0 | Foundation, desktop, persistence, jobs, capabilities, CI | in_progress |
-| E1 | IP calculator and TCP connect first slice; Ping and read-only diagnostics source added; WHOIS pending | in_progress |
+| E1 | IP calculator and TCP connect first slice; Ping, local diagnostics, DNS, RDAP and trace source added | in_progress |
 | E2 | SSH/SFTP and remote files | planned |
 | E3 | Discovery, network adaptation, firewall and rollback | planned |
 | E4 | Native capture and import | planned |
@@ -22,3 +22,5 @@ SD-01 slice: local interface, TCP/UDP connection, main route and neighbor invent
 ND-01/ND-02 slice: explicit DNS A/AAAA/PTR and CIDR comparison/membership/split source added. WHOIS/RDAP and traceroute remain planned. New checks pending; E0/E1 gate still open.
 
 ND-06 RDAP first slice: local special-use classification, offline cache and explicit HTTPS query via IANA bootstrap, minimized summary and 24 h TTL. Manual import and classic port-43 WHOIS are not implemented. CI and live registry acceptance pending. Traceroute remains planned.
+
+Traceroute first slice: authorized unicast IP, native numeric output, 1–20 hops, cancellation, bounded child process. CI development binaries uploaded only on successful jobs. E0/E1 acceptance remains open.

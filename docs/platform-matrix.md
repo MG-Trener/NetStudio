@@ -11,6 +11,7 @@
 | DNS Lookup | Resolve-DnsName; source added | dig (dnsutils); source added |
 | CIDR compare/contains/split | source added | source added |
 | RDAP | HTTPS/rustls + SQLite; source added | HTTPS/rustls + SQLite; source added |
+| Traceroute | tracert (ICMP); source added | traceroute (UDP); source added |
 | SSH/SFTP | planned | planned |
 | Network changes/firewall | planned | planned |
 | Capture | Pktmon file-only planned; live unproven | AF_PACKET planned |

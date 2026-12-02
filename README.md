@@ -9,7 +9,7 @@ Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and 
 
 ## Development
 Prerequisites: Rust stable (rustup), Node 22 (at least 22.12), pnpm 10.15.1, Git.
-Windows: Visual Studio C++ build tools and WebView2. Linux Debian/Ubuntu: build-essential, pkg-config, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, iputils-ping, iproute2, dnsutils, curl, file.
+Windows: Visual Studio C++ build tools and WebView2. Linux Debian/Ubuntu: build-essential, pkg-config, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, iputils-ping, iproute2, dnsutils, traceroute, curl, file.
 Initial dependency provisioning requires Internet. No offline installer is provided yet.
 
 ```sh
@@ -38,3 +38,5 @@ System Diagnostics (new source, CI pending): on-demand local interface, TCP/UDP,
 Extended IP Calculator: compare networks, check membership and split CIDR (exact total, first 256 subnets). DNS Lookup: explicit server IP, A/AAAA/PTR, Linux dig (dnsutils) or Windows Resolve-DnsName. No default resolver or automated external queries; authorization is required. New functionality pending CI.
 
 WHOIS/RDAP (new source): local-only by default; optional one-shot HTTPS lookup via IANA bootstrap and selected registration service, cached summary in SQLite for 24 h (stale marked). No classic port-43 WHOIS or manual import yet. No automatic refresh; no external queries for classified private/special targets.
+
+Traceroute: Windows tracert (ICMP), Linux traceroute (UDP), authorized literal IP, max 20 hops, 75 s process deadline, Stop supported. Results shown on completion. CI uploads unsigned development executables only after successful checks. Windows requires WebView2, Linux requires compatible system libraries and utilities. Not an installer or a release.

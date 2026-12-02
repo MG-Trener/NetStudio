@@ -4,6 +4,7 @@ mod diagnostics;
 mod dns;
 mod ping;
 mod rdap;
+mod trace;
 
 use netstudio_application::Probe;
 use netstudio_core::{ErrorDto, IpCalculation, ScanRequest};
@@ -230,6 +231,7 @@ fn main() {
         .manage(diagnostics::DiagnosticsState::default())
         .manage(dns::DnsState::default())
         .manage(rdap::RdapState::default())
+        .manage(trace::TraceState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -259,13 +261,18 @@ fn main() {
             ping::ping_cancel,
             diagnostics::diagnostics_read,
             dns::dns_lookup,
-            rdap::rdap_lookup
+            rdap::rdap_lookup,
+            trace::trace_available,
+            trace::trace_get,
+            trace::trace_start,
+            trace::trace_cancel
         ])
         .build(tauri::generate_context!())
         .expect("NetStudio startup failed")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 app.state::<ping::PingState>().stop_on_exit();
+                app.state::<trace::TraceState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {
                     if let Some(running) = guard.as_ref() {
