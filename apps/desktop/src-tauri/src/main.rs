@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adapt;
+mod capture;
 mod diagnostic_log;
 mod diagnostics;
 mod dns;
@@ -386,6 +387,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ping::PingState::default())
         .manage(pktmon::PktmonState::default())
+        .manage(capture::CaptureState::default())
         .manage(subnet_ping::SubnetPingState::default())
         .manage(diagnostics::DiagnosticsState::default())
         .manage(dns::DnsState::default())
@@ -444,6 +446,7 @@ fn main() {
             subnet_ping::subnet_ping_cancel,
             diagnostics::diagnostics_read,
             pktmon::pktmon_inventory,
+            capture::capture_parse,
             firewall::firewall_inventory,
             firewall::firewall_plan,
             adapt::adapt_inventory,
