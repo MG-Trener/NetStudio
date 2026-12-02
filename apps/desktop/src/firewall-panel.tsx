@@ -1,5 +1,5 @@
 import {useState,useRef} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 
 type Profile={name:string;enabled:string;defaultInbound:string;defaultOutbound:string;allowLocalRules:string;allowInboundRules:string};

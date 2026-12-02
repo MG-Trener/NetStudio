@@ -1,5 +1,5 @@
 import {useState,useEffect} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {profileApi,type SshProfile,type PasswordMode} from './ssh-profiles';
 type Props={visible:boolean;profiles:SshProfile[];ready:boolean;refresh:()=>Promise<void>;launch:(id:string)=>void;tr:(ru:string,en:string)=>string};

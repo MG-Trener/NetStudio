@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './logged-invoke';
 
 export type Settings = {locale:'ru'|'en';theme:'system'|'light'|'dark'};
 export type Capability = {os:string;arch:string;tcpConnect:boolean;capture:string;privilegedChanges:string};

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 type RecordType='A'|'AAAA'|'PTR';
 type Response={query:string;server:string;source:string;status:string;records:{name:string;ttl:number;kind:string;value:string}[];truncated:boolean};

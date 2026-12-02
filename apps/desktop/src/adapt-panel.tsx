@@ -1,5 +1,5 @@
 import {useState,useRef} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {DiscoveryPanel} from './discovery-panel';
 import {NetworkPreparation} from './network-preparation';

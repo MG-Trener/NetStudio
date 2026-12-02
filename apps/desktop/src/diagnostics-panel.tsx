@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {filterRows,type DiagnosticView,type DiagnosticSnapshot} from './diagnostics-model';
 type Props={ready:boolean;tr:(ru:string,en:string)=>string;initial?:DiagnosticView};

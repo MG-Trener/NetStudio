@@ -1,5 +1,5 @@
 import {useEffect,useState,useRef} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {makeMutation,enqueue,MAX_QUEUE,type FileOperation,type Mutation,type TransferPlan} from './file-actions';
 type Entry={name:string;kind:string;size:number|null;modified?:number|null;permissions?:string|null;path?:string};

@@ -1,5 +1,5 @@
 import {useState,useEffect,useRef} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 
 type InputPlan={index:number;adapterName:string;target:string;subnet:string;candidates:string[];blockers:string[]};

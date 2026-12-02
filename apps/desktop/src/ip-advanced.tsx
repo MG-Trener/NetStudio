@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 type Props={cidr:string;ready:boolean;tr:(ru:string,en:string)=>string};
 type Compare={sameFamily:boolean;overlaps:boolean;firstContainsSecond:boolean;secondContainsFirst:boolean};
