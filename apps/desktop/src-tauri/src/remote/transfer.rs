@@ -1059,6 +1059,33 @@ mod tests {
         assert!(add_tree_entry(&mut entries, &mut total, TreeEntry { relative: "x".into(), directory: false, size: MAX_BYTES + 1 }).is_err());
     }
     #[test]
+    fn retained_partial_is_bound_to_endpoint_paths_and_source_metadata() {
+        let mut info = super::super::ConnectionInfo {
+            id: "fixture-session".into(), host: "192.0.2.1".into(), port: 22,
+            username: "fixture".into(), fingerprint: "SHA256:fixture".into(),
+        };
+        let mut request = Request {
+            connection_id: "fixture-session".into(), direction: Direction::Download,
+            local_path: "C:\\fixture\\file".into(), remote_path: "/tmp/file".into(),
+            remote_source: None, recursive: false, resumable: true,
+            resume_from: None, confirmed: true,
+        };
+        let original = resume_prefix(&info, &request, 10, 20);
+        info.id = "new-session".into();
+        request.connection_id = info.id.clone();
+        assert_eq!(resume_prefix(&info, &request, 10, 20), original);
+        assert_ne!(resume_prefix(&info, &request, 11, 20), original);
+        assert_ne!(resume_prefix(&info, &request, 10, 21), original);
+        info.port = 2222;
+        assert_ne!(resume_prefix(&info, &request, 10, 20), original);
+        info.port = 22;
+        info.fingerprint = "SHA256:other".into();
+        assert_ne!(resume_prefix(&info, &request, 10, 20), original);
+        info.fingerprint = "SHA256:fixture".into();
+        request.remote_path = "/tmp/other".into();
+        assert_ne!(resume_prefix(&info, &request, 10, 20), original);
+    }
+    #[test]
     fn resume_prefix_verifies_all_retained_bytes_before_continuing() {
         let state = TransferState::default();
         let cancel = CancellationToken::new();
