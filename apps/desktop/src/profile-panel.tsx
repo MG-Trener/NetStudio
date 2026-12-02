@@ -16,6 +16,7 @@ export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
   const visibleRef=useRef(visible);
   visibleRef.current=visible;
   const [remember,setRemember]=useState(false);
+  const [auth,setAuth]=useState<'password'|'key'>('password');
   const [mode,setMode]=useState<PasswordMode>('keep');
   const [password,setPassword]=useState('');
   const [pending,setPending]=useState(false);
@@ -26,7 +27,7 @@ export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
   useEffect(()=>{if(!visible){setPassword('');setObserved(null);}},[visible]);
   function select(p?:SshProfile){
     setEditing(p?.id??null);setName(p?.name??'');setHost(p?.host??'');setPort(p?.port??22);setUsername(p?.username??'');setFingerprint(p?.fingerprint??'');
-    setRemember(p?.rememberPassword??false);setMode('keep');setPassword('');setObserved(null);setError('');setNotice('');setConfirmDelete(false);
+    setRemember(p?.rememberPassword??false);setAuth(p&&!p.rememberPassword?'key':'password');setMode('keep');setPassword('');setObserved(null);setError('');setNotice('');setConfirmDelete(false);
   }
   function endpointChanged(){setObserved(null);setFingerprint('');setError('');}
   async function run(action:()=>Promise<void>){
@@ -66,7 +67,7 @@ export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
     <div className="profile-manager"><div className="profile-list">
       <button className="primary" disabled={pending} onClick={()=>select()}>+ {tr('Новое подключение','New connection')}</button>
       <button disabled={!ready||pending} onClick={()=>void run(refresh)}>{tr('Обновить список','Refresh list')}</button>
-      {profiles.map(p=><button key={p.id} className={editing===p.id?'selected':''} disabled={pending} onClick={()=>select(p)}><strong>{p.name}</strong><small>{p.username}@{p.host}:{p.port}</small><small>{p.rememberPassword?tr('Пароль сохранён','Password saved'):tr('Пароль при входе','Prompt for password')}</small></button>)}
+      {profiles.map(p=><button key={p.id} className={editing===p.id?'selected':''} disabled={pending} onClick={()=>select(p)}><strong>{p.name}</strong><small>{p.username}@{p.host}:{p.port}</small><small>{p.rememberPassword?tr('Пароль сохранён','Password saved'):tr('Пароль или SSH-ключ при входе','Password or SSH key at login')}</small></button>)}
       {!profiles.length&&<p className="muted">{tr('Нет сохранённых подключений','No saved connections')}</p>}
     </div><form className="scan-form profile-editor" onSubmit={e=>{e.preventDefault();void save();}}>
       <h2>{current?tr('Редактировать профиль','Edit profile'):tr('Новое подключение','New connection')}</h2>
@@ -74,7 +75,7 @@ export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
       <div className="remote-fields"><label>{tr('IP сервера','Server IP')}<input required maxLength={64} value={host} disabled={pending||!!editing} onChange={e=>{setHost(e.target.value);endpointChanged();}}/></label><label>{tr('Порт','Port')}<input type="number" min={1} max={65535} value={port} disabled={pending||!!editing} onChange={e=>{setPort(Number(e.target.value));endpointChanged();}}/></label><label>{tr('Логин','Username')}<input required maxLength={128} value={username} disabled={pending||!!editing} onChange={e=>setUsername(e.target.value)}/></label></div>
       {editing&&<div className="remote-pin"><small>{tr('Сохранённый ключ сервера','Saved server key')}</small><code>{fingerprint}</code></div>}
       {!editing?<><p className="muted">{tr('Сохранение нового подключения запрашивает ключ указанного сервера. Подтвердите право доступа и сверку ключа перед сохранением.','Saving a new connection requests the selected server key. Confirm authorization and verify the key before saving.')}</p>
-      <label className="check"><input type="checkbox" checked={remember} disabled={pending} onChange={e=>{setRemember(e.target.checked);if(!e.target.checked)setPassword('');}}/>{tr('Сохранить пароль в Windows','Save password in Windows')}</label></>:<>
+      <label>{tr('Способ входа','Authentication')}<select value={auth} disabled={pending} onChange={e=>{setAuth(e.target.value==='key'?'key':'password');setRemember(false);setPassword('');}}><option value="password">{tr('Пароль','Password')}</option><option value="key">{tr('Приватный SSH-ключ','Private SSH key')}</option></select></label>{auth==='key'?<p className="muted">{tr('Ключ и парольную фразу выберите при подключении. Секреты ключа не сохраняются.','Select the key and passphrase at connection time. Key secrets are not saved.')}</p>:<label className="check"><input type="checkbox" checked={remember} disabled={pending} onChange={e=>{setRemember(e.target.checked);if(!e.target.checked)setPassword('');}}/>{tr('Сохранить пароль в Windows','Save password in Windows')}</label>}</>:<>
       <p className="muted">{tr('Для смены адреса, порта, логина или ключа создайте новый проверенный профиль.','Create a new verified profile to change host, port, username or key.')}</p>
       <label>{tr('Пароль','Password')}<select value={mode} disabled={pending} onChange={e=>{setMode(e.target.value as PasswordMode);setPassword('');}}><option value="keep">{tr('Оставить как есть','Keep unchanged')}</option><option value="replace">{tr('Сохранить новый пароль','Save new password')}</option><option value="remove">{tr('Удалить сохранённый пароль','Remove saved password')}</option></select></label></>}
       {(!editing&&remember||editing&&mode==='replace')&&<label>{tr('Новый пароль','New password')}<input type="password" required maxLength={512} value={password} autoComplete="off" disabled={pending} onChange={e=>setPassword(e.target.value)}/></label>}
