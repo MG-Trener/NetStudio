@@ -35,3 +35,12 @@ describe('recursive transfer queue',()=>{
     expect(enqueue([plan],{...plan})).toBeNull();
   });
 });
+
+describe('manual download resume',()=>{
+  it('refuses queue insertion for resumable plans',()=>{
+    const plan:TransferPlan={direction:'download',localPath:'C:\\fixture\\file',remotePath:'/tmp/file',resumable:true};
+    expect(enqueue([],plan)).toBeNull();
+    expect(enqueue([],{...plan,resumeFrom:'.netstudio-resume-fixture.part'})).toBeNull();
+    expect(enqueue([],{...plan,resumable:false})).not.toBeNull();
+  });
+});
