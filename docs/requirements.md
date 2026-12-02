@@ -37,3 +37,5 @@ R01/R06: remote interactive PTY source added; xterm.js, keyboard/UTF-8 bytes, re
 R02/R04: dual-pane local/remote browser and transfer UI added. File selection and destination confirmation, progress, speed/ETA and cancel. No queue/resume, overwrite, editor or recursive operations; source only.
 
 RM-03: text editor backend source added, UTF-8 512 KiB, version/conflict checks, backup, verified temporary content, replacement and Save As. No ACL/xattr preservation, server-side lock or guaranteed atomic rename; unbuilt.
+
+RM-03 UI: line-numbered plain editor, literal find/replace, changed-block preview, explicit Save As and replacement, unsaved guard on reload/disconnect. Syntax highlighting, exit warning and recursive search/tail remain pending; unbuilt.

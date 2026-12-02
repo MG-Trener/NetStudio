@@ -44,3 +44,5 @@ E2 transfer backend: Windows drive-path browser, no reparse traversal (best effo
 E2 transfer UI: dual Windows/Debian file panes, directory navigation, name filters, selected file, explicit source/destination review, single upload/download, progress/speed/ETA/cancel and cleanup warning. Separate remote preview and terminal tabs retained. No build.
 
 E2 editor backend: bounded UTF-8, LF/CRLF/BOM preservation, content+metadata version SHA256, optimistic conflict check, exclusive private backup and temporary file with read-back, preserve basic mode/owner/group or refuse, explicit replacement or no-overwrite Save As. Server rename semantics and metadata limitations require VM acceptance; unbuilt.
+
+E2 editor UI: plain text source with line numbers, literal search and replace, bounded changed-block comparison, explicit Save As or replace with backup, unsaved draft guard on disconnect and reload, uncertain-save lock. Integrated from remote file pane and preview. Syntax highlighting, app-exit draft warning, recursive search and tail pending. Source only.

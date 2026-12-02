@@ -6,14 +6,14 @@ type Listing={path:string;parent?:string|null;rows:Entry[];truncated:boolean;ski
 type Snapshot={id:string;state:string;bytes:number;total:number|null;elapsedMs:number;message:string|null;cleanupWarning:boolean};
 type Direction='upload'|'download';
 type Plan={direction:Direction;localPath:string;remotePath:string};
-type Props={connectionId:string;busy:boolean;onBusy:(busy:boolean)=>void;tr:(ru:string,en:string)=>string};
+type Props={connectionId:string;busy:boolean;onBusy:(busy:boolean)=>void;openEditor:(path:string)=>void;tr:(ru:string,en:string)=>string};
 const active=(s:Snapshot|null)=>!!s&&['running','cancelling'].includes(s.state);
 const sort=(rows:Entry[],q:string)=>rows.filter(row=>row.name.toLocaleLowerCase().includes(q.toLocaleLowerCase())).sort((a,b)=>Number(b.kind==='directory')-Number(a.kind==='directory')||a.name.localeCompare(b.name));
 const posixJoin=(base:string,name:string)=>base.replace(/\/+$/,'')+'/'+name;
 const windowsJoin=(base:string,name:string)=>base.replace(/[\\/]+$/,'')+'\\'+name;
 const bytes=(n:number|null)=>n===null?'—':n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
 
-export function FileManager({connectionId,busy,onBusy,tr}:Props){
+export function FileManager({connectionId,busy,onBusy,openEditor,tr}:Props){
   const [localPath,setLocalPath]=useState('');
   const [remotePath,setRemotePath]=useState('/');
   const [local,setLocal]=useState<Listing|null>(null);
@@ -121,9 +121,10 @@ export function FileManager({connectionId,busy,onBusy,tr}:Props){
       <input aria-label={tr('Фильтр','Filter')} value={query} onChange={e=>(isLocal?setLocalQuery:setRemoteQuery)(e.target.value)} placeholder={tr('Фильтр по имени','Filter by name')}/>
       <p className="muted">{listing?listing.path+' · '+listing.rows.length+(listing.truncated?' · '+tr('Достигнут лимит','Limit reached'):'')+(listing.skipped?' · '+tr('Пропущено: ','Skipped: ')+listing.skipped:''):tr('Откройте каталог','Open a directory')}</p>
       <div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th>{!isLocal&&<th>{tr('Права','Mode')}</th>}</tr></thead><tbody>{sort(listing?.rows??[],query).map(row=><tr key={row.name} className={selection?.name===row.name?'file-selected':''}>
-        <td><button className="remote-file" disabled={blocked} onClick={()=>{setSelection(row);invalidate();}} onDoubleClick={()=>{if(row.kind==='directory')void list(isLocal?row.path??path:posixJoin(listing?.path??path,row.name));}}>{row.kind==='directory'?'▱':row.kind==='symlink'?'↗':'·'} {row.name}</button></td>
+        <td><button className="remote-file" disabled={blocked} onClick={()=>{setSelection(row);invalidate();}} onDoubleClick={()=>{if(row.kind==='directory')void list(isLocal?row.path??path:posixJoin(listing?.path??path,row.name));else if(!isLocal&&row.kind==='file')openEditor(posixJoin(listing?.path??path,row.name));}}>{row.kind==='directory'?'▱':row.kind==='symlink'?'↗':'·'} {row.name}</button></td>
         <td>{row.kind==='directory'?tr('Каталог','Directory'):row.kind==='file'?tr('Файл','File'):row.kind==='symlink'?tr('Ссылка','Link'):row.kind}</td><td>{bytes(row.size)}</td>{!isLocal&&<td className="mono">{row.permissions??'—'}</td>}
       </tr>)}</tbody></table></div>
+      {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openEditor(posixJoin(listing.path,selection.name))}>{tr('Открыть в редакторе','Open in editor')}</button>}
       {selection?.kind==='directory'&&<button disabled={blocked} onClick={()=>void list(isLocal?selection.path??path:posixJoin(listing?.path??path,selection.name))}>{tr('Открыть выбранный каталог','Open selected directory')}</button>}
     </section>;
   }
