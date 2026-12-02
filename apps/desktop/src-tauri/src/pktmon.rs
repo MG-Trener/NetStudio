@@ -1,6 +1,11 @@
-use netstudio_core::ErrorDto;
+use netstudio_core::{capture_plan::{prepare, Plan, Request}, ErrorDto};
 use netstudio_platform::pktmon::{inventory, Inventory};
 use tauri::State;
+
+#[tauri::command]
+pub fn pktmon_prepare(request: Request) -> Result<Plan, ErrorDto> {
+    prepare(request)
+}
 
 pub struct PktmonState(tokio::sync::Semaphore);
 
