@@ -103,16 +103,22 @@ fn decode(raw: &[u8]) -> Result<(String, &'static str, bool), ErrorDto> {
             "Binary/control-character file is not editable",
         ));
     }
-    let crlf = text.contains("\r\n");
-    let normalized = text.replace("\r\n", "\n");
-    if normalized.contains('\r')
-        || (crlf && text.matches('\n').count() != text.matches("\r\n").count())
-    {
+    let crlf = text.matches("\r\n").count();
+    let lone_cr = text.matches('\r').count() - crlf;
+    let lone_lf = text.matches('\n').count() - crlf;
+    if [crlf, lone_cr, lone_lf].into_iter().filter(|count| *count > 0).count() > 1 {
         return Err(ErrorDto::validation(
-            "Mixed or unsupported line endings; editing refused",
+            "Mixed line endings; editing refused",
         ));
     }
-    Ok((normalized, if crlf { "CRLF" } else { "LF" }, bom))
+    let (normalized, newline) = if crlf > 0 {
+        (text.replace("\r\n", "\n"), "CRLF")
+    } else if lone_cr > 0 {
+        (text.replace('\r', "\n"), "CR")
+    } else {
+        (text.to_owned(), "LF")
+    };
+    Ok((normalized, newline, bom))
 }
 
 fn encode(text: &str, newline: &str, bom: bool) -> Result<Vec<u8>, ErrorDto> {
@@ -127,10 +133,11 @@ fn encode(text: &str, newline: &str, bom: bool) -> Result<Vec<u8>, ErrorDto> {
     if bom {
         raw.extend_from_slice(&[0xef, 0xbb, 0xbf]);
     }
-    if newline == "CRLF" {
-        raw.extend_from_slice(text.replace('\n', "\r\n").as_bytes());
-    } else {
-        raw.extend_from_slice(text.as_bytes());
+    match newline {
+        "CRLF" => raw.extend_from_slice(text.replace('\n', "\r\n").as_bytes()),
+        "CR" => raw.extend_from_slice(text.replace('\n', "\r").as_bytes()),
+        "LF" => raw.extend_from_slice(text.as_bytes()),
+        _ => return Err(ErrorDto::validation("Unsupported line ending")),
     }
     if raw.len() > LIMIT {
         return Err(ErrorDto::validation("Encoded file exceeds 512 KiB"));
@@ -375,6 +382,14 @@ mod tests {
         assert_eq!(text, "abc\ndef\n");
         assert_eq!(encode(&text, newline, bom).unwrap(), raw);
         assert!(decode(b"a\r\nb\n").is_err());
+        assert!(decode(b"a\rb\n").is_err());
+        assert!(decode(b"a\r\nb\r").is_err());
+        let hl7 = b"MSH|^~\\&|SYNTHETIC\rPID|1\r";
+        let (text, newline, bom) = decode(hl7).unwrap();
+        assert_eq!(newline, "CR");
+        assert_eq!(text, "MSH|^~\\&|SYNTHETIC\nPID|1\n");
+        assert_eq!(encode(&text, newline, bom).unwrap(), hl7);
+        assert!(decode(b"\x0bMSH|TEST\r\x1c\r").is_err());
         assert!(decode(b"a\0b").is_err());
         assert!(decode(&[0xff]).is_err());
         assert!(encode(&"x".repeat(LIMIT + 1), "LF", false).is_err());
