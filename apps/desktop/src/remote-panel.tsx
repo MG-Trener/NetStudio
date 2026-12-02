@@ -121,6 +121,6 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
     </>}
     {error&&<p className="error" role="alert">{error}</p>}
     {pending&&<p role="status" className="muted">{tr('Удалённая операция выполняется…','Remote operation in progress…')}</p>}
-    <p className="muted">{tr('Локальные файловые операции, копирование внутри сервера и возобновление передачи — следующие срезы.','Local file operations, same-server copy and transfer resume are subsequent slices.')}</p>
+    <p className="muted">{tr('Возобновление передачи, копирование каталогов и несколько SSH-сеансов — следующие срезы.','Transfer resume, directory copying and multiple SSH sessions are subsequent slices.')}</p>
   </section>;
 }

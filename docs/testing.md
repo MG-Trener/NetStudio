@@ -63,3 +63,5 @@ File actions and queue helper tests authored, not run. Need Windows/Debian VM te
 Static source follow-up: preserve polling of an already-started next queue item when cancellation IPC fails at handoff; cancel by current job ID. Not tested. Queue remains in-memory, manual retry only.
 
 Windows no-replace MoveFileExW fixture test authored (synthetic temp files only), not run. Remote copy SHA256 read-back and existing transfer limits; test same-server SFTP copy, no-overwrite rename, cancellation during verification, stale source, private mode, network interruption and partial cleanup in dedicated VM. No builds or tests invoked.
+
+UI helper fixtures authored for local mutation path construction and remote-copy queue identity; not run. Need Windows/Debian VM acceptance including local no-replace move, directory not empty, remote copy SHA256, queue copy direction and cancellation during verify. No build/test dispatch.

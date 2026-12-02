@@ -5,7 +5,7 @@ import {makeMutation,enqueue,MAX_QUEUE,type FileOperation,type Mutation,type Tra
 type Entry={name:string;kind:string;size:number|null;modified?:number|null;permissions?:string|null;path?:string};
 type Listing={path:string;parent?:string|null;rows:Entry[];truncated:boolean;skipped:number};
 type Snapshot={id:string;state:string;bytes:number;total:number|null;elapsedMs:number;message:string|null;cleanupWarning:boolean};
-type Direction='upload'|'download';
+type Direction=TransferPlan['direction'];
 type Plan=TransferPlan;
 type MutationReply={state:'completed'|'uncertain';message:string};
 type Props={connectionId:string;busy:boolean;onBusy:(busy:boolean)=>void;openEditor:(path:string)=>void;openLog:(path:string)=>void;tr:(ru:string,en:string)=>string};
@@ -26,6 +26,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
   const [remoteSelected,setRemoteSelected]=useState<Entry|null>(null);
   const [plan,setPlan]=useState<Plan|null>(null);
   const [mutation,setMutation]=useState<Mutation|null>(null);
+  const [mutationSide,setMutationSide]=useState<'local'|'remote'>('remote');
   const [mutationReply,setMutationReply]=useState<MutationReply|null>(null);
   const [queue,setQueue]=useState<Plan[]>([]);
   const [queueConfirmed,setQueueConfirmed]=useState(false);
@@ -111,17 +112,23 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
   }
   function remoteParent(){const parts=(remote?.path??remotePath).split('/').filter(Boolean);parts.pop();return '/'+parts.join('/');}
   function prepare(direction:Direction){
-    if(!local||!remote)return;
-    if(direction==='upload'&&localSelected?.kind==='file'&&localSelected.path){
+    if(!remote)return;
+    if(direction==='remote_copy'&&remoteSelected?.kind==='file'){
+      const source=posixJoin(remote.path,remoteSelected.name);
+      setPlan({direction,localPath:'',remoteSource:source,remotePath:source+'.copy'});
+    }else if(!local)return;
+    else if(direction==='upload'&&localSelected?.kind==='file'&&localSelected.path){
       setPlan({direction,localPath:localSelected.path,remotePath:posixJoin(remote.path,localSelected.name)});
     }else if(direction==='download'&&remoteSelected?.kind==='file'){
       setPlan({direction,localPath:windowsJoin(local.path,remoteSelected.name),remotePath:posixJoin(remote.path,remoteSelected.name)});
     }
     setMutation(null);setConfirmed(false);setError('');
   }
-  function prepareMutation(operation:FileOperation){
-    if(!remote)return;
-    const next=makeMutation(operation,remote.path,remoteSelected);
+  function prepareMutation(operation:FileOperation,side:'local'|'remote'){
+    const listing=side==='local'?local:remote;
+    if(!listing)return;
+    const next=makeMutation(operation,listing.path,side==='local'?localSelected:remoteSelected,side);
+    setMutationSide(side);
     if(!next){setError(tr('Обновите каталог и выберите обычный файл или каталог с доступными метаданными.','Refresh directory and select a regular file or directory with metadata.'));return;}
     setPlan(null);setConfirmed(false);setMutation(next);setMutationReply(null);setError('');
   }
@@ -130,10 +137,16 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
     await operation(async()=>{
       isBusy.current(true);
       try{
-        const reply=await invoke<MutationReply>('sftp_mutate',{request:{connectionId,...mutation}});
-        setMutationReply(reply);setMutation(null);setRemoteSelected(null);
-        // An uncertain response must never be reissued automatically.
-        if(remote){try{const value=await invoke<Listing>('sftp_list',{path:remote.path});setRemote(value);setRemotePath(value.path);}catch(e){setRemote(null);setError(errorText(e));}}
+        const localOperation=mutationSide==='local';
+        const reply=await invoke<MutationReply>(localOperation?'local_mutate':'sftp_mutate',{request:localOperation?mutation:{connectionId,...mutation}});
+        setMutationReply(reply);setMutation(null);
+        if(localOperation){
+          setLocalSelected(null);
+          if(local){try{const value=await invoke<Listing>('local_list',{path:local.path});setLocal(value);setLocalPath(value.path);}catch(e){setLocal(null);setError(errorText(e));}}
+        }else{
+          setRemoteSelected(null);
+          if(remote){try{const value=await invoke<Listing>('sftp_list',{path:remote.path});setRemote(value);setRemotePath(value.path);}catch(e){setRemote(null);setError(errorText(e));}}
+        }
       }finally{isBusy.current(false);}
     });
   }
@@ -189,7 +202,8 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
       </tr>)}</tbody></table></div>
       {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openEditor(posixJoin(listing.path,selection.name))}>{tr('Открыть в редакторе','Open in editor')}</button>}
       {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openLog(posixJoin(listing.path,selection.name))}>{tr('Наблюдать лог','Follow log')}</button>}
-      {!isLocal&&listing&&<div className="actions file-mutation-actions"><button disabled={blocked} onClick={()=>prepareMutation('mkdir')}>{tr('Новый каталог','New directory')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('move')}>{tr('Переименовать / переместить','Rename / move')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('delete')}>{tr('Удалить','Delete')}</button></div>}
+      {listing&&<div className="actions file-mutation-actions"><button disabled={blocked} onClick={()=>prepareMutation('mkdir',side)}>{tr('Новый каталог','New directory')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('move',side)}>{tr('Переименовать / переместить','Rename / move')}</button><button disabled={blocked||!selection||!['file','directory'].includes(selection.kind)} onClick={()=>prepareMutation('delete',side)}>{tr('Удалить','Delete')}</button></div>}
+      {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>prepare('remote_copy')}>{tr('Копировать внутри Debian','Copy within Debian')}</button>}
       {selection?.kind==='directory'&&<button disabled={blocked} onClick={()=>void list(isLocal?selection.path??path:posixJoin(listing?.path??path,selection.name))}>{tr('Открыть выбранный каталог','Open selected directory')}</button>}
     </section>;
   }
@@ -199,22 +213,22 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
     <p className="muted">{tr('Выберите файл и каталог назначения. Двойной щелчок открывает каталог. Передача не перезаписывает существующие файлы; ссылки не открываются автоматически.','Select a file and destination directory. Double-click opens a directory. Transfers never intentionally overwrite existing files; links are not opened automatically.')}</p>
     <div className="file-panes">{pane('local')}{pane('remote')}</div>
     <div className="actions file-actions"><button className="primary" disabled={blocked||!local||!remote||localSelected?.kind!=='file'} onClick={()=>prepare('upload')}>{tr('Загрузить на сервер →','Upload to server →')}</button><button className="primary" disabled={blocked||!local||!remote||remoteSelected?.kind!=='file'} onClick={()=>prepare('download')}>{tr('← Скачать на Windows','← Download to Windows')}</button><button disabled={blocked||!local} onClick={()=>void listLocal(local?.path)}>{tr('Обновить Windows','Refresh Windows')}</button><button disabled={blocked||!remote} onClick={()=>void listRemote(remote?.path)}>{tr('Обновить Debian','Refresh Debian')}</button></div>
-    {mutation&&<div className="transfer-plan"><h3>{mutation.operation==='mkdir'?tr('Создать каталог Debian','Create Debian directory'):mutation.operation==='move'?tr('Переименовать / переместить Debian','Rename / move on Debian'):tr('Удалить на Debian','Delete on Debian')}</h3>
+    {mutation&&<div className="transfer-plan"><h3>{mutationSide==='local'?'Windows':'Debian'} · {mutation.operation==='mkdir'?tr('Создать каталог','Create directory'):mutation.operation==='move'?tr('Переименовать / переместить','Rename / move'):tr('Удалить','Delete')}</h3>
       {mutation.source&&<p className="mono">{mutation.source}</p>}
       {mutation.operation!=='delete'&&<label>{tr('Абсолютный путь назначения','Absolute destination path')}<input value={mutation.destination??''} disabled={blocked} maxLength={4096} onChange={e=>setMutation({...mutation,destination:e.target.value,confirmed:false})}/></label>}
       {mutation.operation==='delete'&&<><p className="error">{tr('Удаление окончательное. Удаляется только выбранный обычный файл или пустой каталог, без рекурсии.','Permanent deletion. Only the selected regular file or empty directory is removed, without recursion.')}</p><label>{tr('Введите полный путь удаляемого объекта','Type the full path to delete')}<input value={mutation.deleteConfirmation??''} disabled={blocked} maxLength={4096} onChange={e=>setMutation({...mutation,deleteConfirmation:e.target.value,confirmed:false})}/></label></>}
-      <label className="check"><input type="checkbox" checked={mutation.confirmed} disabled={blocked} onChange={e=>setMutation({...mutation,confirmed:e.target.checked})}/>{tr('Подтверждаю указанную операцию на сервере.','Confirm this server operation.')}</label>
+      <label className="check"><input type="checkbox" checked={mutation.confirmed} disabled={blocked} onChange={e=>setMutation({...mutation,confirmed:e.target.checked})}/>{tr('Подтверждаю указанную файловую операцию.','Confirm this file operation.')}</label>
       <div className="actions"><button className="primary" disabled={blocked||!mutation.confirmed||(mutation.operation==='delete'?mutation.deleteConfirmation!==mutation.source:!mutation.destination||mutation.destination===mutation.source)} onClick={()=>void mutate()}>{tr('Выполнить','Execute')}</button><button disabled={blocked} onClick={()=>setMutation(null)}>{tr('Отмена','Cancel')}</button></div>
     </div>}
-    {mutationReply&&<div role="status" className="transfer-plan"><strong>{mutationReply.state==='completed'?tr('Операция подтверждена сервером','Server acknowledged operation'):tr('Результат не подтверждён. Проверьте каталог.','Outcome uncertain. Inspect directory.')}</strong><p>{mutationReply.message}</p><button onClick={()=>setMutationReply(null)}>{tr('Закрыть','Dismiss')}</button></div>}
-    {plan&&<div className="transfer-plan"><h3>{plan.direction==='upload'?tr('Загрузка','Upload'):tr('Скачивание','Download')}</h3>
-      <label>{tr('Windows — полный путь к файлу','Windows — full file path')}<input value={plan.localPath} disabled={blocked||plan.direction==='upload'} onChange={e=>{setPlan({...plan,localPath:e.target.value});setConfirmed(false);}} maxLength={4096}/></label>
-      <label>{tr('Debian — полный путь к файлу','Debian — full file path')}<input value={plan.remotePath} disabled={blocked||plan.direction==='download'} onChange={e=>{setPlan({...plan,remotePath:e.target.value});setConfirmed(false);}} maxLength={4096}/></label>
+    {mutationReply&&<div role="status" className="transfer-plan"><strong>{mutationReply.state==='completed'?tr('Операция подтверждена','Operation acknowledged'):tr('Результат не подтверждён. Проверьте каталог.','Outcome uncertain. Inspect directory.')}</strong><p>{mutationReply.message}</p><button onClick={()=>setMutationReply(null)}>{tr('Закрыть','Dismiss')}</button></div>}
+    {plan&&<div className="transfer-plan"><h3>{plan.direction==='remote_copy'?tr('Копирование внутри Debian','Copy within Debian'):plan.direction==='upload'?tr('Загрузка','Upload'):tr('Скачивание','Download')}</h3>
+      {plan.direction==='remote_copy'?<><label>{tr('Debian — исходный файл','Debian — source file')}<input value={plan.remoteSource??''} readOnly/></label><p className="muted">{tr('Данные передаются через память клиента, без записи на диск Windows. SHA-256 проверяется перед публикацией; после 100% может идти проверка.','Data streams through client memory without Windows disk staging. SHA-256 is verified before publication; verification may continue after 100%.')}</p></>:<label>{tr('Windows — полный путь к файлу','Windows — full file path')}<input value={plan.localPath} disabled={blocked||plan.direction==='upload'} onChange={e=>{setPlan({...plan,localPath:e.target.value});setConfirmed(false);}} maxLength={4096}/></label>}
+      <label>{tr('Debian — путь назначения / источника','Debian — destination / source path')}<input value={plan.remotePath} disabled={blocked||plan.direction==='download'} onChange={e=>{setPlan({...plan,remotePath:e.target.value});setConfirmed(false);}} maxLength={4096}/></label>
       <label className="check"><input type="checkbox" checked={confirmed} disabled={blocked} onChange={e=>setConfirmed(e.target.checked)}/>{tr('Подтверждаю направление и оба пути. Перезапись запрещена.','Confirm direction and both paths. Overwrite is disabled.')}</label>
       <div className="actions"><button className="primary" disabled={blocked||!confirmed} onClick={()=>void start()}>{tr('Начать передачу','Start transfer')}</button><button disabled={blocked||!confirmed||queue.length>=MAX_QUEUE} onClick={addToQueue}>{tr('Добавить в очередь','Add to queue')}</button><button disabled={blocked} onClick={invalidate}>{tr('Закрыть','Close')}</button></div>
     </div>}
     {(queue.length>0||queueRunning)&&<div className="transfer-plan"><div className="job-line"><h3>{tr('Очередь передачи','Transfer queue')} · {queue.length}/{MAX_QUEUE}</h3>{queueRunning&&<span>{queueDone}/{queueTotal}</span>}</div>
-      <div className="table-scroll"><table><thead><tr><th>{tr('Направление','Direction')}</th><th>Windows</th><th>Debian</th><th/></tr></thead><tbody>{queue.map((item,i)=><tr key={i}><td>{item.direction==='upload'?'→':'←'}</td><td className="mono">{item.localPath}</td><td className="mono">{item.remotePath}</td><td><button disabled={blocked} onClick={()=>{setQueue(q=>q.filter((_,j)=>j!==i));setQueueConfirmed(false);}}>×</button></td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table><thead><tr><th>{tr('Направление','Direction')}</th><th>{tr('Источник','Source')}</th><th>{tr('Назначение','Destination')}</th><th/></tr></thead><tbody>{queue.map((item,i)=><tr key={i}><td>{item.direction==='remote_copy'?'Debian → Debian':item.direction==='upload'?'Windows → Debian':'Debian → Windows'}</td><td className="mono">{item.direction==='remote_copy'?item.remoteSource:item.direction==='upload'?item.localPath:item.remotePath}</td><td className="mono">{item.direction==='download'?item.localPath:item.remotePath}</td><td><button disabled={blocked} onClick={()=>{setQueue(q=>q.filter((_,j)=>j!==i));setQueueConfirmed(false);}}>×</button></td></tr>)}</tbody></table></div>
       <p className="muted">{tr('Файлы передаются по очереди. При ошибке, отмене или предупреждении об очистке очередь останавливается. Повтор только вручную после проверки.','Transfers run sequentially. Errors, cancellation or cleanup warnings stop the queue. Retry manually after inspection.')}</p>
       <label className="check"><input type="checkbox" checked={queueConfirmed} disabled={blocked} onChange={e=>setQueueConfirmed(e.target.checked)}/>{tr('Подтверждаю все пути и направления очереди.','Confirm all queued paths and directions.')}</label>
       <div className="actions"><button className="primary" disabled={blocked||!queueConfirmed||!queue.length} onClick={()=>void startQueue()}>{tr('Запустить очередь','Start queue')}</button><button disabled={blocked} onClick={()=>{setQueue([]);setQueueConfirmed(false);}}>{tr('Очистить','Clear')}</button><button disabled={!queueRunning} onClick={()=>void cancel()}>{tr('Остановить очередь','Stop queue')}</button></div>

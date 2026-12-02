@@ -49,3 +49,5 @@ RM-03: remote mkdir, rename/move and nonrecursive deletion source added. No root
 RM-03/R04: remote mutation UI, explicit confirmation, and bounded sequential transfer queue (32). Queue only within current session, stop on failure/cancel, no resume or persistence. Local mutations and same-side copy pending.
 
 RM-03/R04: Windows local mutation backend and same-server SFTP file copy added; explicit confirmation, local metadata checks, no overwrite or recursion, SHA256 copy read-back. Cross-volume local move, local copy, recursive copy and resume pending. Source only.
+
+RM-03/R04 UI: mkdir/move/delete in either pane, same-server file copy directly or queued. Remote bytes traverse client memory, no local disk staging. No recursive operations, resume or local file copy. Unbuilt.

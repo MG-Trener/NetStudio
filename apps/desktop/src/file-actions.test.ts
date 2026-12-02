@@ -5,6 +5,15 @@ describe('file operation plans',()=>{
     expect(makeMutation('delete','/tmp',{name:'a.txt',kind:'file',size:3,modified:100})).toEqual({operation:'delete',source:'/tmp/a.txt',destination:null,expectedKind:'file',expectedSize:3,expectedModified:100,confirmed:false,deleteConfirmation:''});
     expect(makeMutation('mkdir','/',null)?.destination).toBe('/new-directory');
   });
+  it('uses Windows paths for local mutation',()=>{
+    expect(makeMutation('mkdir','C:\\',null,'local')?.destination).toBe('C:\\new-directory');
+    expect(makeMutation('delete','C:\\Temp',{name:'a.txt',kind:'file',size:3,modified:100},'local')?.source).toBe('C:\\Temp\\a.txt');
+  });
+  it('distinguishes remote copy sources',()=>{
+    const p:TransferPlan={direction:'remote_copy',localPath:'',remotePath:'/tmp/b',remoteSource:'/tmp/a'};
+    expect(enqueue([p],p)).toBeNull();
+    expect(enqueue([p],{...p,remoteSource:'/tmp/c'})?.length).toBe(2);
+  });
   it('refuses symlinks and missing metadata',()=>{
     expect(makeMutation('delete','/tmp',{name:'a',kind:'symlink',size:0,modified:1})).toBeNull();
     expect(makeMutation('move','/tmp',{name:'a',kind:'file',size:1})).toBeNull();
