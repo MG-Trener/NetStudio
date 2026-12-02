@@ -4,6 +4,7 @@ import {errorText} from './ipc';
 import {profileApi,type SshProfile} from './ssh-profiles';
 import {knownKey,observedKey,validEndpoint,sshError,type HostKey} from './ssh-connect-model';
 import {SshTerminal} from './ssh-terminal';
+import {RemoteMonitor} from './remote-monitor';
 import type {TerminalSettings} from './terminal-settings';
 import {FileManager} from './file-manager';
 import {RemoteEditor} from './remote-editor';
@@ -33,13 +34,14 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
   const visibleRef=useRef(visible);
   visibleRef.current=visible;
   const [info,setInfo]=useState<Info|null>(null);
-  const [mode,setMode]=useState<'files'|'terminal'|'preview'|'editor'|'search'|'logs'>('files');
+  const [mode,setMode]=useState<'files'|'terminal'|'preview'|'editor'|'search'|'logs'|'monitor'>('files');
   const [terminalVisited,setTerminalVisited]=useState(false);
   const [transferBusy,setTransferBusy]=useState(false);
   const [editorBusy,setEditorBusy]=useState(false);
   const [editorDirty,setEditorDirty]=useState(false);
   const [editorPath,setEditorPath]=useState('');
   const [searchBusy,setSearchBusy]=useState(false);
+  const [monitorBusy,setMonitorBusy]=useState(false);
   const [logPath,setLogPath]=useState('');
   const [path,setPath]=useState('/');
   const [listing,setListing]=useState<Listing|null>(null);
@@ -130,10 +132,10 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
     });
   }
   function connectedSession(connected:Info){
-    setInfo(connected);onConnectionChange(connected);setTransferBusy(false);setEditorBusy(false);setEditorDirty(false);setEditorPath('');setSearchBusy(false);setLogPath('');setMode('files');setTerminalVisited(false);setListing(null);setPreview(null);
+    setInfo(connected);onConnectionChange(connected);setTransferBusy(false);setEditorBusy(false);setEditorDirty(false);setEditorPath('');setSearchBusy(false);setMonitorBusy(false);setLogPath('');setMode('files');setTerminalVisited(false);setListing(null);setPreview(null);
   }
   async function disconnect(){
-    if(!info||transferBusy||editorBusy||editorDirty||searchBusy)return;
+    if(!info||transferBusy||editorBusy||editorDirty||searchBusy||monitorBusy)return;
     setDisconnecting(true);
     try{await operation(async()=>{await invoke('ssh_disconnect',{connectionId:info.id});setInfo(null);onConnectionChange(null);setTerminalVisited(false);setPassword('');setObserved(null);setListing(null);setPreview(null);});}finally{setDisconnecting(false);}
   }
@@ -177,15 +179,16 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
       {pin&&!selectedProfile&&<div className="remote-pin" role="alert"><strong>{tr('Первое подключение: подтвердите ключ сервера','First connection: confirm server key')}</strong><p>{host.trim()}:{port}</p><code>{pin}</code><p>{tr('Сверьте отпечаток с доверенным источником (администратор или консоль сервера). Аутентификация ещё не выполнялась.','Compare the fingerprint with a trusted source (administrator or server console). Authentication has not started.')}</p><div className="actions"><button type="button" className="primary" disabled={pending||!credentialReady} onClick={()=>void connect(true)}>{tr('Ключ проверен — подключиться','Key verified — connect')}</button><button type="button" disabled={pending} onClick={()=>{setObserved(null);setPassword('');clearKey();}}>{tr('Отмена','Cancel')}</button></div></div>}
       </form>
     </div>:<>
-      <div className="remote-session"><div><strong>{info.username}@{info.host}:{info.port}</strong><small>{info.fingerprint}</small></div><button disabled={pending||transferBusy||editorBusy||editorDirty||searchBusy} onClick={()=>void disconnect()}>{tr('Отключиться','Disconnect')}</button></div>
-      <div className="diag-tabs"><button className={mode==='files'?'selected':''} disabled={editorBusy||searchBusy} onClick={()=>setMode('files')}>{tr('Файлы SFTP','SFTP files')}</button><button className={mode==='preview'?'selected':''} disabled={transferBusy||editorBusy||searchBusy} onClick={()=>setMode('preview')}>{tr('Просмотр файлов','File preview')}</button><button className={mode==='terminal'?'selected':''} disabled={disconnecting} onClick={()=>{setTerminalVisited(true);setMode('terminal');}}>{tr('Терминал SSH','SSH terminal')}</button><button className={mode==='editor'?'selected':''} disabled={transferBusy||searchBusy} onClick={()=>setMode('editor')}>{tr('Редактор файлов','File editor')}{editorDirty?' *':''}</button><button className={mode==='search'?'selected':''} disabled={transferBusy||editorBusy} onClick={()=>setMode('search')}>{tr('Поиск файлов','File search')}</button><button className={mode==='logs'?'selected':''} disabled={transferBusy||editorBusy||searchBusy} onClick={()=>setMode('logs')}>{tr('Логи','Logs')}</button></div>
+      <div className="remote-session"><div><strong>{info.username}@{info.host}:{info.port}</strong><small>{info.fingerprint}</small></div><button disabled={pending||transferBusy||editorBusy||editorDirty||searchBusy||monitorBusy} onClick={()=>void disconnect()}>{tr('Отключиться','Disconnect')}</button></div>
+      <div className="diag-tabs"><button className={mode==='files'?'selected':''} disabled={editorBusy||searchBusy} onClick={()=>setMode('files')}>{tr('Файлы SFTP','SFTP files')}</button><button className={mode==='preview'?'selected':''} disabled={transferBusy||editorBusy||searchBusy||monitorBusy} onClick={()=>setMode('preview')}>{tr('Просмотр файлов','File preview')}</button><button className={mode==='terminal'?'selected':''} disabled={disconnecting} onClick={()=>{setTerminalVisited(true);setMode('terminal');}}>{tr('Терминал SSH','SSH terminal')}</button><button className={mode==='editor'?'selected':''} disabled={transferBusy||searchBusy} onClick={()=>setMode('editor')}>{tr('Редактор файлов','File editor')}{editorDirty?' *':''}</button><button className={mode==='search'?'selected':''} disabled={transferBusy||editorBusy} onClick={()=>setMode('search')}>{tr('Поиск файлов','File search')}</button><button className={mode==='logs'?'selected':''} disabled={transferBusy||editorBusy||searchBusy} onClick={()=>setMode('logs')}>{tr('Логи','Logs')}</button><button className={mode==='monitor'?'selected':''} disabled={disconnecting} onClick={()=>setMode('monitor')}>{tr('Мониторинг','Monitor')}</button></div>
       {(transferBusy||editorBusy||searchBusy)&&mode==='terminal'&&<p className="muted" role="status">{tr('Файловая операция выполняется независимо от терминала.','A file operation is running independently of the terminal.')}</p>}
       {editorDirty&&<p className="muted">{tr('Перед отключением сохраните или отбросьте черновик редактора.','Save or discard the editor draft before disconnecting.')}</p>}
       {terminalVisited&&<div hidden={mode!=='terminal'}><SshTerminal connectionId={info.id} visible={visible&&mode==='terminal'} busy={disconnecting} tr={tr} settings={terminalSettings}/></div>}
-      <div hidden={mode!=='files'}><FileManager key={info.id} connectionId={info.id} busy={pending||editorBusy||searchBusy} onBusy={setTransferBusy} openEditor={openEditor} openLog={target=>{setLogPath(target);setMode('logs');}} tr={tr}/></div>
-      <div hidden={mode!=='editor'}><RemoteEditor key={info.id} connectionId={info.id} requestedPath={editorPath} busy={pending||transferBusy||searchBusy} onBusy={setEditorBusy} onDirty={setEditorDirty} tr={tr}/></div>
-      <div hidden={mode!=='search'}><RemoteSearch key={info.id} connectionId={info.id} busy={pending||transferBusy||editorBusy} onBusy={setSearchBusy} openEditor={openEditor} tr={tr}/></div>
-      <div hidden={mode!=='logs'}><RemoteLog key={info.id} connectionId={info.id} visible={visible&&mode==='logs'} busy={pending||transferBusy||editorBusy||searchBusy} requestedPath={logPath} tr={tr}/></div>
+      <div hidden={mode!=='files'}><FileManager key={info.id} connectionId={info.id} busy={pending||editorBusy||searchBusy||monitorBusy} onBusy={setTransferBusy} openEditor={openEditor} openLog={target=>{setLogPath(target);setMode('logs');}} tr={tr}/></div>
+      <div hidden={mode!=='editor'}><RemoteEditor key={info.id} connectionId={info.id} requestedPath={editorPath} busy={pending||transferBusy||searchBusy||monitorBusy} onBusy={setEditorBusy} onDirty={setEditorDirty} tr={tr}/></div>
+      <div hidden={mode!=='search'}><RemoteSearch key={info.id} connectionId={info.id} busy={pending||transferBusy||editorBusy||monitorBusy} onBusy={setSearchBusy} openEditor={openEditor} tr={tr}/></div>
+      <div hidden={mode!=='logs'}><RemoteLog key={info.id} connectionId={info.id} visible={visible&&mode==='logs'} busy={pending||transferBusy||editorBusy||searchBusy||monitorBusy} requestedPath={logPath} tr={tr}/></div>
+      <div hidden={mode!=='monitor'}><RemoteMonitor key={info.id} connectionId={info.id} visible={visible&&mode==='monitor'} busy={pending||disconnecting||transferBusy||editorBusy||searchBusy} onBusy={setMonitorBusy} tr={tr}/></div>
       <div hidden={mode!=='preview'}>
       <div className="form-row"><button disabled={pending} onClick={()=>void list(parent())}>↑</button><label>{tr('Удалённый каталог','Remote directory')}<input value={path} disabled={pending} onChange={e=>setPath(e.target.value)} maxLength={4096}/></label><button className="primary" disabled={pending} onClick={()=>void list()}>{tr('Открыть','Open')}</button></div>
       <div className={'remote-browser'+(preview?' has-preview':' compact-browser')}><div><input aria-label={tr('Фильтр файлов','File filter')} value={query} onChange={e=>setQuery(e.target.value)} placeholder={tr('Фильтр по имени','Filter by name')}/>
