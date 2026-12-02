@@ -2,7 +2,7 @@ import {useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 type QueryResult={state:string;output:string|null};
-type Inventory={availability:string;captureMode:string;help:QueryResult;status:QueryResult;filters:QueryResult;components:QueryResult};
+type Inventory={availability:string;captureMode:string;help:QueryResult;status:QueryResult;filters:QueryResult;components:QueryResult;counters:QueryResult};
 type Props={ready:boolean;tr:(ru:string,en:string)=>string};
 export function PktmonPanel({ready,tr}:Props){
   const [data,setData]=useState<Inventory|null>(null);
@@ -27,13 +27,14 @@ export function PktmonPanel({ready,tr}:Props){
     {title:tr('Состояние захвата','Capture status'),result:data.status},
     {title:tr('Настроенные фильтры','Configured filters'),result:data.filters},
     {title:tr('Сетевые компоненты','Network components'),result:data.components},
+    {title:tr('Счётчики пакетов и потерь','Packet and drop counters'),result:data.counters},
     {title:tr('Справка установленной версии','Installed command help'),result:data.help}
   ]:[];
   return <section className="panel">
     <h2>{tr('Анализ пакетов — Pktmon','Packet Analyzer — Pktmon')}</h2>
     <p className="muted">{tr('Штатный Packet Monitor Windows. Npcap не требуется. Текущий режим — только чтение системной информации.','Native Windows Packet Monitor. Npcap is not required. Current mode is read-only system inventory.')}</p>
     <div className="actions"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{pending?tr('Проверка…','Checking…'):tr('Проверить Pktmon','Check Pktmon')}</button></div>
-    {pending&&<p role="status">{tr('Чтение справки, состояния, фильтров и компонентов. Захват не запускается.','Reading help, status, filters and components. No capture is started.')}</p>}
+    {pending&&<p role="status">{tr('Чтение справки, состояния, фильтров, компонентов и счётчиков. Захват не запускается.','Reading help, status, filters, components and counters. No capture is started.')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {data&&<><p><strong>Pktmon:</strong> {label(data.availability)} · {tr('Захват недоступен в текущей реализации','Capture unavailable in this implementation')}</p>
       <p className="muted">{tr('Вывод команд показан в исходном виде. Ошибка чтения не означает, что захват остановлен или фильтров нет.','Command output is displayed as received. Read failure does not mean capture is stopped or filters are empty.')}</p>
