@@ -59,6 +59,7 @@ fn allowed(s: &str) -> bool {
             | "pktmon_inventory"
             | "pktmon_prepare"
             | "capture_parse"
+            | "capture_lab_analyze"
             | "capture_convert_etl"
             | "firewall_inventory"
             | "firewall_plan"
