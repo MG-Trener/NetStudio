@@ -2,10 +2,11 @@ import {useEffect,useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {downloadPath,uploadable,fileSize,type LocalEntry,type LocalListing} from './ftp-files';
+import {enqueueTransfer,transferMetrics,MAX_FTP_QUEUE,type TransferPlan,type TransferProgress} from './ftp-queue';
 
 type Entry={name:string;kind:'file'|'directory'|'other';size:number|null};
 type Reply={state:string;connected:boolean;directory:string|null;entries:Entry[];rawListing:string|null;limited:boolean;transferred:number|null;uniqueName:string|null};
-type Request={action:'connect';host:string;port:number;username:string;password:string;authorized:boolean;cleartext:boolean}|{action:'list'|'disconnect'}|{action:'cwd';path:string}|{action:'download';path:string;destination:string}|{action:'upload_local';source:string;expectedSize:number;expectedModified:number};
+type Request={action:'connect';host:string;port:number;username:string;password:string;authorized:boolean;cleartext:boolean}|{action:'list'|'disconnect'}|{action:'cwd';path:string}|TransferPlan;
 type FtpProfile={id:string;name:string;host:string;port:number;username:string;rememberPassword:boolean};
 type PasswordMode='keep'|'replace'|'remove';
 type SavedRequest={action:'connect_saved';id:string;authorized:boolean;cleartext:boolean;password:string|null};
@@ -37,6 +38,15 @@ export function FtpPanel({visible,ready,tr}:Props){
   const [localError,setLocalError]=useState('');
   const localGate=useRef(false);
   const drag=useRef<{side:'local';row:LocalEntry}|{side:'remote';row:Entry}|null>(null);
+  const [queue,setQueue]=useState<TransferPlan[]>([]);
+  const queueRef=useRef<TransferPlan[]>([]);
+  const [batchRunning,setBatchRunning]=useState(false);
+  const batchGate=useRef(false);
+  const batchStop=useRef(false);
+  const [batchStatus,setBatchStatus]=useState('');
+  const [transferId,setTransferId]=useState<string|null>(null);
+  const [progress,setProgress]=useState<TransferProgress|null>(null);
+  const [progressError,setProgressError]=useState('');
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
@@ -45,9 +55,66 @@ export function FtpPanel({visible,ready,tr}:Props){
   const cancelRequested=useRef(false);
   const sentToBackend=useRef(false);
   const portValid=/^\d+$/.test(port)&&Number(port)>=1&&Number(port)<=65535;
-  const blocked=pending||localPending||sitesPending;
+  const blocked=pending||localPending||sitesPending||batchRunning;
+  const remoteNavBlocked=blocked||queue.length>0;
+  const metrics=progress?transferMetrics(progress):null;
+  function replaceQueue(value:TransferPlan[]){queueRef.current=value;setQueue(value);}
+  function plan(direction:'upload'|'download'):TransferPlan|null{
+    const expectedDirectory=listing?.directory;
+    if(!expectedDirectory||!connected)return null;
+    const transferId=crypto.randomUUID();
+    if(direction==='upload'&&uploadable(localSelected))return {action:'upload_local',source:localSelected.path,expectedSize:localSelected.size,expectedModified:localSelected.modified,expectedDirectory,transferId};
+    if(direction==='download'&&path&&destination)return {action:'download',path,destination,expectedDirectory,transferId};
+    return null;
+  }
+  function queueSelected(direction:'upload'|'download'){
+    if(blocked||batchGate.current)return;
+    const item=plan(direction);
+    if(!item)return;
+    const next=enqueueTransfer(queueRef.current,item);
+    if(!next){setBatchStatus(tr('Очередь заполнена, каталог отличается или файл уже добавлен.','Queue is full, directory differs or file is already queued.'));return;}
+    replaceQueue(next);setBatchStatus('');
+  }
+  async function startOne(direction:'upload'|'download'){
+    if(blocked||batchGate.current||queueRef.current.length)return;
+    const item=plan(direction);
+    if(item)await run(()=>item);
+  }
+  async function startQueue(){
+    if(blocked||running.current||batchGate.current||!connected||!queueRef.current.length)return;
+    batchGate.current=true;batchStop.current=false;setBatchRunning(true);setBatchStatus('');
+    const count=queueRef.current.length;
+    let completed=0;
+    try{
+      while(queueRef.current.length&&!batchStop.current){
+        const item=queueRef.current[0];
+        const ok=await run(()=>item,true);
+        if(!ok)break;
+        completed++;
+        replaceQueue(queueRef.current.slice(1));
+      }
+    }finally{
+      const skipped=count-completed;
+      // Never auto-retry a failed/uncertain item, or carry plans into another session.
+      replaceQueue([]);
+      batchGate.current=false;setBatchRunning(false);
+      setBatchStatus(tr('Очередь: завершено ','Queue: completed ')+completed+'/'+count+(skipped?' · '+tr('Остальные сняты с очереди; проверьте результат прерванной операции.','Remaining items removed; inspect interrupted operation outcome.'):''));
+    }
+  }
+  useEffect(()=>{
+    if(!transferId||!pending)return;
+    let disposed=false;
+    let timer:number|undefined;
+    async function poll(){
+      try{const value=await invoke<TransferProgress|null>('ftp_transfer_progress');if(!disposed&&value?.id===transferId){setProgress(value);setProgressError('');}}
+      catch(e){if(!disposed)setProgressError(errorText(e));}
+      finally{if(!disposed)timer=window.setTimeout(()=>void poll(),350);}
+    }
+    void poll();
+    return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
+  },[transferId,pending]);
   async function listLocal(target?:string){
-    if(!ready||localGate.current||running.current||sitesGate.current)return;
+    if(!ready||localGate.current||running.current||sitesGate.current||batchGate.current)return;
     localGate.current=true;setLocalPending(true);setLocalError('');
     try{
       const dir=target??await invoke<string>('local_home');
@@ -119,34 +186,40 @@ export function FtpPanel({visible,ready,tr}:Props){
     catch(e){setSitesError(errorText(e));}
     finally{try{await refreshSites();}catch(e){setSitesError(errorText(e));}sitesGate.current=false;setSitesPending(false);}
   }
-  async function run(make:()=>Request|SavedRequest|Promise<Request|SavedRequest>){
-    if(!ready||running.current||sitesGate.current||localGate.current)return;
+  async function run(make:()=>Request|SavedRequest|Promise<Request|SavedRequest>,inBatch=false):Promise<boolean>{
+    if(!ready||running.current||sitesGate.current||localGate.current||(batchGate.current&&!inBatch))return false;
     running.current=true;cancelRequested.current=false;sentToBackend.current=false;setPending(true);setError('');setNotice('');
     let sent=false;
+    let activeId:string|null=null;
     try{
       const request=await make();
-      if(cancelRequested.current){setNotice(tr('Операция отменена до передачи данных.','Operation cancelled before transfer.'));return;}
+      if(cancelRequested.current){setNotice(tr('Операция отменена до передачи данных.','Operation cancelled before transfer.'));return false;}
+      if(request.action==='download'||request.action==='upload_local'){activeId=request.transferId;setTransferId(activeId);setProgress(null);setProgressError('');}
       sent=true;sentToBackend.current=true;
       const result=request.action==='connect_saved'?await invoke<Reply>('ftp_connect_saved',{id:request.id,authorized:request.authorized,cleartext:request.cleartext,password:request.password}):await invoke<Reply>('ftp_action',{request});
       setConnected(result.connected);
       if(request.action==='connect'||request.action==='connect_saved'||request.action==='list'||request.action==='cwd'){
         setListing(result);setPath('');setDestination('');setQuery('');
       }else if(request.action==='disconnect'){
-        setListing(null);setPath('');setLocalSelected(null);setDestination('');setConsent(false);drag.current=null;
+        setListing(null);setPath('');setLocalSelected(null);setDestination('');setConsent(false);drag.current=null;replaceQueue([]);
       }else if(request.action==='download'){
         setNotice(tr('Файл сохранён без перезаписи. Байт: ','File saved without replacement. Bytes: ')+(result.transferred??0));
       }else{
         setNotice(tr('Загрузка завершена. Байт: ','Upload completed. Bytes: ')+(result.transferred??0)+' · '+(result.uniqueName??tr('Имя назначено сервером; обновите каталог.','Server assigned the name; refresh directory.')));
         setLocalSelected(null);
       }
+      return result.connected;
     }catch(e){
       setError(errorText(e));
-      if(sent){setConnected(false);setListing(null);setConsent(false);}
+      if(sent){setConnected(false);setListing(null);setConsent(false);if(!inBatch)replaceQueue([]);}
+      return false;
     }finally{
+      if(activeId){try{const value=await invoke<TransferProgress|null>('ftp_transfer_progress');if(value?.id===activeId){setProgress(value);setProgressError('');}}catch(e){setProgressError(errorText(e));}}
       setPassword('');setPending(false);running.current=false;sentToBackend.current=false;
     }
   }
   function cancel(){
+    batchStop.current=true;
     cancelRequested.current=true;
     if(sentToBackend.current)void invoke('ftp_cancel').catch(e=>setError(errorText(e)));
   }
@@ -173,13 +246,16 @@ export function FtpPanel({visible,ready,tr}:Props){
       <label className="check"><input type="checkbox" checked={consent} disabled={pending||connected||sitesPending} onChange={e=>setConsent(e.target.checked)}/>{tr('Сервер разрешён для работы, понимаю риск незашифрованного FTP','I am authorized to access this server and accept unencrypted FTP risk')}</label>
       <div className="actions">
         <button className="primary" disabled={!ready||pending||sitesPending||connected||!host.trim()||!portValid||!username||!consent}>{tr('Подключиться','Connect')}</button>
-        <button type="button" disabled={!connected||pending} onClick={()=>void run(()=>({action:'disconnect'}))}>{tr('Отключиться','Disconnect')}</button>
-        <button type="button" disabled={!pending} onClick={cancel}>{tr('Отменить операцию','Cancel operation')}</button>
+        <button type="button" disabled={!connected||blocked} onClick={()=>void run(()=>({action:'disconnect'}))}>{tr('Отключиться','Disconnect')}</button>
+        <button type="button" disabled={!pending&&!batchRunning} onClick={cancel}>{tr('Отменить операцию','Cancel operation')}</button>
       </div>
     </form>
     <p role="status">{pending?tr('Операция выполняется…','Working…'):connected?tr('FTP подключён · пассивный режим','FTP connected · passive mode'):tr('Нет подключения','Disconnected')}</p>
     {error&&<p className="error" role="alert">{error} {tr('При ошибке соединение закрывается; проверьте результат передачи перед повтором.','Errors close the session; verify transfer outcome before retrying.')}</p>}
     {notice&&<p role="status">{notice}</p>}
+    {batchStatus&&<p role="status">{batchStatus}</p>}
+    {progress&&metrics&&<div className="transfer-plan"><h3>{tr('Ход передачи','Transfer progress')} · {progress.state}</h3><progress max={100} value={metrics.percent??undefined}/><p>{fileSize(progress.bytes)} / {progress.total===null?tr('размер неизвестен','size unknown'):fileSize(progress.total)}{metrics.percent!==null?' · '+metrics.percent.toFixed(1)+'%':''} · {tr('Средняя скорость','Average speed')}: {fileSize(Math.round(metrics.speed))}/s · {tr('Осталось (оценка)','ETA (estimate)')}: {metrics.eta===null?'—':metrics.eta+' s'}</p>{progress.state==='running'&&metrics.percent===100&&<p className="muted">{tr('Ожидание подтверждения и публикации файла…','Waiting for confirmation and file publication…')}</p>}{progress.cleanupWarning&&<p className="error">{tr('Очистка временного файла не подтверждена. Проверьте каталог назначения.','Temporary file cleanup not confirmed. Inspect the destination directory.')}</p>}</div>}
+    {progressError&&<p className="error" role="alert">{progressError}</p>}
     {connected&&<section className="file-manager">
       <p className="muted">{tr('Выберите файл и каталог назначения. Перетащите файл между панелями для выбора направления или используйте кнопки передачи. Передача начнётся только после нажатия кнопки.','Select a file and destination directory. Drag between panes to choose a direction or use the transfer buttons. Transfer starts only when you click a button.')}</p>
       <div className="file-panes">
@@ -199,11 +275,11 @@ export function FtpPanel({visible,ready,tr}:Props){
         <section className="file-pane" onDragOver={e=>{if(drag.current?.side==='local'&&!blocked){e.preventDefault();e.dataTransfer.dropEffect='copy';}}} onDrop={e=>{e.preventDefault();dropTo('remote');}}>
           <h3>FTP · {host}:{port}</h3>
           <p className="mono">{listing?.directory??tr('Путь не определён','Path unavailable')}</p>
-          <div className="actions"><button disabled={blocked} onClick={()=>void run(()=>({action:'cwd',path:'..'}))}>↑ {tr('Вверх','Up')}</button><button disabled={blocked} onClick={()=>void run(()=>({action:'list'}))}>{tr('Обновить','Refresh')}</button></div>
+          <div className="actions"><button disabled={remoteNavBlocked} onClick={()=>void run(()=>({action:'cwd',path:'..'}))}>↑ {tr('Вверх','Up')}</button><button disabled={blocked} onClick={()=>void run(()=>({action:'list'}))}>{tr('Обновить','Refresh')}</button></div>
           <label>{tr('Поиск в каталоге','Filter directory')}<input value={query} maxLength={128} onChange={e=>setQuery(e.target.value)}/></label>
           {listing?.limited&&<p className="muted">{tr('Список ограничен или содержит неподдерживаемые имена.','Listing is limited or contains unsupported names.')}</p>}
-          {listing?.rawListing!=null?<><p className="muted">{tr('Сервер не поддерживает MLSD. Показан исходный LIST; введите путь вручную.','Server does not support MLSD. Raw LIST is shown; enter path manually.')}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{listing.rawListing}</pre></>:<div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i} className={path===row.name?'file-selected':''} draggable={!blocked&&row.kind==='file'} onDragStart={e=>{if(blocked||row.kind!=='file'){e.preventDefault();return;}drag.current={side:'remote',row};e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-netstudio-ftp','remote');}} onDragEnd={()=>{drag.current=null;}}><td><button className="remote-file" disabled={blocked||row.kind==='other'} onClick={()=>row.kind==='directory'?void run(()=>({action:'cwd',path:row.name})):selectRemote(row)}>{row.kind==='directory'?'▱ ':'· '}{row.name}</button></td><td>{row.kind==='directory'?tr('Папка','Folder'):row.kind==='file'?tr('Файл','File'):tr('Другое','Other')}</td><td>{fileSize(row.size)}</td></tr>)}</tbody></table></div>}
-          <div className="form-row"><label>{tr('Удалённый путь','Remote path')}<input value={path} maxLength={2048} disabled={blocked} onChange={e=>{setPath(e.target.value);setDestination('');}}/></label><button disabled={!path||blocked} onClick={()=>void run(()=>({action:'cwd',path}))}>{tr('Открыть каталог','Open directory')}</button></div>
+          {listing?.rawListing!=null?<><p className="muted">{tr('Сервер не поддерживает MLSD. Показан исходный LIST; введите путь вручную.','Server does not support MLSD. Raw LIST is shown; enter path manually.')}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{listing.rawListing}</pre></>:<div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i} className={path===row.name?'file-selected':''} draggable={!blocked&&row.kind==='file'} onDragStart={e=>{if(blocked||row.kind!=='file'){e.preventDefault();return;}drag.current={side:'remote',row};e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-netstudio-ftp','remote');}} onDragEnd={()=>{drag.current=null;}}><td><button className="remote-file" disabled={blocked||row.kind==='other'||(row.kind==='directory'&&remoteNavBlocked)} onClick={()=>row.kind==='directory'?void run(()=>({action:'cwd',path:row.name})):selectRemote(row)}>{row.kind==='directory'?'▱ ':'· '}{row.name}</button></td><td>{row.kind==='directory'?tr('Папка','Folder'):row.kind==='file'?tr('Файл','File'):tr('Другое','Other')}</td><td>{fileSize(row.size)}</td></tr>)}</tbody></table></div>}
+          <div className="form-row"><label>{tr('Удалённый путь','Remote path')}<input value={path} maxLength={2048} disabled={blocked} onChange={e=>{setPath(e.target.value);setDestination('');}}/></label><button disabled={!path||remoteNavBlocked} onClick={()=>void run(()=>({action:'cwd',path}))}>{tr('Открыть каталог','Open directory')}</button></div>
         </section>
       </div>
       <div className="transfer-plan">
@@ -211,8 +287,13 @@ export function FtpPanel({visible,ready,tr}:Props){
         <p className="mono">{tr('Windows — источник','Windows — source')}: {localSelected?.path??'—'}</p>
         <p className="mono">{tr('FTP — источник','FTP — source')}: {path||'—'}</p>
         <label>{tr('Полный локальный путь назначения','Full local destination path')}<input value={destination} maxLength={4096} disabled={blocked} onChange={e=>setDestination(e.target.value)}/></label>
-        <p className="muted">{tr('До 8 МиБ на файл. Скачивание не перезаписывает файлы Windows. Загрузка STOU создаёт уникальное имя на сервере. Ссылки и папки не передаются.','Up to 8 MiB per file. Downloads never replace Windows files. STOU uploads create a unique server name. Links and folders are not transferred.')}</p>
-        <div className="actions"><button className="primary" disabled={blocked||!uploadable(localSelected)||!listing} onClick={()=>{if(uploadable(localSelected))void run(()=>({action:'upload_local',source:localSelected.path,expectedSize:localSelected.size,expectedModified:localSelected.modified}));}}>{tr('Загрузить →','Upload →')}</button><button className="primary" disabled={blocked||!path||!destination} onClick={()=>void run(()=>({action:'download',path,destination}))}>{tr('← Скачать','← Download')}</button></div>
+        <p className="muted">{tr('До 1 ГиБ на файл. Скачивание не перезаписывает файлы Windows. Загрузка STOU создаёт уникальное имя на сервере. Ссылки и папки не передаются.','Up to 1 GiB per file. Downloads never replace Windows files. STOU uploads create a unique server name. Links and folders are not transferred.')}</p>
+        <div className="actions"><button className="primary" disabled={blocked||queue.length>0||!uploadable(localSelected)||!listing?.directory} onClick={()=>void startOne('upload')}>{tr('Загрузить →','Upload →')}</button><button className="primary" disabled={blocked||queue.length>0||!path||!destination||!listing?.directory} onClick={()=>void startOne('download')}>{tr('← Скачать','← Download')}</button><button disabled={blocked||queue.length>=MAX_FTP_QUEUE||!uploadable(localSelected)||!listing?.directory} onClick={()=>queueSelected('upload')}>{tr('+ Загрузка в очередь','+ Queue upload')}</button><button disabled={blocked||queue.length>=MAX_FTP_QUEUE||!path||!destination||!listing?.directory} onClick={()=>queueSelected('download')}>{tr('+ Скачивание в очередь','+ Queue download')}</button></div>
+        {!listing?.directory&&<p className="error">{tr('Сервер не сообщил текущий каталог PWD; передача заблокирована.','Server did not report current PWD; transfers are blocked.')}</p>}
+      </div>
+      <div className="transfer-plan"><h3>{tr('Очередь передачи','Transfer queue')} · {queue.length}/{MAX_FTP_QUEUE}</h3><p className="muted">{tr('Очередь привязана к текущему каталогу FTP. Запуск явный, по одному файлу. При ошибке или отмене дальнейшие операции не выполняются.','Queue is bound to the current FTP directory. Explicit start, one file at a time. Error or cancellation stops the remaining operations.')}</p>
+      <div className="table-scroll"><table><thead><tr><th>{tr('Операция','Operation')}</th><th>{tr('Источник','Source')}</th><th>{tr('Назначение','Destination')}</th><th/></tr></thead><tbody>{queue.map((item,i)=><tr key={item.transferId}><td>{batchRunning&&i===0?tr('В работе','Active'):item.action==='download'?'← RETR':'STOU →'}</td><td>{item.action==='download'?item.path:item.source}</td><td>{item.action==='download'?item.destination:item.expectedDirectory}</td><td><button disabled={blocked} onClick={()=>replaceQueue(queueRef.current.filter(p=>p.transferId!==item.transferId))}>{tr('Убрать','Remove')}</button></td></tr>)}</tbody></table></div>
+      <div className="actions"><button className="primary" disabled={blocked||!queue.length} onClick={()=>void startQueue()}>{tr('Запустить очередь','Start queue')}</button><button disabled={blocked||!queue.length} onClick={()=>replaceQueue([])}>{tr('Очистить','Clear')}</button><button disabled={!batchRunning} onClick={cancel}>{tr('Остановить очередь','Stop queue')}</button></div>
       </div>
     </section>}
   </section>;
