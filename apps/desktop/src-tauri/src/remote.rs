@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 
 pub mod editor;
 pub mod monitor;
+pub mod services;
 pub mod mutations;
 pub mod search;
 pub mod tail;
