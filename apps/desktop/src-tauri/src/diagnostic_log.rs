@@ -101,6 +101,8 @@ fn allowed(s: &str) -> bool {
             | "ssh_profile_update"
             | "ssh_profile_delete"
             | "ssh_connect_saved"
+            | "terminal_settings_get"
+            | "terminal_settings_update"
             | "frontend"
             | "application"
     )
