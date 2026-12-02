@@ -66,7 +66,7 @@ export function AdaptPanel({ready,tr}:Props){
     overlapping_route:tr('Подсеть пересекается с маршрутом через другой интерфейс.','Subnet overlaps a route on another interface.')
   };
   return <section className="panel adapt-panel">
-    <h2>Network Auto-Adapt</h2>
+    <h2>{tr('Адаптация сети','Network adaptation')}</h2>
     <p className="muted">{tr('Читает конфигурацию Windows и кэш соседей. Активная проверка запускается кнопкой на выбранном адаптере. ARP помогает обнаруживать устройства, которые не отвечают на Ping. Не изменяет адаптер, DHCP, шлюз, DNS или маршруты.','Reads Windows configuration and neighbor cache. Active discovery starts on the selected adapter by button. ARP may find devices that do not answer Ping. No adapter, DHCP, gateway, DNS or route changes.')}</p>
     <div className="actions"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{tr('Получить конфигурацию','Read configuration')}</button><label className="check"><input type="checkbox" checked={physicalOnly} disabled={pending} onChange={e=>{setPhysicalOnly(e.target.checked);if(e.target.checked&&adapter&&!adapter.physical)setIndex(null);clearPlan();}}/>{tr('Только физические адаптеры','Physical adapters only')}</label>{timestamp&&<span className="muted">{timestamp}</span>}</div>
     {snapshot?.truncated&&<p className="error">{tr('Часть сведений недоступна или достигнут лимит. Подбор и активная ARP-проверка заблокированы до полного снимка.','Some inventory categories are unavailable or capped. Address planning and active ARP require a complete snapshot.')}</p>}
@@ -86,7 +86,7 @@ export function AdaptPanel({ready,tr}:Props){
         <div className="actions"><button disabled={shownPage===0} onClick={()=>setPage(shownPage-1)}>←</button><span>{shownPage+1} / {lastPage+1} · {neighbors.length}</span><button disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>→</button></div>
       </>}
     </div>}
-    <DiscoveryPanel index={adapter?.physical?index:null} sources={adapter?.physical?addresses.filter(a=>!a.ip.includes(':')&&a.state.toLowerCase()==='preferred').map(a=>a.ip):[]} candidateOptions={plan?.candidates??[]} ready={ready&&!pending&&!snapshot?.truncated} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
+    <DiscoveryPanel index={adapter?.physical?index:null} sources={adapter?.physical?addresses.filter(a=>!a.ip.includes(':')&&a.state.toLowerCase()==='preferred').map(a=>({ip:a.ip,prefix:a.prefix})):[]} candidateOptions={plan?.candidates??[]} ready={ready&&!pending&&!snapshot?.truncated} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
     {adapter?.physical&&<form className="scan-form adapt-section" onSubmit={e=>{e.preventDefault();void calculate();}}>
       <h3>{tr('План дополнительного IPv4-адреса','Additional IPv4 address plan')}</h3>
       <p className="muted">{tr('Укажите известный адрес устройства и фактическую маску из его настроек. В этом срезе — частные IPv4-подсети /8–/30. Новый снимок считывается перед расчётом.','Enter the known device address and actual prefix from its settings. This slice supports private IPv4 /8–/30. Planning reads a fresh inventory.')}</p>
