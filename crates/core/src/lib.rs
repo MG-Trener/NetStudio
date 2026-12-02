@@ -1,3 +1,5 @@
+pub mod subnet;
+
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 

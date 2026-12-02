@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod ping;
 mod diagnostics;
+mod ping;
 
 use netstudio_application::Probe;
 use netstudio_core::{ErrorDto, IpCalculation, ScanRequest};
@@ -52,6 +52,18 @@ fn ip_calculate(input: String) -> Result<IpCalculation, ErrorDto> {
         return Err(ErrorDto::validation("Input is too long"));
     }
     netstudio_core::calculate(&input)
+}
+#[tauri::command]
+fn ip_compare(first: String, second: String) -> Result<netstudio_core::subnet::Comparison, ErrorDto> {
+    netstudio_core::subnet::compare(&first, &second)
+}
+#[tauri::command]
+fn ip_contains(cidr: String, address: String) -> Result<bool, ErrorDto> {
+    netstudio_core::subnet::contains(&cidr, &address)
+}
+#[tauri::command]
+fn ip_split(cidr: String, prefix: u8) -> Result<netstudio_core::subnet::Subnets, ErrorDto> {
+    netstudio_core::subnet::split(&cidr, prefix)
 }
 #[tauri::command]
 fn capability_get() -> netstudio_platform::Capabilities {
@@ -224,6 +236,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             ip_calculate,
+            ip_compare,
+            ip_contains,
+            ip_split,
             capability_get,
             job_get,
             job_cancel,
