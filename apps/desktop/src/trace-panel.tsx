@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 type Trace={source:string;state:string;reached:boolean;hops:{number:number;addresses:string[];timings:string[]}[]};
 type Snapshot={id:string;target:string;state:string;result:Trace|null};

@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {appendLog} from './log-model';
 type Cursor={offset:number;anchor:string};

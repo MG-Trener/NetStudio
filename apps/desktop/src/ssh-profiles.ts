@@ -1,4 +1,4 @@
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 export type SshProfile={id:string;name:string;host:string;port:number;username:string;fingerprint:string;rememberPassword:boolean};
 export type NewProfile={name:string;host:string;port:number;username:string;fingerprint:string;verified:boolean;rememberPassword:boolean;password:string|null};
 export type PasswordMode='keep'|'replace'|'remove';

@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 type Hit={path:string;line:number|null;snippet:string|null};
 type Snapshot={id:string;state:string;entries:number;files:number;bytes:number;skipped:number;depthLimited:boolean;hits:Hit[];message:string|null};

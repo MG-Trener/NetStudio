@@ -1,5 +1,5 @@
 import {useState,useEffect} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import type {SshProfile} from './ssh-profiles';
 import {SshTerminal} from './ssh-terminal';

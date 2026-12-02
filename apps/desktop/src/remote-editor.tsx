@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {changedLines,nextMatch,replaceLiteral} from './editor-model';
 type Document={path:string;text:string;version:string;newline:string;bom:boolean;permissions:string};

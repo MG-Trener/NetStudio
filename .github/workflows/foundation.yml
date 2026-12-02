@@ -1,14 +1,21 @@
 name: Foundation CI (Windows)
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [synchronize, reopened]
 permissions:
   contents: read
 jobs:
   native:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'development/e0-foundation'
     name: native (windows-2022)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - name: Embed build commit
+        shell: pwsh
+        run: '"NETSTUDIO_BUILD_SHA=$(git rev-parse HEAD)" >> $env:GITHUB_ENV'
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -24,9 +31,11 @@ jobs:
         if: always()
         run: pnpm lint
       - name: Frontend type check
+        id: types
         if: always()
         run: pnpm typecheck
       - name: Frontend unit tests
+        id: front_tests
         if: always()
         run: pnpm test
       - name: Frontend build
@@ -36,6 +45,7 @@ jobs:
         if: always()
         run: cargo fmt --all -- --check
       - name: Rust tests
+        id: rust_tests
         if: always()
         run: cargo test --workspace
       - name: Native loopback ICMP smoke
@@ -54,10 +64,11 @@ jobs:
         if: always()
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Native build (not installer)
+        id: native_build
         if: always()
         run: pnpm build:native
       - name: Windows preview integrity manifest
-        if: success()
+        if: always() && steps.native_build.outcome == 'success' && steps.types.outcome == 'success' && steps.rust_tests.outcome == 'success' && steps.front_tests.outcome == 'success'
         shell: pwsh
         run: |
           $binary = 'target/release/netstudio-desktop.exe'
@@ -65,7 +76,7 @@ jobs:
           "$hash  netstudio-desktop.exe" | Set-Content -Encoding ascii target/release/SHA256SUMS.txt
           "source_commit=$(git rev-parse HEAD)" | Set-Content -Encoding ascii target/release/BUILD.txt
       - name: Windows development executable
-        if: success()
+        if: always() && steps.native_build.outcome == 'success' && steps.types.outcome == 'success' && steps.rust_tests.outcome == 'success' && steps.front_tests.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: netstudio-windows-x64-dev

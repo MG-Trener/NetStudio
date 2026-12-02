@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 type Summary={handle:string|null;name:string|null;objectClass:string|null;country:string|null;startAddress:string|null;endAddress:string|null;domain:string|null;status:string[];registration:string|null;expiration:string|null;lastChanged:string|null;nameservers:string[]};
 type Response={target:string;status:'no_data'|'local_only'|'cached'|'stale'|'online'|'no_rdap_service';source:string|null;fetchedAt:number|null;expiresAt:number|null;summary:Summary|null};
