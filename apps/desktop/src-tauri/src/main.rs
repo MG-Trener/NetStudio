@@ -7,6 +7,7 @@ mod dns;
 mod firewall;
 mod local_files;
 mod ping;
+mod subnet_ping;
 mod profiles;
 mod rdap;
 mod remote;
@@ -258,6 +259,7 @@ async fn terminal_settings_update(
 fn main() {
     tauri::Builder::default()
         .manage(ping::PingState::default())
+        .manage(subnet_ping::SubnetPingState::default())
         .manage(diagnostics::DiagnosticsState::default())
         .manage(dns::DnsState::default())
         .manage(rdap::RdapState::default())
@@ -310,6 +312,9 @@ fn main() {
             ping::ping_get,
             ping::ping_start,
             ping::ping_cancel,
+            subnet_ping::subnet_ping_start,
+            subnet_ping::subnet_ping_get,
+            subnet_ping::subnet_ping_cancel,
             diagnostics::diagnostics_read,
             firewall::firewall_inventory,
             firewall::firewall_plan,
@@ -369,6 +374,7 @@ fn main() {
                 app.state::<diagnostic_log::LogState>()
                     .event("application", "closed", 0, "none");
                 app.state::<ping::PingState>().stop_on_exit();
+                app.state::<subnet_ping::SubnetPingState>().stop_on_exit();
                 app.state::<trace::TraceState>().stop_on_exit();
                 app.state::<adapt::discovery::DiscoveryState>()
                     .stop_on_exit();
