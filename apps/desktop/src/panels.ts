@@ -3,17 +3,17 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   logs:{en:'Diagnostic report',ru:'Диагностический отчёт',symbol:'≡',stage:'DEV',detail:'Local diagnostic log',detailRu:'Локальный журнал диагностики'},
   firewall:{en:'Firewall Manager',ru:'Брандмауэр',symbol:'▣',stage:'E3',detail:'Active policy and rule proposals',detailRu:'Профили, правила и планы'},
   adapt:{en:'Network Auto-Adapt',ru:'Адаптация сети',symbol:'⇆',stage:'E3',detail:'Read-only adapter and subnet planning',detailRu:'Анализ адаптеров и подбор подсети'},
-  scan:{en:'Network Discovery',ru:'Обнаружение сети',symbol:'◎',stage:'E1',detail:'TCP ports',detailRu:'TCP-порты'},
-  ip:{en:'IP Calculator',ru:'IP-калькулятор',symbol:'▦',stage:'E1',detail:'IPv4 / IPv6',detailRu:'IPv4 / IPv6'},
+  scan:{en:'Network and port scanner',ru:'Сканер сети и портов',symbol:'◎',stage:'E1',detail:'Check reachable TCP ports on selected addresses',detailRu:'Проверка доступных TCP-портов на выбранных адресах'},
+  ip:{en:'IP Calculator',ru:'IP-калькулятор',symbol:'▦',stage:'E1',detail:'Calculate subnet boundaries and address ranges',detailRu:'Расчёт маски, границ подсети и диапазона IP'},
   packet:{en:'Packet Analyzer',ru:'Анализ пакетов',symbol:'≋',stage:'E4',detail:'Native capture and packet inspection',detailRu:'Захват и анализ пакетов'},
   remote:{en:'Remote Manager',ru:'Удалённое управление',symbol:'›_',stage:'E2',detail:'SSH terminal and remote files',detailRu:'SSH-терминал и удалённые файлы'},
   protocol:{en:'Protocol Studio',ru:'Протоколы',symbol:'⇄',stage:'E5–E6',detail:'TCP/UDP, COM, HL7, ASTM',detailRu:'TCP/UDP, COM, HL7, ASTM'},
   api:{en:'API Studio',ru:'API',symbol:'{}',stage:'E5–E6',detail:'HTTP, REST, collections',detailRu:'HTTP, REST, коллекции'},
-  diagnostics:{en:'System Diagnostics',ru:'Диагностика',symbol:'▣',stage:'E1–E3',detail:'Interfaces, routes, firewall',detailRu:'Интерфейсы, маршруты, Firewall'},
+  diagnostics:{en:'System Diagnostics',ru:'Диагностика',symbol:'▣',stage:'E1–E3',detail:'Interfaces, local sockets, routes and neighbor cache',detailRu:'Адаптеры, локальные соединения, маршруты и соседи'},
   monitor:{en:'Network Monitor',ru:'Мониторинг',symbol:'⌁',stage:'E5',detail:'Availability and metrics',detailRu:'Доступность и метрики'},
   database:{en:'Database Studio',ru:'Базы данных',symbol:'▤',stage:'E7',detail:'PostgreSQL, MySQL, MSSQL',detailRu:'PostgreSQL, MySQL, MSSQL'},
   ping:{en:'Ping',ru:'Пинг',symbol:'›_',stage:'E1',detail:'ICMP diagnostics',detailRu:'ICMP-диагностика'},
-  trace:{en:'Traceroute',ru:'Трассировка',symbol:'⇢',stage:'E1',detail:'Network hops',detailRu:'Переходы маршрута'},
+  trace:{en:'Traceroute',ru:'Трассировка',symbol:'⇢',stage:'E1',detail:'Find intermediate routers and network routing issues',detailRu:'Путь до IP через маршрутизаторы; поиск проблем маршрутизации'},
   dns:{en:'DNS Lookup',ru:'DNS Lookup',symbol:'◎',stage:'E1',detail:'A / AAAA / PTR',detailRu:'A / AAAA / PTR'},
   whois:{en:'WHOIS / RDAP',ru:'WHOIS / RDAP',symbol:'◎',stage:'E1',detail:'Registration data',detailRu:'Регистрационные данные'},
   speed:{en:'Speed Test',ru:'Speed Test',symbol:'◴',stage:'E5',detail:'Local throughput',detailRu:'Локальная пропускная способность'},
@@ -23,5 +23,5 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   sftp:{en:'SFTP',ru:'SFTP',symbol:'▱',stage:'E2',detail:'Remote file manager',detailRu:'Удалённый файловый менеджер'},
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
-export const quickOrder:PanelId[]=['ping','scan','adapt','ip','dns','trace','whois','speed','netstat','firewall','pktmon'];
+export const quickOrder:PanelId[]=['ping','adapt','ip','dns','trace','whois','speed','firewall','pktmon'];
 export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles','adapt','firewall','logs'];
