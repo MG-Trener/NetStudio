@@ -40,3 +40,5 @@ E2 profiles: settings manager and sidebar list, create/rename/delete, optional W
 E2 interactive SSH PTY source: xterm.js 5.5.0, fit addon 0.10.0, one shell per authenticated session, byte-oriented input/output, resize, Ctrl+C and close, bounded input and scrollback, shared SFTP session serialized. No local terminal, multi-session tabs, transfer/editor yet. Build paused.
 
 E2 transfer backend: Windows drive-path browser, no reparse traversal (best effort), authorized single-file streaming, no overwrite, progress/cancel. Source only, no build.
+
+E2 transfer UI: dual Windows/Debian file panes, directory navigation, name filters, selected file, explicit source/destination review, single upload/download, progress/speed/ETA/cancel and cleanup warning. Separate remote preview and terminal tabs retained. No build.

@@ -33,3 +33,5 @@ UI-03: tool-only full workspace; no history or workspace-status panels. Internal
 R06/R15: named SSH connection profiles in settings and sidebar; Windows-native password vault, pin binding, explicit connect, profile CRUD (identity immutable), SQLite v3. Source added; no runtime verification.
 
 R01/R06: remote interactive PTY source added; xterm.js, keyboard/UTF-8 bytes, resize, Ctrl+C, bounded scrollback; single session only. Native verification, local ConPTY and multi-session support pending.
+
+R02/R04: dual-pane local/remote browser and transfer UI added. File selection and destination confirmation, progress, speed/ETA and cancel. No queue/resume, overwrite, editor or recursive operations; source only.
