@@ -5,4 +5,9 @@ Authoring environment: Linux container, Node 22.16.0 and global tsc available; c
 
 Added source-level Rust tests for IPv4/IPv6 boundaries, invalid inputs, scan scope, localhost listener, cancellation and SQLite fresh migration/recovery. Added Vitest input bounds tests. No dependency-backed tests or builds have run in the authoring environment. Do not report them as passed.
 
+Local checks (2026-12-02, source commit a031c7c):
+- PASS: standalone validation.ts (Git blob a554d60635d57b47bf6b9fdc4f9b72fc03a774c5 matched local copy), compiled with global TypeScript 5.8.3 via tsc --strict --target ES2022 --module commonjs, then 11 Node assertions on ranges, limits and deduplication. This is not the full React/Vitest suite.
+- PASS: migration SQL copied from 0001.sql in Python sqlite3 3.46.1, checking default workspace, interrupted-job recovery UPDATE and foreign key rejection. This is not the Rust storage adapter test.
+- GitHub Actions Foundation CI run 46800836097 was in progress at observation; no successful native build yet.
+
 Outstanding: cargo fmt (source not yet rustfmt-verified), clippy/test/build, pnpm lint/typecheck/test/build, lockfiles, license/security scans, runtime smoke on Windows 11 and Debian 13, offline install/egress, running cancellation and controlled refused/timeout acceptance. CI runners do not substitute for clean target VM tests.
