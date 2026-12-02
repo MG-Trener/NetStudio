@@ -79,7 +79,9 @@ impl Store {
     }
     pub fn rdap_get(&self, key: &str) -> Result<Option<CacheEntry>> {
         let c = self.connection()?;
-        let mut stmt = c.prepare("SELECT response_safe, source, fetched_at, expires_at FROM whois_cache WHERE key=?1")?;
+        let mut stmt = c.prepare(
+            "SELECT response_safe, source, fetched_at, expires_at FROM whois_cache WHERE key=?1",
+        )?;
         let mut rows = stmt.query([key])?;
         match rows.next()? {
             Some(row) => Ok(Some(CacheEntry {
@@ -135,12 +137,23 @@ mod tests {
         let path = dir.join("test.db");
         {
             let c = Connection::open(&path).unwrap();
-            c.execute_batch(include_str!("../migrations/0001.sql")).unwrap();
+            c.execute_batch(include_str!("../migrations/0001.sql"))
+                .unwrap();
             c.pragma_update(None, "user_version", 1).unwrap();
         }
         let store = Store::initialize(&path).unwrap();
         assert!(store.rdap_get("8.8.8.8").unwrap().is_none());
-        store.rdap_put("8.8.8.8", &CacheEntry { response: "{}".into(), source: "fixture".into(), fetched_at: 1, expires_at: 2 }).unwrap();
+        store
+            .rdap_put(
+                "8.8.8.8",
+                &CacheEntry {
+                    response: "{}".into(),
+                    source: "fixture".into(),
+                    fetched_at: 1,
+                    expires_at: 2,
+                },
+            )
+            .unwrap();
         let reopened = Store::initialize(&path).unwrap();
         assert_eq!(reopened.rdap_get("8.8.8.8").unwrap().unwrap().expires_at, 2);
         assert_eq!(reopened.settings().unwrap().locale, "ru");

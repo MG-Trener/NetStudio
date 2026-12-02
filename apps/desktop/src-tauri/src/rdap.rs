@@ -43,12 +43,18 @@ pub struct Response {
 }
 
 fn failure(code: &'static str, message: &'static str) -> ErrorDto {
-    ErrorDto { code, message, retryable: true }
+    ErrorDto {
+        code,
+        message,
+        retryable: true,
+    }
 }
 
 fn now() -> Result<i64, ErrorDto> {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH)
-        .map_err(|_| failure("clock", "Invalid system clock"))?.as_secs();
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| failure("clock", "Invalid system clock"))?
+        .as_secs();
     i64::try_from(seconds).map_err(|_| failure("clock", "Invalid system clock"))
 }
 
@@ -93,16 +99,27 @@ fn endpoint(bootstrap: &Bootstrap, target: &Target) -> Option<Url> {
 }
 
 async fn fetch(client: &Client, url: Url) -> Result<Vec<u8>, ErrorDto> {
-    let mut response = client.get(url).header("Accept", "application/rdap+json, application/json")
-        .send().await.map_err(|_| failure("network", "HTTPS request failed"))?;
+    let mut response = client
+        .get(url)
+        .header("Accept", "application/rdap+json, application/json")
+        .send()
+        .await
+        .map_err(|_| failure("network", "HTTPS request failed"))?;
     if !response.status().is_success() {
-        return Err(failure("http_status", "RDAP service returned a non-success status (redirects disabled)"));
+        return Err(failure(
+            "http_status",
+            "RDAP service returned a non-success status (redirects disabled)",
+        ));
     }
     if response.content_length().is_some_and(|n| n > LIMIT as u64) {
         return Err(failure("output_limit", "RDAP response too large"));
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| failure("network", "HTTPS response failed"))? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| failure("network", "HTTPS response failed"))?
+    {
         if chunk.len() > LIMIT - bytes.len() {
             return Err(failure("output_limit", "RDAP response too large"));
         }
@@ -129,7 +146,13 @@ fn summary(value: &Value) -> Result<Summary, ErrorDto> {
         start_address: safe_text(&value["startAddress"]),
         end_address: safe_text(&value["endAddress"]),
         domain: safe_text(&value["ldhName"]),
-        status: value["status"].as_array().into_iter().flatten().filter_map(safe_text).take(32).collect(),
+        status: value["status"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(safe_text)
+            .take(32)
+            .collect(),
     })
 }
 
@@ -140,10 +163,16 @@ pub async fn rdap_lookup(
     app: State<'_, AppState>,
     state: State<'_, RdapState>,
 ) -> Result<Response, ErrorDto> {
-    let target = Target::parse(&target).ok_or(ErrorDto::validation("Enter an IP address or ASCII domain"))?;
+    let target = Target::parse(&target)
+        .ok_or(ErrorDto::validation("Enter an IP address or ASCII domain"))?;
     let key = target.key();
     let mut result = Response {
-        target: key.clone(), status: "no_data", source: None, fetched_at: None, expires_at: None, summary: None,
+        target: key.clone(),
+        status: "no_data",
+        source: None,
+        fetched_at: None,
+        expires_at: None,
+        summary: None,
     };
     if target.local_only() {
         result.status = "local_only";
@@ -152,19 +181,32 @@ pub async fn rdap_lookup(
     let store = app.store.clone();
     if !online {
         let cached = tokio::task::spawn_blocking(move || store.rdap_get(&key))
-            .await.map_err(|_| ErrorDto::storage())?.map_err(|_| ErrorDto::storage())?;
+            .await
+            .map_err(|_| ErrorDto::storage())?
+            .map_err(|_| ErrorDto::storage())?;
         if let Some(entry) = cached {
-            result.status = if entry.expires_at <= now()? { "stale" } else { "cached" };
+            result.status = if entry.expires_at <= now()? {
+                "stale"
+            } else {
+                "cached"
+            };
             result.source = Some(entry.source);
             result.fetched_at = Some(entry.fetched_at);
             result.expires_at = Some(entry.expires_at);
-            result.summary = Some(serde_json::from_str(&entry.response).map_err(|_| ErrorDto::storage())?);
+            result.summary =
+                Some(serde_json::from_str(&entry.response).map_err(|_| ErrorDto::storage())?);
         }
         return Ok(result);
     }
-    let mut last = state.0.try_lock().map_err(|_| failure("conflict", "RDAP request already active"))?;
+    let mut last = state
+        .0
+        .try_lock()
+        .map_err(|_| failure("conflict", "RDAP request already active"))?;
     if last.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
-        return Err(failure("rate_limit", "RDAP requests are limited to one per five seconds"));
+        return Err(failure(
+            "rate_limit",
+            "RDAP requests are limited to one per five seconds",
+        ));
     }
     *last = Some(Instant::now());
     let client = Client::builder()
@@ -174,14 +216,22 @@ pub async fn rdap_lookup(
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(12))
         .user_agent("NetStudio/0.1")
-        .build().map_err(|_| failure("network", "Unable to initialize HTTPS client"))?;
-    let bootstrap_url = Url::parse(&format!("https://data.iana.org/rdap/{}.json", target.registry()))
-        .map_err(|_| failure("internal", "Invalid registry URL"))?;
+        .build()
+        .map_err(|_| failure("network", "Unable to initialize HTTPS client"))?;
+    let bootstrap_url = Url::parse(&format!(
+        "https://data.iana.org/rdap/{}.json",
+        target.registry()
+    ))
+    .map_err(|_| failure("internal", "Invalid registry URL"))?;
     let bytes = fetch(&client, bootstrap_url).await?;
     let bootstrap: Bootstrap = serde_json::from_slice(&bytes)
         .map_err(|_| failure("invalid_output", "Invalid IANA registry"))?;
-    let url = endpoint(&bootstrap, &target)
-        .ok_or_else(|| failure("unsupported", "No eligible HTTPS RDAP service in IANA registry"))?;
+    let url = endpoint(&bootstrap, &target).ok_or_else(|| {
+        failure(
+            "unsupported",
+            "No eligible HTTPS RDAP service in IANA registry",
+        )
+    })?;
     let source = url.to_string();
     let bytes = fetch(&client, url).await?;
     let value: Value = serde_json::from_slice(&bytes)
@@ -191,10 +241,14 @@ pub async fn rdap_lookup(
     let expires_at = fetched_at + TTL;
     let entry = CacheEntry {
         response: serde_json::to_string(&data).map_err(|_| ErrorDto::storage())?,
-        source: source.clone(), fetched_at, expires_at,
+        source: source.clone(),
+        fetched_at,
+        expires_at,
     };
     tokio::task::spawn_blocking(move || store.rdap_put(&key, &entry))
-        .await.map_err(|_| ErrorDto::storage())?.map_err(|_| ErrorDto::storage())?;
+        .await
+        .map_err(|_| ErrorDto::storage())?
+        .map_err(|_| ErrorDto::storage())?;
     result.status = "online";
     result.source = Some(source);
     result.fetched_at = Some(fetched_at);
@@ -211,8 +265,17 @@ mod tests {
     fn longest_bootstrap_match_and_no_unsafe_urls() {
         let data: Bootstrap = serde_json::from_str(r#"{"services":[[["8.0.0.0/8"],["https://rdap.example.net.invalid/","https://rdap.arin.net/registry/"]],[["8.8.8.0/24"],["http://rdap.arin.net/","https://rdap.ripe.net/"]]]}"#).unwrap();
         let target = Target::parse("8.8.8.8").unwrap();
-        assert_eq!(endpoint(&data, &target).unwrap().as_str(), "https://rdap.ripe.net/ip/8.8.8.8");
-        for url in ["http://rdap.arin.net/", "https://127.0.0.1/", "https://user@rdap.arin.net/", "https://rdap.arin.net:8443/", "https://rdap.arin.net/?x=y"] {
+        assert_eq!(
+            endpoint(&data, &target).unwrap().as_str(),
+            "https://rdap.ripe.net/ip/8.8.8.8"
+        );
+        for url in [
+            "http://rdap.arin.net/",
+            "https://127.0.0.1/",
+            "https://user@rdap.arin.net/",
+            "https://rdap.arin.net:8443/",
+            "https://rdap.arin.net/?x=y",
+        ] {
             assert!(safe_base(url).is_none());
         }
     }
