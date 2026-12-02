@@ -45,6 +45,9 @@ pub struct Packet {
     pub source_port: Option<u16>,
     pub destination_port: Option<u16>,
     pub tcp_flags: Option<u8>,
+    pub stream_id: Option<usize>,
+    #[serde(skip)]
+    pub(crate) tcp_segment: Option<crate::tcp_stream::Segment>,
     pub decode_state: &'static str,
     pub preview: Vec<u8>,
 }
@@ -58,6 +61,7 @@ pub struct Capture {
     pub limited: bool,
     pub skipped_packet_blocks: usize,
     pub packets: Vec<Packet>,
+    pub tcp_streams: crate::tcp_stream::Streams,
 }
 
 #[derive(Clone, Copy)]
@@ -89,7 +93,7 @@ fn packet(number: usize, section: usize, interface: u32, link: u16, time: Option
         number, timestamp: time, section, interface, link_type: link,
         captured_length: bytes.len(), original_length: original,
         protocol: "Other", source: None, destination: None,
-        source_port: None, destination_port: None, tcp_flags: None,
+        source_port: None, destination_port: None, tcp_flags: None, stream_id: None, tcp_segment: None,
         decode_state: "unsupported", preview: bytes[..bytes.len().min(PREVIEW_BYTES)].to_vec(),
     };
     decode(&mut p, bytes);
@@ -184,6 +188,10 @@ fn transport(p: &mut Packet, next: u8, b: &[u8], declared: usize, v6: bool) {
             p.destination_port = Some(be16(&b[2..]));
             p.tcp_flags = Some(b[13]);
             p.decode_state = if b.len() < header { "truncated" } else { "decoded" };
+            if b.len() >= header {
+                let seq = u32::from_be_bytes([b[4], b[5], b[6], b[7]]);
+                p.tcp_segment = Some(crate::tcp_stream::Segment { seq, declared: declared - header, data: b[header..].to_vec() });
+            }
         }
         17 => {
             p.protocol = "UDP";
@@ -204,7 +212,7 @@ fn transport(p: &mut Packet, next: u8, b: &[u8], declared: usize, v6: bool) {
 pub fn parse(bytes: &[u8]) -> ParseResult<Capture> {
     if bytes.len() > MAX_CAPTURE_BYTES { return Err("Capture exceeds 8 MiB limit"); }
     let magic = bytes.get(..4).ok_or("Missing capture header")?;
-    let mut result = Capture { format: "PCAP", file_bytes: bytes.len(), parsed_bytes: 0, limited: false, skipped_packet_blocks: 0, packets: Vec::new() };
+    let mut result = Capture { format: "PCAP", file_bytes: bytes.len(), parsed_bytes: 0, limited: false, skipped_packet_blocks: 0, packets: Vec::new(), tcp_streams: crate::tcp_stream::Streams { limited: false, skipped_tcp_packets: 0, streams: Vec::new() } };
     match magic {
         [0xd4, 0xc3, 0xb2, 0xa1] => classic(bytes, Order::Little, 1_000_000, &mut result)?,
         [0xa1, 0xb2, 0xc3, 0xd4] => classic(bytes, Order::Big, 1_000_000, &mut result)?,
@@ -213,6 +221,8 @@ pub fn parse(bytes: &[u8]) -> ParseResult<Capture> {
         [0x0a, 0x0d, 0x0d, 0x0a] => { result.format = "PCAPNG"; pcapng(bytes, &mut result)?; }
         _ => return Err("Unsupported capture signature"),
     }
+    result.tcp_streams = crate::tcp_stream::reconstruct(&mut result.packets);
+    for p in &mut result.packets { p.tcp_segment = None; }
     Ok(result)
 }
 
