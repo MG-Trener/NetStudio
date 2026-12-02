@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use uuid::Uuid;
 
+pub mod firewall_policy;
+
 pub const LEASE_SECONDS: u32 = 90;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
