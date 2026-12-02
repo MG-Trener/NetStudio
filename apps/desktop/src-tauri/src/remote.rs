@@ -14,6 +14,8 @@ use zeroize::Zeroizing;
 
 pub mod transfer;
 pub mod editor;
+pub mod search;
+pub mod tail;
 
 const IO_TIMEOUT: u32 = 5000;
 const MAX_ROWS: usize = 1000;

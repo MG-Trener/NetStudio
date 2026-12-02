@@ -51,3 +51,5 @@ Dual-pane UI source added, with explicit path review and transfer state polling.
 Editor source tests authored for UTF-8/BOM/line-ending roundtrip, binary/mixed rejection, size cap and SHA256 version sensitivity. No compile or tests run. VM acceptance must check server rename support, permissions, backup integrity, conflicts, uncertain publish, symlink/TOCTOU, and permissions/ACL/xattr restrictions.
 
 Editor UI and pure helper tests authored (changed block, literal replacement, wrap search). No build/test run. Need native test for draft lifecycle, exact bytes after Save As/replace, permission/rename failure and conflict handling; no actual remote edits performed. Syntax highlighting and app-exit dirty confirmation remain pending.
+
+Search/tail backend source: matcher/path/hash tests authored, unrun. Require VM tests for directory EOF, UTF-8 paths, unreadable entries, symlinks/races, all caps and cancellation, append/truncate/replace/rotation including same-anchor caveat and partial UTF-8 reads. No build per owner.

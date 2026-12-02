@@ -39,3 +39,5 @@ R02/R04: dual-pane local/remote browser and transfer UI added. File selection an
 RM-03: text editor backend source added, UTF-8 512 KiB, version/conflict checks, backup, verified temporary content, replacement and Save As. No ACL/xattr preservation, server-side lock or guaranteed atomic rename; unbuilt.
 
 RM-03 UI: line-numbered plain editor, literal find/replace, changed-block preview, explicit Save As and replacement, unsaved guard on reload/disconnect. Syntax highlighting, exit warning and recursive search/tail remain pending; unbuilt.
+
+RM-03: recursive search and incremental log backend added. Name/content, literal/regex, depth/time/entry/file/byte/hit limits and cancellation. Log cursor and best-effort rotation detection, bounded filter. Native acceptance pending.

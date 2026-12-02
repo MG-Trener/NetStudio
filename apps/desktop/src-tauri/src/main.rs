@@ -237,6 +237,7 @@ fn main() {
         .manage(trace::TraceState::default())
         .manage(remote::RemoteState::default())
         .manage(remote::transfer::TransferState::default())
+        .manage(remote::search::SearchState::default())
         .manage(profiles::ProfileState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -280,6 +281,11 @@ fn main() {
             remote::sftp_preview,
             remote::editor::sftp_editor_open,
             remote::editor::sftp_editor_save,
+            remote::search::remote_search_start,
+            remote::search::remote_search_get,
+            remote::search::remote_search_cancel,
+            remote::tail::remote_tail_read,
+            remote::tail::remote_log_filter,
             local_files::local_home,
             local_files::local_list,
             remote::transfer::sftp_transfer_start,
@@ -301,6 +307,7 @@ fn main() {
                 app.state::<ping::PingState>().stop_on_exit();
                 app.state::<trace::TraceState>().stop_on_exit();
                 app.state::<remote::transfer::TransferState>().stop_on_exit();
+                app.state::<remote::search::SearchState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {
                     if let Some(running) = guard.as_ref() {

@@ -46,3 +46,5 @@ E2 transfer UI: dual Windows/Debian file panes, directory navigation, name filte
 E2 editor backend: bounded UTF-8, LF/CRLF/BOM preservation, content+metadata version SHA256, optimistic conflict check, exclusive private backup and temporary file with read-back, preserve basic mode/owner/group or refuse, explicit replacement or no-overwrite Save As. Server rename semantics and metadata limitations require VM acceptance; unbuilt.
 
 E2 editor UI: plain text source with line numbers, literal search and replace, bounded changed-block comparison, explicit Save As or replace with backup, unsaved draft guard on disconnect and reload, uncertain-save lock. Integrated from remote file pane and preview. Syntax highlighting, app-exit draft warning, recursive search and tail pending. Source only.
+
+E2 read-only tools backend: bounded recursive name/content search, literal/regex, cancellation/progress, UTF-8 content, explicit root; incremental SFTP log reads with offset/content-anchor rotation detection and bounded Rust regex filtering. No shell execution; source only.
