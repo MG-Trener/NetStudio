@@ -167,6 +167,7 @@ fn code(s: &str) -> &'static str {
         "invalid_output" => "invalid_output",
         "output_limit" => "output_limit",
         "conversion_failed" => "conversion_failed",
+        "conversion_termination_unknown" => "conversion_termination_unknown",
         "local_file" => "local_file",
         "transfer" => "transfer",
         "publish" => "publish",
