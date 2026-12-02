@@ -1,0 +1,184 @@
+//! FTP Site Manager. Metadata in SQLite, secrets in Windows Credential Manager.
+use crate::{ftp::{self, FtpState, Reply, Request}, AppState};
+use netstudio_core::ErrorDto;
+use netstudio_storage::{FtpProfile, Store};
+use serde::Deserialize;
+use std::{net::IpAddr,sync::{Arc,Mutex}};
+use tauri::State;
+use zeroize::Zeroizing;
+
+#[derive(Clone,Default)]
+pub struct FtpProfileState(Arc<Mutex<()>>);
+
+#[derive(Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct NewProfile {
+    name:String,
+    host:IpAddr,
+    port:u16,
+    username:String,
+    remember_password:bool,
+    password:Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum PasswordMode { Keep, Replace, Remove }
+
+fn fail(message:&'static str)->ErrorDto {
+    ErrorDto {code:"credential",message,retryable:true}
+}
+fn label(value:&str)->Result<String,ErrorDto>{
+    let value=value.trim();
+    if value.is_empty()||value.len()>128||value.chars().any(char::is_control){
+        return Err(ErrorDto::validation("Enter a profile name up to 128 bytes"));
+    }
+    Ok(value.to_owned())
+}
+fn profile(store:&Store,id:&str)->Result<FtpProfile,ErrorDto>{
+    if uuid::Uuid::parse_str(id).is_err(){return Err(ErrorDto::validation("Invalid FTP profile ID"));}
+    store.ftp_profile(id).map_err(|_|ErrorDto::storage())?.ok_or_else(||ErrorDto::validation("FTP profile not found"))
+}
+fn endpoint(host:IpAddr,port:u16,username:&str)->Result<(),ErrorDto>{
+    if port==0||host.is_unspecified()||host.is_multicast()
+        ||matches!(host,IpAddr::V4(v) if v.is_broadcast())
+        ||username.is_empty()||username.len()>256||username.chars().any(char::is_control){
+        return Err(ErrorDto::validation("Enter a valid FTP IP, port and username"));
+    }
+    Ok(())
+}
+fn valid_secret(value:&str)->bool{
+    !value.is_empty()&&value.len()<=1024&&value.encode_utf16().count()<=512&&!value.chars().any(char::is_control)
+}
+#[cfg(any(windows,test))]
+fn identity(p:&FtpProfile)->Result<String,ErrorDto>{
+    use sha2::{Digest,Sha256};
+    let data=serde_json::to_vec(&(&p.id,&p.host,p.port,&p.username)).map_err(|_|fail("Cannot identify FTP credential"))?;
+    Ok(format!("{:x}",Sha256::digest(data)))
+}
+#[cfg(windows)]
+fn entry(p:&FtpProfile)->Result<keyring::Entry,ErrorDto>{
+    keyring::Entry::new("NetStudio.FTP.v1",&identity(p)?).map_err(|_|fail("Windows Credential Manager unavailable"))
+}
+fn save(p:&FtpProfile,secret:&str)->Result<(),ErrorDto>{
+    if !valid_secret(secret){return Err(ErrorDto::validation("Saved password must contain 1–512 UTF-16 units"));}
+    #[cfg(windows)]
+    return entry(p)?.set_password(secret).map_err(|_|fail("Cannot save FTP credential"));
+    #[cfg(not(windows))]
+    {let _=p;Err(fail("Credential storage requires Windows"))}
+}
+fn load(p:&FtpProfile)->Result<Zeroizing<String>,ErrorDto>{
+    #[cfg(windows)]
+    return entry(p)?.get_password().map(Zeroizing::new).map_err(|_|fail("Saved FTP password unavailable; enter it manually or update profile"));
+    #[cfg(not(windows))]
+    {let _=p;Err(fail("Credential storage requires Windows"))}
+}
+fn remove(p:&FtpProfile)->Result<(),ErrorDto>{
+    #[cfg(windows)]
+    return match entry(p)?.delete_credential(){
+        Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),
+        Err(_)=>Err(fail("Cannot remove FTP credential")),
+    };
+    #[cfg(not(windows))]
+    {let _=p;Err(fail("Credential storage requires Windows"))}
+}
+async fn serialized<T:Send+'static>(state:FtpProfileState,store:Store,action:impl FnOnce(Store)->Result<T,ErrorDto>+Send+'static)->Result<T,ErrorDto>{
+    tokio::task::spawn_blocking(move||{
+        let _lock=state.0.lock().map_err(|_|fail("FTP profile store unavailable"))?;
+        action(store)
+    }).await.map_err(|_|fail("FTP profile worker failed"))?
+}
+
+#[tauri::command]
+pub async fn ftp_profiles_list(app:State<'_,AppState>,state:State<'_,FtpProfileState>)->Result<Vec<FtpProfile>,ErrorDto>{
+    serialized(state.inner().clone(),app.store.clone(),|store|store.ftp_profiles().map_err(|_|ErrorDto::storage())).await
+}
+#[tauri::command]
+pub async fn ftp_profile_create(request:NewProfile,app:State<'_,AppState>,state:State<'_,FtpProfileState>)->Result<FtpProfile,ErrorDto>{
+    let password=request.password.map(Zeroizing::new);
+    endpoint(request.host,request.port,&request.username)?;
+    if request.remember_password != password.is_some() || password.as_ref().is_some_and(|p|!valid_secret(p.as_str())){
+        return Err(ErrorDto::validation("Provide a valid password only when password saving is selected"));
+    }
+    let mut p=FtpProfile{id:uuid::Uuid::new_v4().to_string(),name:label(&request.name)?,host:request.host.to_string(),port:request.port,username:request.username,remember_password:false};
+    serialized(state.inner().clone(),app.store.clone(),move|store|{
+        store.ftp_profile_insert(&p).map_err(|_|ErrorDto::storage())?;
+        if let Some(secret)=password{
+            save(&p,secret.as_str())?;
+            if store.ftp_profile_update(&p.id,&p.name,true).is_err(){
+                remove(&p)?;
+                return Err(ErrorDto::storage());
+            }
+            p.remember_password=true;
+        }
+        Ok(p)
+    }).await
+}
+#[tauri::command]
+pub async fn ftp_profile_update(id:String,name:String,mode:PasswordMode,password:Option<String>,app:State<'_,AppState>,state:State<'_,FtpProfileState>)->Result<FtpProfile,ErrorDto>{
+    let name=label(&name)?;
+    let password=password.map(Zeroizing::new);
+    if matches!(&mode,PasswordMode::Replace)!=password.is_some()||password.as_ref().is_some_and(|p|!valid_secret(p.as_str())){
+        return Err(ErrorDto::validation("Invalid FTP password update"));
+    }
+    serialized(state.inner().clone(),app.store.clone(),move|store|{
+        let mut p=profile(&store,&id)?;
+        match mode{
+            PasswordMode::Keep=>{},
+            PasswordMode::Replace=>{
+                let secret=password.as_ref().ok_or_else(||ErrorDto::validation("Password required"))?;
+                save(&p,secret.as_str())?;
+                if store.ftp_profile_update(&p.id,&name,true).is_err(){
+                    if !p.remember_password {remove(&p)?;}
+                    return Err(ErrorDto::storage());
+                }
+                p.name=name;p.remember_password=true;return Ok(p);
+            },
+            PasswordMode::Remove=>{remove(&p)?;p.remember_password=false;}
+        }
+        p.name=name;
+        store.ftp_profile_update(&p.id,&p.name,p.remember_password).map_err(|_|ErrorDto::storage())?;
+        Ok(p)
+    }).await
+}
+#[tauri::command]
+pub async fn ftp_profile_delete(id:String,app:State<'_,AppState>,state:State<'_,FtpProfileState>)->Result<(),ErrorDto>{
+    serialized(state.inner().clone(),app.store.clone(),move|store|{
+        let p=profile(&store,&id)?;
+        // Also remove an orphaned credential from a partially completed save.
+        remove(&p)?;
+        store.ftp_profile_delete(&id).map_err(|_|ErrorDto::storage())
+    }).await
+}
+#[tauri::command]
+pub async fn ftp_connect_saved(id:String,authorized:bool,cleartext:bool,password:Option<String>,app:State<'_,AppState>,profiles:State<'_,FtpProfileState>,state:State<'_,FtpState>)->Result<Reply,ErrorDto>{
+    let password=password.map(Zeroizing::new);
+    if !authorized||!cleartext{return Err(ErrorDto::validation("Explicit FTP access and cleartext consent required"));}
+    let (p,secret)=serialized(profiles.inner().clone(),app.store.clone(),move|store|{
+        let p=profile(&store,&id)?;
+        let secret=match password{
+            Some(secret)=>secret,
+            None if p.remember_password=>load(&p)?,
+            None=>return Err(ErrorDto::validation("Enter password for this FTP profile")),
+        };
+        Ok((p,secret))
+    }).await?;
+    let host=p.host.parse().map_err(|_|ErrorDto::validation("Invalid saved FTP address"))?;
+    endpoint(host,p.port,&p.username)?;
+    ftp::ftp_action(Request::Connect{host,port:p.port,username:p.username,password:secret.to_string(),authorized,cleartext},state).await
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn credential_is_bound_to_endpoint_and_user(){
+        let mut p=FtpProfile{id:"fixture".into(),name:"Lab".into(),host:"192.0.2.1".into(),port:21,username:"test".into(),remember_password:true};
+        let original=identity(&p).unwrap();
+        p.name="Renamed".into();
+        assert_eq!(identity(&p).unwrap(),original);
+        p.port=2121;
+        assert_ne!(identity(&p).unwrap(),original);
+        p.port=21;p.username="other".into();
+        assert_ne!(identity(&p).unwrap(),original);
+        assert!(!valid_secret("bad\r\n"));
+    }
+}
