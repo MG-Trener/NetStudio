@@ -1,0 +1,20 @@
+[package]
+name = "netstudio-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+netstudio-core.workspace = true
+netstudio-application.workspace = true
+netstudio-storage.workspace = true
+netstudio-platform.workspace = true

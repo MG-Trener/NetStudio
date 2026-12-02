@@ -1,0 +1,11 @@
+[package]
+name = "netstudio-application"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+netstudio-core.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
