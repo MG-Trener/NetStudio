@@ -1,15 +1,28 @@
 use rusqlite::{params, Connection, Result};
 use serde::{Deserialize, Serialize};
-use std::{path::{Path, PathBuf}, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 pub const LOCAL_WORKSPACE: &str = "00000000-0000-4000-8000-000000000001";
 #[derive(Debug, Serialize, Deserialize)]
-pub struct Settings { pub locale: String, pub theme: String }
+pub struct Settings {
+    pub locale: String,
+    pub theme: String,
+}
 impl Default for Settings {
-    fn default() -> Self { Self { locale: "ru".into(), theme: "system".into() } }
+    fn default() -> Self {
+        Self {
+            locale: "ru".into(),
+            theme: "system".into(),
+        }
+    }
 }
 #[derive(Clone)]
-pub struct Store { path: PathBuf }
+pub struct Store {
+    path: PathBuf,
+}
 impl Store {
     pub fn initialize(path: &Path) -> Result<Self> {
         let store = Self { path: path.into() };
@@ -58,11 +71,20 @@ impl Store {
         let mut rows = statement.query([])?;
         if let Some(row) = rows.next()? {
             let raw: String = row.get(0)?;
-            serde_json::from_str(&raw).map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error)))
-        } else { Ok(Settings::default()) }
+            serde_json::from_str(&raw).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
+        } else {
+            Ok(Settings::default())
+        }
     }
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
-        let raw = serde_json::to_string(settings).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        let raw = serde_json::to_string(settings)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         self.connection()?.execute("INSERT INTO settings(key,value_json) VALUES ('appearance',?1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json", [raw])?;
         Ok(())
     }
@@ -80,7 +102,12 @@ mod tests {
         store.save_job("test", "running", "{}").unwrap();
         let reopened = Store::initialize(&path).unwrap();
         assert_eq!(reopened.history().unwrap()[0]["state"], "interrupted");
-        reopened.save_settings(&Settings { locale: "en".into(), theme: "dark".into() }).unwrap();
+        reopened
+            .save_settings(&Settings {
+                locale: "en".into(),
+                theme: "dark".into(),
+            })
+            .unwrap();
         assert_eq!(reopened.settings().unwrap().locale, "en");
         std::fs::remove_dir_all(dir).unwrap();
     }

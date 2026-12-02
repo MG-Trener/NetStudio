@@ -10,7 +10,11 @@ pub struct Capabilities {
     pub privileged_changes: &'static str,
 }
 pub fn capabilities() -> Capabilities {
-    Capabilities { os: std::env::consts::OS, arch: std::env::consts::ARCH,
+    Capabilities {
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
         tcp_connect: cfg!(any(target_os = "windows", target_os = "linux")),
-        capture: "planned", privileged_changes: "planned" }
+        capture: "planned",
+        privileged_changes: "planned",
+    }
 }
