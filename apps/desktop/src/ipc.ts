@@ -4,7 +4,7 @@ export type Settings = {locale:'ru'|'en';theme:'system'|'light'|'dark'};
 export type Capability = {os:string;arch:string;tcpConnect:boolean;capture:string;privilegedChanges:string};
 export type Calculation = {family:number;prefix:number;network:string;netmask:string|null;broadcast:string|null;first:string;last:string;address_count:string;usable_count:string|null};
 export type Probe = {endpoint:string;state:'open'|'refused'|'timeout'|'unreachable'|'unknown';elapsed_ms:number};
-export type Job = {id:string;state:string;total:number;results:Probe[];history_saved:boolean};
+export type Job = {id:string;state:string;total:number;completed:number;counts:Record<Probe['state'],number>;results:Probe[];page:number;page_count:number;only_open:boolean;history_saved:boolean};
 export type History = {id:string;state:string;updatedAt:string;snapshot:{total:number;results:Probe[]}};
 export type ScanRequest = {hosts:string[];ports:number[];timeoutMs:number;authorized:boolean};
 export const active = (job: Job|null) => !!job && ['running','cancelling','saving'].includes(job.state);
@@ -12,7 +12,7 @@ export const api = {
   calculate:(input:string)=>invoke<Calculation>('ip_calculate',{input}),
   capabilities:()=>invoke<Capability>('capability_get'),
   start:(request:ScanRequest)=>invoke<string>('port_scan_start',{request}),
-  current:()=>invoke<Job|null>('job_get'),
+  current:(page:number,onlyOpen:boolean)=>invoke<Job|null>('job_get',{page,onlyOpen}),
   cancel:(id:string)=>invoke<void>('job_cancel',{id}),
   history:()=>invoke<History[]>('job_list'),
   settings:()=>invoke<Settings>('settings_get'),
