@@ -86,3 +86,5 @@ Owner preview feedback addressed in source: terminal ANSI color/CSP and fit, MC 
 Owner SSH terminal follow-up: raw binary mouse input, explicit clipboard controls/shortcuts with session guard, and adaptive polling added. Same-session SFTP serialization, authentication by SSH key, persistent terminal settings and native acceptance remain open. No build/CI.
 
 E2 transport concurrency follow-up: per-logical-tab dedicated authenticated SSH transport for PTY, separate lock from SFTP; terminal tab accessible while file job runs, no frontend pause for file jobs. Atomic connection publication after two independently pinned auths, disconnect both, no retained reconnect credential. Native verification remains pending; no build. File operations remain serialized on their own SFTP transport.
+
+E2 SSH private-key authentication first slice: manual or saved endpoint login via explicit user-selected local OpenSSH/PEM key and optional passphrase, two independently pinned transports, no persistence or fallback, fixed errors and authored tests. Key algorithm/format compatibility unverified. PPK, SSH agent, key creation and persistent key settings deferred. No build/CI.
