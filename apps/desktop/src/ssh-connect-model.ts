@@ -21,6 +21,7 @@ export function sshError(error:unknown,tr:(ru:string,en:string)=>string,fallback
     case 'ssh':return tr('TCP подключён, но не удалось установить SSH-сеанс. Проверьте SSH-сервис и поддерживаемые алгоритмы.','TCP connected, but SSH negotiation failed. Check SSH service and supported algorithms.');
     case 'authentication':return tr('Сервер отклонил авторизацию. Проверьте логин, пароль и разрешена ли парольная авторизация SSH.','Server rejected authentication. Check username, password and SSH password authentication policy.');
     case 'host_key_mismatch':return tr('Ключ сервера изменился. Подключение остановлено до независимой проверки нового ключа.','Server key changed. Connection blocked until independent verification of the new key.');
+    case 'terminal_connect':return tr('Не удалось открыть отдельное SSH-соединение для терминала. Подключение не создано. Проверьте ограничения параллельных SSH-соединений на сервере.','Could not open the independent SSH terminal connection. No connection was created. Check server limits on concurrent SSH connections.');
     case 'sftp':return tr('SSH авторизация прошла, но подсистема SFTP недоступна. Проверьте настройки SFTP на сервере.','SSH authentication succeeded, but SFTP subsystem is unavailable. Check server SFTP configuration.');
     case 'credential':return tr('Не удалось использовать диспетчер учётных данных Windows. Проверьте сохранённый пароль или введите его вручную.','Windows Credential Manager failed. Check saved password or enter it manually.');
     default:return fallback(error);
