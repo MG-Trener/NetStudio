@@ -1,6 +1,7 @@
 import {useState,useRef} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {errorText} from './ipc';
+import {DiscoveryPanel} from './discovery-panel';
 
 type Adapter={index:number;name:string;description:string;status:string;mac:string;physical:boolean;dhcp:string|null;dns:string[]};
 type Address={index:number;ip:string;prefix:number;state:string};
@@ -65,7 +66,7 @@ export function AdaptPanel({ready,tr}:Props){
   };
   return <section className="panel adapt-panel">
     <h2>Network Auto-Adapt</h2>
-    <p className="muted">{tr('Режим анализа. Читает конфигурацию Windows и кэш соседей. Не отправляет сетевые пробы, не изменяет адаптер, DHCP, шлюз, DNS или маршруты.','Analysis mode. Reads Windows configuration and neighbor cache. No network probes or adapter, DHCP, gateway, DNS or route changes.')}</p>
+    <p className="muted">{tr('Читает конфигурацию Windows и кэш соседей. Активная проверка запускается отдельно после подтверждения. Не изменяет адаптер, DHCP, шлюз, DNS или маршруты.','Reads Windows configuration and neighbor cache. Active discovery requires separate confirmation. No adapter, DHCP, gateway, DNS or route changes.')}</p>
     <div className="actions"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{tr('Получить конфигурацию','Read configuration')}</button><label className="check"><input type="checkbox" checked={physicalOnly} disabled={pending} onChange={e=>{setPhysicalOnly(e.target.checked);if(e.target.checked&&adapter&&!adapter.physical)setIndex(null);clearPlan();}}/>{tr('Только физические адаптеры','Physical adapters only')}</label>{timestamp&&<span className="muted">{timestamp}</span>}</div>
     {snapshot?.truncated&&<p className="error">{tr('Снимок ограничен по объёму. Нельзя считать список полным.','Inventory truncated. List is not exhaustive.')}</p>}
     {snapshot&&<div className="adapt-section">
@@ -84,6 +85,7 @@ export function AdaptPanel({ready,tr}:Props){
         <div className="actions"><button disabled={shownPage===0} onClick={()=>setPage(shownPage-1)}>←</button><span>{shownPage+1} / {lastPage+1} · {neighbors.length}</span><button disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>→</button></div>
       </>}
     </div>}
+    <DiscoveryPanel index={adapter?.physical?index:null} sources={adapter?.physical?addresses.filter(a=>!a.ip.includes(':')&&a.state.toLowerCase()==='preferred').map(a=>a.ip):[]} candidateOptions={plan?.candidates??[]} ready={ready&&!pending} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
     {adapter?.physical&&<form className="scan-form adapt-section" onSubmit={e=>{e.preventDefault();void calculate();}}>
       <h3>{tr('План дополнительного IPv4-адреса','Additional IPv4 address plan')}</h3>
       <p className="muted">{tr('Укажите известный адрес устройства и фактическую маску из его настроек. В этом срезе — частные IPv4-подсети /8–/30. Новый снимок считывается перед расчётом.','Enter the known device address and actual prefix from its settings. This slice supports private IPv4 /8–/30. Planning reads a fresh inventory.')}</p>
@@ -96,7 +98,7 @@ export function AdaptPanel({ready,tr}:Props){
       <h3>{tr('Текущие адреса → предлагаемые кандидаты','Current addresses → suggested candidates')}</h3>
       <div className="adapt-diff"><div><strong>{tr('Оставить без изменения','Keep unchanged')}</strong><p className="mono">{plan.existing.join(', ')||'—'}</p></div><div><strong>{tr('Не наблюдались в снимке','Not observed in snapshot')}</strong><p className="mono">{plan.candidates.join(', ')||'—'}</p><small>{tr('Рассмотрено адресов','Addresses considered')}: {plan.inspectedCandidates}</small></div></div>
       {plan.blockers.length>0&&<div className="adapt-warnings">{plan.blockers.map(b=><p key={b}>{labels[b]??b}</p>)}</div>}
-      <p className="error">{tr('Кандидаты не проверены на конфликт ARP/DAD. Не назначайте их без дополнительной проверки. Автоматическое применение заблокировано до реализации независимого отката.','Candidates have not been conflict-checked by ARP/DAD. Do not assign without additional verification. Automatic apply is blocked until independent rollback is implemented.')}</p>
+      <p className="error">{tr('Кандидаты можно отдельно проверить в уже настроенной локальной подсети. Отсутствие MAC не доказывает отсутствие конфликта. Автоматическое применение заблокировано до реализации независимого отката.','Candidates can be checked separately within an existing on-link subnet. Absence of a MAC does not prove vacancy. Automatic apply is blocked until independent rollback is implemented.')}</p>
       <button disabled>{tr('Применить — пока недоступно','Apply — not available yet')}</button>
     </div>}
     {pending&&<p role="status" className="muted">{tr('Чтение конфигурации…','Reading configuration…')}</p>}

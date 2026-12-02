@@ -71,3 +71,5 @@ E3 plan tests authored for private subnet bounds, reserved/observed exclusions, 
 E3 UI wired to inventory/plan IPC. Source inspection only; test on Windows VM with Ethernet/Wi-Fi/VPN/virtual adapters, no-link interface, no DHCP, overlapping routes and stale neighbors. No build or tests run; no network settings touched.
 
 Discovery scope and route fixtures authored, unrun. Windows SendARP source and MAC byte ordering, cached results, no-response codes, adapter changes during scan, cancel during native call and proxy ARP require VM tests. No actual probes or builds invoked.
+
+Discovery UI IPC integration inspected in source only; verify changing source/interface while scan active, cancellation, partial time limit, cached/proxy ARP, and no off-link traffic in Windows VM. No builds/test dispatch or actual network probes.

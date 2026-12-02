@@ -64,3 +64,5 @@ E3 first source slice: read-only physical/virtual adapter inventory, IPv4/IPv6 a
 E3 UI: Network Auto-Adapt sidebar tool with manual read, physical adapter selection, addresses/DHCP/DNS/routes/neighbor cache, filter/paging, explicit device IP/prefix and fresh read-only plan with candidate list and warnings. No active scan or Apply. No build.
 
 E3 discovery backend: authorized canonical private IPv4 /24–/30 within selected existing on-link source subnet, fresh preflight, ambiguous route rejection, known addresses/cache evidence, sequential native SendARP with 250ms pacing, progress/cancel/partial time budget. No address changes; not a free-IP guarantee.
+
+E3 active discovery UI: configured IPv4 source, explicit CIDR/one-candidate mode, scope consent, polling/progress/cancel, MAC/cache/known/negative evidence and OS code, choose observed IP as planner target. No active off-subnet probing or IP apply. No build.

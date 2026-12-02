@@ -57,3 +57,5 @@ ND-04/05/R03: Windows inventory and passive neighbor evidence, manual private IP
 R03 ND-04/05 UI: selected physical adapter, cache observations, manual private IPv4 prefix, current/candidate diff and blockers. Explicit no-apply state. Active discovery, conflict probe and rollback pending.
 
 ND-04/05: bounded on-link IPv4 neighbor discovery and individual candidate evidence via Windows SendARP. No off-subnet probes, no full DAD, no guaranteed vacancy, no persistent device history. Source only.
+
+ND-04/05 UI: on-link discovery and single-IP evidence integrated, separate consent and negative-result warning. Full ARP conflict/DAD for a not-yet-configured subnet, persistent observations and rollback pending.
