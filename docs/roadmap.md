@@ -1,5 +1,7 @@
 # Roadmap
 
+Current delivery: Windows 11 x64 desktop only ([ADR 0008](decisions/0008-windows-first.md)). Linux desktop delivery deferred; Debian remote-server functionality remains planned. Historical dual-platform CI evidence remains valid for the commits tested.
+
 | Stage | Scope | Status |
 |---|---|---|
 | E0 | Foundation, desktop, persistence, jobs, capabilities, CI | in_progress |

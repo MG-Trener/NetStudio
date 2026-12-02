@@ -1,6 +1,7 @@
 # NetStudio engineering instructions
 
-Source of truth: [NetStudio_CODEX_SPEC.md](NetStudio_CODEX_SPEC.md), especially §0, §13, §14 and §14.1.
+Source of truth: [NetStudio_CODEX_SPEC.md](NetStudio_CODEX_SPEC.md), especially §0, §13, §14 and §14.1. Active scope override: [ADR 0008 — Windows-first](docs/decisions/0008-windows-first.md).
+- Owner decision 2026-12-02: Windows 11 x64 is the only current desktop delivery target. Windows-only CI and acceptance; defer Linux desktop builds without deleting existing adapters. Keep Debian 11–13 remote SSH/SFTP and administration in scope.
 - Work in small reviewable vertical slices; preserve existing files. Update docs/requirements.md, docs/platform-matrix.md and docs/testing.md with actual evidence.
 - Use Rust, Tauri 2, React/strict TypeScript, Tokio and SQLite. Local assets only. No Npcap/WinPcap, hidden telemetry, cloud services or mandatory Internet.
 - Only explicitly authorized network targets. Never add stealth, credential guessing, arbitrary privileged IPC, or implicit network changes.

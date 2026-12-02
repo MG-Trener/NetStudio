@@ -1,15 +1,15 @@
 # NetStudio
 
-Local network engineering desktop toolkit (Windows/Linux). **Development preview, not a release.**
+Local network engineering desktop toolkit (Windows-first, Windows 11 x64). **Development preview, not a release.**
 
-Source of truth: [technical specification](NetStudio_CODEX_SPEC.md). [Roadmap](docs/roadmap.md) · [Requirements](docs/requirements.md) · [Platform matrix](docs/platform-matrix.md) · [Testing](docs/testing.md).
+Source of truth: [technical specification](NetStudio_CODEX_SPEC.md), with current [Windows-only desktop scope](docs/decisions/0008-windows-first.md). Linux desktop is deferred; remote Debian SSH/SFTP remains planned. [Roadmap](docs/roadmap.md) · [Requirements](docs/requirements.md) · [Platform matrix](docs/platform-matrix.md) · [Testing](docs/testing.md).
 
 ## Current slice
 Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and theme settings, IPv4/IPv6 calculation, authorized bounded TCP connect probes, cancellation, recent scan history, multi-panel workspace and native ICMP Ping, diagnostics, DNS, RDAP and traceroute. Other modules are explicitly planned. No Npcap or cloud services are intentionally added. CI binary compilation and local native tool smoke tests are documented separately from actual target desktop acceptance. Lockfiles and offline installers remain pending.
 
 ## Development
 Prerequisites: Rust stable (rustup), Node 22 (at least 22.12), pnpm 10.15.1, Git.
-Windows: Visual Studio C++ build tools and WebView2. Linux Debian/Ubuntu: build-essential, pkg-config, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, iputils-ping, iproute2, dnsutils, traceroute, curl, file.
+Windows: Visual Studio C++ build tools and WebView2.
 Initial dependency provisioning requires Internet. No offline installer is provided yet.
 
 ```sh
@@ -39,8 +39,8 @@ Extended IP Calculator: compare networks, check membership and split CIDR (exact
 
 WHOIS/RDAP (new source): local-only by default; optional one-shot HTTPS lookup via IANA bootstrap and selected registration service, cached summary in SQLite for 24 h (stale marked). No classic port-43 WHOIS or manual import yet. No automatic refresh; no external queries for classified private/special targets.
 
-Traceroute: Windows tracert (ICMP), Linux traceroute (UDP), authorized literal IP, max 20 hops, 75 s process deadline, Stop supported. Results shown on completion. CI uploads unsigned development executables only after successful checks. Windows requires WebView2, Linux requires compatible system libraries and utilities. Not an installer or a release.
+Traceroute: Windows tracert (ICMP), Linux traceroute (UDP), authorized literal IP, max 20 hops, 75 s process deadline, Stop supported. Results shown on completion. CI uploads an unsigned Windows x64 development executable only after successful checks. Windows requires WebView2. Existing Linux adapters are retained but not actively validated. Not an installer or a release.
 
 ## Test the development preview
 
-See [preview download and acceptance checklist](docs/preview-acceptance.md). Successful CI jobs publish unsigned binaries, SHA-256 manifests and the checked-out source commit; no preview is published for failed jobs.
+See [preview download and acceptance checklist](docs/preview-acceptance.md). Successful Windows CI jobs publish unsigned binaries, SHA-256 manifests and the checked-out source commit; no preview is published for failed jobs.

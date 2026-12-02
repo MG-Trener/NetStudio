@@ -1,6 +1,8 @@
 # Platform matrix
 
-| Capability | Windows 11 x64 | Debian 13 x64 |
+**Active milestone: Windows 11 x64 desktop only.** Debian 13 desktop column records historical source status, not supported/current acceptance; its builds and local features are deferred under [ADR 0008](decisions/0008-windows-first.md). Debian 11–13 remain remote SSH/SFTP targets.
+
+| Capability | Windows 11 x64 | Debian 13 x64 (deferred) |
 |---|---|---|
 | Desktop runtime | source added / not verified | source added / not verified |
 | IP calculation | source added / not verified | source added / not verified |
@@ -17,7 +19,7 @@
 | Capture | Pktmon file-only planned; live unproven | AF_PACKET planned |
 | Offline installer | not verified | not verified |
 
-Windows 10, Debian 12 and Ubuntu 24.04 remain secondary targets. Debian 11 is a remote target, not a guaranteed desktop host. CI Ubuntu is not Debian 13 native acceptance. Npcap/WinPcap independence is a release gate: inspect dependency tree and run clean VM tests.
+Windows 10 compatibility is secondary/unverified; all Linux desktop targets are deferred. Debian 11 is a remote target, not a guaranteed desktop host. CI Ubuntu is not Debian 13 native acceptance. Npcap/WinPcap independence is a release gate: inspect dependency tree and run clean VM tests.
 
 CI evidence (foundation run 46800836097): native binary compilation, Rust and frontend tests passed on Windows Server 2022 and Ubuntu 24.04; formatting failed. These runners do not prove runtime smoke on Windows 11 or Debian 13. UI-01 native visual check pending.
 

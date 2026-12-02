@@ -1,4 +1,4 @@
-name: Foundation CI
+name: Foundation CI (Windows)
 on:
   pull_request:
     branches: [main]
@@ -7,11 +7,8 @@ permissions:
   contents: read
 jobs:
   native:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+    name: native (windows-2022)
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -23,11 +20,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Linux prerequisites
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev iputils-ping iproute2 dnsutils traceroute
       - name: Install frontend dependencies
         run: pnpm install --no-frozen-lockfile
       - name: Frontend lint
@@ -64,21 +56,15 @@ jobs:
         if: always()
         run: pnpm build:native
       - name: Windows preview integrity manifest
-        if: runner.os == 'Windows' && success()
+        if: success()
         shell: pwsh
         run: |
           $binary = 'target/release/netstudio-desktop.exe'
           $hash = (Get-FileHash -Algorithm SHA256 $binary).Hash.ToLowerInvariant()
           "$hash  netstudio-desktop.exe" | Set-Content -Encoding ascii target/release/SHA256SUMS.txt
           "source_commit=$(git rev-parse HEAD)" | Set-Content -Encoding ascii target/release/BUILD.txt
-      - name: Linux preview integrity manifest
-        if: runner.os == 'Linux' && success()
-        run: |
-          cd target/release
-          sha256sum netstudio-desktop > SHA256SUMS.txt
-          echo "source_commit=$(git rev-parse HEAD)" > BUILD.txt
       - name: Windows development executable
-        if: runner.os == 'Windows' && success()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: netstudio-windows-x64-dev
@@ -88,22 +74,11 @@ jobs:
             target/release/BUILD.txt
           retention-days: 30
           if-no-files-found: error
-      - name: Linux development executable
-        if: runner.os == 'Linux' && success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: netstudio-linux-x64-dev
-          path: |
-            target/release/netstudio-desktop
-            target/release/SHA256SUMS.txt
-            target/release/BUILD.txt
-          retention-days: 30
-          if-no-files-found: error
       - name: Resolved dependency locks for review
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lockfiles-${{ matrix.os }}
+          name: lockfiles-windows-2022
           path: |
             Cargo.lock
             pnpm-lock.yaml
