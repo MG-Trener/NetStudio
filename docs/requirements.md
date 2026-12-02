@@ -11,7 +11,7 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 | R05 | Port scan / firewall | in_progress | TCP connect source and tests added; firewall planned |
 | R06 | SSH | planned | — |
 | R07 | SFTP | planned | — |
-| R08 | IP calculator | in_progress | IPv4/IPv6 calculation source and tests; split/contains/overlap/property tests pending |
+| R08 | IP calculator | in_progress | IPv4/IPv6 calculation plus split/contains/overlap source and bounded invariant tests; new checks pending |
 | R09 | WHOIS/RDAP | planned | — |
 | R10 | Speed test | planned | — |
 | R11 | Netstat | in_progress | Read-only native TCP/UDP inventory, PID/process when available, filter and paging; CI pending |

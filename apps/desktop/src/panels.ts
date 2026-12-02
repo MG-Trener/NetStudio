@@ -11,6 +11,7 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   monitor:{en:'Network Monitor',ru:'Мониторинг',symbol:'⌁',stage:'E5',detail:'Availability and metrics',detailRu:'Доступность и метрики'},
   database:{en:'Database Studio',ru:'Базы данных',symbol:'▤',stage:'E7',detail:'PostgreSQL, MySQL, MSSQL',detailRu:'PostgreSQL, MySQL, MSSQL'},
   ping:{en:'Ping',ru:'Пинг',symbol:'›_',stage:'E1',detail:'ICMP diagnostics',detailRu:'ICMP-диагностика'},
+  dns:{en:'DNS Lookup',ru:'DNS Lookup',symbol:'◎',stage:'E1',detail:'A / AAAA / PTR',detailRu:'A / AAAA / PTR'},
   whois:{en:'WHOIS',ru:'WHOIS',symbol:'◎',stage:'E1',detail:'Registration data',detailRu:'Регистрационные данные'},
   speed:{en:'Speed Test',ru:'Speed Test',symbol:'◴',stage:'E5',detail:'Local throughput',detailRu:'Локальная пропускная способность'},
   netstat:{en:'Netstat',ru:'Netstat',symbol:'☷',stage:'E1',detail:'Local connections',detailRu:'Локальные соединения'},
@@ -18,5 +19,5 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   sftp:{en:'SFTP',ru:'SFTP',symbol:'▱',stage:'E2',detail:'Remote file manager',detailRu:'Удалённый файловый менеджер'},
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
-export const quickOrder:PanelId[]=['ping','scan','ip','whois','speed','netstat','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','history','ping','diagnostics','netstat'];
+export const quickOrder:PanelId[]=['ping','scan','ip','dns','whois','speed','netstat','pktmon'];
+export const implementedPanels:PanelId[]=['scan','ip','history','ping','diagnostics','netstat','dns'];

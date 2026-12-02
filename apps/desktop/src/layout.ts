@@ -1,4 +1,4 @@
-export const panelIds = ['scan','ip','history','packet','remote','protocol','api','diagnostics','monitor','database','ping','whois','speed','netstat','pktmon','sftp'] as const;
+export const panelIds = ['scan','ip','history','packet','remote','protocol','api','diagnostics','monitor','database','ping','whois','speed','netstat','pktmon','sftp','dns'] as const;
 export type PanelId = typeof panelIds[number];
 export type Layout = {version:1; tabs:PanelId[]; selected:PanelId|null; maximized:boolean};
 export const initialLayout = ():Layout => ({version:1,tabs:['scan','packet','remote','diagnostics'],selected:'scan',maximized:false});

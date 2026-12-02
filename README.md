@@ -9,7 +9,7 @@ Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and 
 
 ## Development
 Prerequisites: Rust stable (rustup), Node 22 (at least 22.12), pnpm 10.15.1, Git.
-Windows: Visual Studio C++ build tools and WebView2. Linux Debian/Ubuntu: build-essential, pkg-config, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, iputils-ping, iproute2, curl, file.
+Windows: Visual Studio C++ build tools and WebView2. Linux Debian/Ubuntu: build-essential, pkg-config, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, iputils-ping, iproute2, dnsutils, curl, file.
 Initial dependency provisioning requires Internet. No offline installer is provided yet.
 
 ```sh
@@ -34,3 +34,5 @@ Native build is currently a binary only (bundling disabled). No background exter
 Ping uses Windows PowerShell/.NET ICMP or Linux iputils-ping. Literal IPs only, finite count or continuous until Stop; last 300 samples in memory, not persisted. Use authorized targets. Native loopback smoke: `cargo test -p netstudio-platform native_loopback -- --ignored`.
 
 System Diagnostics (new source, CI pending): on-demand local interface, TCP/UDP, route and neighbor snapshots. Windows NetTCPIP / PowerShell; Linux iproute2 (ip/ss). PID visibility depends on permissions. No firewall changes or remote inventory. Native smoke: `cargo test -p netstudio-platform native_inventory -- --ignored`.
+
+Extended IP Calculator: compare networks, check membership and split CIDR (exact total, first 256 subnets). DNS Lookup: explicit server IP, A/AAAA/PTR, Linux dig (dnsutils) or Windows Resolve-DnsName. No default resolver or automated external queries; authorization is required. New functionality pending CI.

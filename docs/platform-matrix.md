@@ -8,6 +8,8 @@
 | SQLite + cancellation | source added / not verified | source added / not verified |
 | ICMP Ping | PowerShell/.NET adapter; source added | iputils-ping; source added |
 | Interfaces / routes / neighbors / Netstat | NetTCPIP PowerShell; source added | iproute2 ip/ss; source added |
+| DNS Lookup | Resolve-DnsName; source added | dig (dnsutils); source added |
+| CIDR compare/contains/split | source added | source added |
 | SSH/SFTP | planned | planned |
 | Network changes/firewall | planned | planned |
 | Capture | Pktmon file-only planned; live unproven | AF_PACKET planned |

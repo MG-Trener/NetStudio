@@ -18,3 +18,5 @@ UI-01: reference-inspired multi-panel workspace shell added in E0/E1; layout nav
 E1 Ping: single authorized IP, finite or continuous, bounded samples, native adapter and statistics; CI/native smoke pending. No new interface or firewall functionality.
 
 SD-01 slice: local interface, TCP/UDP connection, main route and neighbor inventory, on-demand refresh, search, TCP listener filter and paging. Native smoke and parser tests added; verification pending. DHCP, per-interface Linux DNS, firewall, remote diagnostics and export/diff remain pending.
+
+ND-01/ND-02 slice: explicit DNS A/AAAA/PTR and CIDR comparison/membership/split source added. WHOIS/RDAP and traceroute remain planned. New checks pending; E0/E1 gate still open.

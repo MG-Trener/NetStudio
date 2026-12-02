@@ -7,6 +7,8 @@ import {panels,moduleOrder,quickOrder} from './panels';
 import {PingPanel,usePing} from './ping-panel';
 import {pingActive} from './ping-model';
 import {DiagnosticsPanel} from './diagnostics-panel';
+import {IpAdvanced} from './ip-advanced';
+import {DnsPanel} from './dns-panel';
 import './style.css';
 
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
@@ -98,11 +100,13 @@ function App(){
   const visible=visiblePanels(layout);
   function renderPanel(id:PanelId){
     switch(id){
+      case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
       case 'diagnostics':return <DiagnosticsPanel key="diagnostics" ready={ready} tr={tr}/>;
       case 'netstat':return <DiagnosticsPanel key="netstat" ready={ready} tr={tr} initial="connections"/>;
       case 'ping':return <PingPanel ping={ping} ready={ready} tr={tr}/>;
       case 'ip':return <section className="panel"><h2>{tr('IPv4 / IPv6','IPv4 / IPv6')}</h2><p className="muted">{tr('Локальный расчёт без сетевых запросов.','Local calculation without network requests.')}</p><form onSubmit={e=>{e.preventDefault();void calculate();}} className="form-row"><label>{tr('IP-адрес / префикс или маска','IP address / prefix or mask')}<input value={input} onChange={e=>{setInput(e.target.value);setCalc(null);}} maxLength={128} required spellCheck={false}/></label><button className="primary" disabled={!ready}>{tr('Рассчитать','Calculate')}</button></form>
           {calc&&<dl className="results">{Object.entries({[tr('Сеть','Network')]:calc.network+'/'+calc.prefix,[tr('Маска','Netmask')]:calc.netmask,[tr('Broadcast','Broadcast')]:calc.broadcast,[tr('Первый адрес','First address')]:calc.first,[tr('Последний адрес','Last address')]:calc.last,[tr('Всего адресов','Total addresses')]:calc.address_count,[tr('Доступных IPv4','Usable IPv4')]:calc.usable_count}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value??'—'}</dd></div>)}</dl>}
+        <IpAdvanced key={input} cidr={input} ready={ready} tr={tr}/>
         </section>;
       case 'scan':return <section className="panel"><h2>{tr('Проверка TCP-соединения','TCP connect probe')}</h2><p className="muted">{tr('Только выбранные IP. До 256 комбинаций, 32 одновременных соединения. Без ICMP и определения сервиса.','Selected IPs only. Up to 256 endpoints, 32 concurrent connects. No ICMP or service detection.')}</p>
           <form onSubmit={e=>{e.preventDefault();void start();}} className="scan-form">
