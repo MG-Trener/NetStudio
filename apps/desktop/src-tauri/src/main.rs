@@ -14,7 +14,7 @@ mod trace;
 
 use netstudio_application::Probe;
 use netstudio_core::{ErrorDto, IpCalculation, ScanRequest};
-use netstudio_storage::{Settings, Store};
+use netstudio_storage::{Settings, Store, TerminalSettings};
 use serde::Serialize;
 use std::{
     sync::{Arc, Mutex},
@@ -231,6 +231,27 @@ async fn settings_update(settings: Settings, state: State<'_, AppState>) -> Resu
         .map_err(|_| ErrorDto::storage())
 }
 
+#[tauri::command]
+async fn terminal_settings_get(state: State<'_, AppState>) -> Result<TerminalSettings, ErrorDto> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.terminal_settings())
+        .await
+        .map_err(|_| ErrorDto::storage())?
+        .map_err(|_| ErrorDto::storage())
+}
+
+#[tauri::command]
+async fn terminal_settings_update(settings: TerminalSettings, state: State<'_, AppState>) -> Result<(), ErrorDto> {
+    if !settings.valid() {
+        return Err(ErrorDto::validation("Unsupported terminal preference"));
+    }
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.save_terminal_settings(&settings))
+        .await
+        .map_err(|_| ErrorDto::storage())?
+        .map_err(|_| ErrorDto::storage())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(ping::PingState::default())
@@ -280,6 +301,8 @@ fn main() {
             job_list,
             settings_get,
             settings_update,
+            terminal_settings_get,
+            terminal_settings_update,
             ping::ping_available,
             ping::ping_get,
             ping::ping_start,
