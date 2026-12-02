@@ -92,6 +92,24 @@ fn profile_row(row: &rusqlite::Row<'_>) -> Result<SshProfile> {
     })
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FtpProfile {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub remember_password: bool,
+}
+
+fn ftp_profile_row(row: &rusqlite::Row<'_>) -> Result<FtpProfile> {
+    Ok(FtpProfile {
+        id: row.get(0)?, name: row.get(1)?, host: row.get(2)?,
+        port: row.get(3)?, username: row.get(4)?, remember_password: row.get(5)?,
+    })
+}
+
 #[derive(Clone)]
 pub struct Store {
     path: PathBuf,
@@ -122,7 +140,11 @@ impl Store {
         if version <= 4 {
             tx.execute_batch(include_str!("../migrations/0005.sql"))?;
             tx.pragma_update(None, "user_version", 5)?;
-        } else if version != 5 {
+        }
+        if version <= 5 {
+            tx.execute_batch(include_str!("../migrations/0006.sql"))?;
+            tx.pragma_update(None, "user_version", 6)?;
+        } else if version != 6 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         // Jobs do not restart after a crash. Preserve the persisted input snapshot.
@@ -245,6 +267,37 @@ impl Store {
         Ok(())
     }
 
+    pub fn ftp_profiles(&self) -> Result<Vec<FtpProfile>> {
+        let c = self.connection()?;
+        let mut stmt = c.prepare("SELECT id,name,host,port,username,remember_password FROM ftp_profiles ORDER BY name COLLATE NOCASE,id LIMIT 256")?;
+        let rows = stmt.query_map([], ftp_profile_row)?;
+        rows.collect()
+    }
+
+    pub fn ftp_profile(&self, id: &str) -> Result<Option<FtpProfile>> {
+        use rusqlite::OptionalExtension;
+        self.connection()?.query_row("SELECT id,name,host,port,username,remember_password FROM ftp_profiles WHERE id=?1", [id], ftp_profile_row).optional()
+    }
+
+    pub fn ftp_profile_insert(&self, p: &FtpProfile) -> Result<()> {
+        let mut c = self.connection()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let count: i64 = tx.query_row("SELECT count(*) FROM ftp_profiles", [], |r| r.get(0))?;
+        if count >= 256 { return Err(rusqlite::Error::InvalidQuery); }
+        tx.execute("INSERT INTO ftp_profiles(id,name,host,port,username,remember_password) VALUES (?1,?2,?3,?4,?5,?6)", params![p.id,p.name,p.host,p.port,p.username,p.remember_password])?;
+        tx.commit()
+    }
+
+    pub fn ftp_profile_update(&self, id: &str, name: &str, remember: bool) -> Result<()> {
+        let n = self.connection()?.execute("UPDATE ftp_profiles SET name=?2,remember_password=?3 WHERE id=?1",params![id,name,remember])?;
+        if n == 1 { Ok(()) } else { Err(rusqlite::Error::QueryReturnedNoRows) }
+    }
+
+    pub fn ftp_profile_delete(&self, id: &str) -> Result<()> {
+        let n = self.connection()?.execute("DELETE FROM ftp_profiles WHERE id=?1",[id])?;
+        if n == 1 { Ok(()) } else { Err(rusqlite::Error::QueryReturnedNoRows) }
+    }
+
     pub fn settings(&self) -> Result<Settings> {
         let c = self.connection()?;
         let mut statement = c.prepare("SELECT value_json FROM settings WHERE key='appearance'")?;
@@ -307,6 +360,27 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ftp_profiles_persist_across_reopen() {
+        let dir = std::env::temp_dir().join(format!("netstudio-ftp-{}",uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("test.db");
+        let store = Store::initialize(&path).unwrap();
+        let p = FtpProfile { id:"fixture".into(),name:"Lab FTP".into(),host:"192.0.2.10".into(),port:21,username:"test".into(),remember_password:false };
+        store.ftp_profile_insert(&p).unwrap();
+        store.ftp_profile_update(&p.id,"Renamed",true).unwrap();
+        drop(store);
+        let store = Store::initialize(&path).unwrap();
+        let saved = store.ftp_profile(&p.id).unwrap().unwrap();
+        assert_eq!(saved.name,"Renamed");
+        assert!(saved.remember_password);
+        assert_eq!(saved.host,p.host);
+        assert_eq!(store.ftp_profiles().unwrap().len(),1);
+        store.ftp_profile_delete(&p.id).unwrap();
+        assert!(store.ftp_profiles().unwrap().is_empty());
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn rdap_cache_upgrade_and_reopen() {
         let dir = std::env::temp_dir().join(format!("netstudio-cache-{}", uuid::Uuid::new_v4()));
