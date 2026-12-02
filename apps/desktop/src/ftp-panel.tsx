@@ -1,27 +1,15 @@
 import {useEffect,useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
+import {downloadPath,uploadable,fileSize,type LocalEntry,type LocalListing} from './ftp-files';
 
 type Entry={name:string;kind:'file'|'directory'|'other';size:number|null};
 type Reply={state:string;connected:boolean;directory:string|null;entries:Entry[];rawListing:string|null;limited:boolean;transferred:number|null;uniqueName:string|null};
-type Request={action:'connect';host:string;port:number;username:string;password:string;authorized:boolean;cleartext:boolean}|{action:'list'|'disconnect'}|{action:'cwd';path:string}|{action:'download';path:string;destination:string}|{action:'upload';data:string};
+type Request={action:'connect';host:string;port:number;username:string;password:string;authorized:boolean;cleartext:boolean}|{action:'list'|'disconnect'}|{action:'cwd';path:string}|{action:'download';path:string;destination:string}|{action:'upload_local';source:string;expectedSize:number;expectedModified:number};
 type FtpProfile={id:string;name:string;host:string;port:number;username:string;rememberPassword:boolean};
 type PasswordMode='keep'|'replace'|'remove';
 type SavedRequest={action:'connect_saved';id:string;authorized:boolean;cleartext:boolean;password:string|null};
 type Props={visible:boolean;ready:boolean;tr:(ru:string,en:string)=>string};
-const FILE_LIMIT=8*1024*1024;
-function encode(file:File):Promise<string>{
-  return new Promise((resolve,reject)=>{
-    const reader=new FileReader();
-    reader.onerror=()=>reject(new Error('Local file read failed'));
-    reader.onabort=()=>reject(new Error('Local file read cancelled'));
-    reader.onload=()=>{
-      if(typeof reader.result!=='string'||!reader.result.includes(',')){reject(new Error('Invalid file encoding'));return;}
-      resolve(reader.result.slice(reader.result.indexOf(',')+1));
-    };
-    reader.readAsDataURL(file);
-  });
-}
 export function FtpPanel({visible,ready,tr}:Props){
   const [profiles,setProfiles]=useState<FtpProfile[]>([]);
   const [profileId,setProfileId]=useState('');
@@ -41,7 +29,14 @@ export function FtpPanel({visible,ready,tr}:Props){
   const [listing,setListing]=useState<Reply|null>(null);
   const [path,setPath]=useState('');
   const [destination,setDestination]=useState('');
-  const [upload,setUpload]=useState<File|null>(null);
+  const [local,setLocal]=useState<LocalListing|null>(null);
+  const [localPath,setLocalPath]=useState('');
+  const [localQuery,setLocalQuery]=useState('');
+  const [localSelected,setLocalSelected]=useState<LocalEntry|null>(null);
+  const [localPending,setLocalPending]=useState(false);
+  const [localError,setLocalError]=useState('');
+  const localGate=useRef(false);
+  const drag=useRef<{side:'local';row:LocalEntry}|{side:'remote';row:Entry}|null>(null);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
@@ -49,8 +44,37 @@ export function FtpPanel({visible,ready,tr}:Props){
   const running=useRef(false);
   const cancelRequested=useRef(false);
   const sentToBackend=useRef(false);
-  const uploadInput=useRef<HTMLInputElement>(null);
   const portValid=/^\d+$/.test(port)&&Number(port)>=1&&Number(port)<=65535;
+  const blocked=pending||localPending||sitesPending;
+  async function listLocal(target?:string){
+    if(!ready||localGate.current||running.current||sitesGate.current)return;
+    localGate.current=true;setLocalPending(true);setLocalError('');
+    try{
+      const dir=target??await invoke<string>('local_home');
+      const value=await invoke<LocalListing>('local_list',{path:dir});
+      setLocal(value);setLocalPath(value.path);setLocalSelected(null);setLocalQuery('');setDestination('');
+    }catch(e){setLocalError(errorText(e));}
+    finally{localGate.current=false;setLocalPending(false);}
+  }
+  function selectRemote(row:Entry){
+    if(blocked||row.kind!=='file')return;
+    setPath(row.name);
+    const target=local?downloadPath(local.path,row.name):null;
+    setDestination(target??'');
+    if(local&&!target)setNotice(tr('Имя файла несовместимо с Windows. Введите безопасное имя назначения.','Filename is incompatible with Windows. Enter a safe destination name.'));
+  }
+  function selectLocal(row:LocalEntry){if(!blocked)setLocalSelected(row);}
+  function dropTo(side:'local'|'remote'){
+    const item=drag.current;drag.current=null;
+    if(blocked||!connected||!item||item.side===side)return;
+    if(item.side==='local'&&uploadable(item.row)){
+      setLocalSelected(item.row);
+      setNotice(tr('Файл выбран для загрузки. Нажмите «Загрузить →».','File selected for upload. Click Upload →.'));
+    }else if(item.side==='remote'&&item.row.kind==='file'){
+      selectRemote(item.row);
+      setNotice(tr('Файл выбран для скачивания. Проверьте путь и нажмите «← Скачать».','File selected for download. Check the path and click ← Download.'));
+    }
+  }
   const profile=profiles.find(p=>p.id===profileId);
   const endpointMatches=!!profile&&profile.host===host.trim()&&profile.port===Number(port)&&profile.username===username;
   const selectedProfile=endpointMatches?profile:undefined;
@@ -96,7 +120,7 @@ export function FtpPanel({visible,ready,tr}:Props){
     finally{try{await refreshSites();}catch(e){setSitesError(errorText(e));}sitesGate.current=false;setSitesPending(false);}
   }
   async function run(make:()=>Request|SavedRequest|Promise<Request|SavedRequest>){
-    if(!ready||running.current||sitesGate.current)return;
+    if(!ready||running.current||sitesGate.current||localGate.current)return;
     running.current=true;cancelRequested.current=false;sentToBackend.current=false;setPending(true);setError('');setNotice('');
     let sent=false;
     try{
@@ -106,16 +130,14 @@ export function FtpPanel({visible,ready,tr}:Props){
       const result=request.action==='connect_saved'?await invoke<Reply>('ftp_connect_saved',{id:request.id,authorized:request.authorized,cleartext:request.cleartext,password:request.password}):await invoke<Reply>('ftp_action',{request});
       setConnected(result.connected);
       if(request.action==='connect'||request.action==='connect_saved'||request.action==='list'||request.action==='cwd'){
-        setListing(result);setPath('');setQuery('');
+        setListing(result);setPath('');setDestination('');setQuery('');
       }else if(request.action==='disconnect'){
-        setListing(null);setPath('');setUpload(null);setDestination('');setConsent(false);
-        if(uploadInput.current)uploadInput.current.value='';
+        setListing(null);setPath('');setLocalSelected(null);setDestination('');setConsent(false);drag.current=null;
       }else if(request.action==='download'){
         setNotice(tr('Файл сохранён без перезаписи. Байт: ','File saved without replacement. Bytes: ')+(result.transferred??0));
       }else{
         setNotice(tr('Загрузка завершена. Байт: ','Upload completed. Bytes: ')+(result.transferred??0)+' · '+(result.uniqueName??tr('Имя назначено сервером; обновите каталог.','Server assigned the name; refresh directory.')));
-        setUpload(null);
-        if(uploadInput.current)uploadInput.current.value='';
+        setLocalSelected(null);
       }
     }catch(e){
       setError(errorText(e));
@@ -128,6 +150,7 @@ export function FtpPanel({visible,ready,tr}:Props){
     cancelRequested.current=true;
     if(sentToBackend.current)void invoke('ftp_cancel').catch(e=>setError(errorText(e)));
   }
+  const localRows=(local?.rows??[]).filter(e=>e.name.toLowerCase().includes(localQuery.toLowerCase())).sort((a,b)=>Number(b.kind==='directory')-Number(a.kind==='directory')||a.name.localeCompare(b.name));
   const rows=listing?.entries.filter(e=>e.name.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>(a.kind==='directory'?0:1)-(b.kind==='directory'?0:1)||a.name.localeCompare(b.name))??[];
   return <section className="panel">
     <h2>FTP Client</h2>
@@ -157,24 +180,40 @@ export function FtpPanel({visible,ready,tr}:Props){
     <p role="status">{pending?tr('Операция выполняется…','Working…'):connected?tr('FTP подключён · пассивный режим','FTP connected · passive mode'):tr('Нет подключения','Disconnected')}</p>
     {error&&<p className="error" role="alert">{error} {tr('При ошибке соединение закрывается; проверьте результат передачи перед повтором.','Errors close the session; verify transfer outcome before retrying.')}</p>}
     {notice&&<p role="status">{notice}</p>}
-    {connected&&<>
-      <h3>{tr('Удалённые файлы','Remote files')}</h3>
-      <p className="mono">{listing?.directory??tr('Путь не определён','Path unavailable')}</p>
-      <div className="actions">
-        <button disabled={pending} onClick={()=>void run(()=>({action:'cwd',path:'..'}))}>↑ {tr('Вверх','Up')}</button>
-        <button disabled={pending} onClick={()=>void run(()=>({action:'list'}))}>{tr('Обновить','Refresh')}</button>
+    {connected&&<section className="file-manager">
+      <p className="muted">{tr('Выберите файл и каталог назначения. Перетащите файл между панелями для выбора направления или используйте кнопки передачи. Передача начнётся только после нажатия кнопки.','Select a file and destination directory. Drag between panes to choose a direction or use the transfer buttons. Transfer starts only when you click a button.')}</p>
+      <div className="file-panes">
+        <section className="file-pane" onDragOver={e=>{if(drag.current?.side==='remote'&&!blocked){e.preventDefault();e.dataTransfer.dropEffect='copy';}}} onDrop={e=>{e.preventDefault();dropTo('local');}}>
+          <h3>Windows</h3>
+          <form className="file-location" onSubmit={e=>{e.preventDefault();void listLocal(localPath);}}>
+            <input aria-label={tr('Локальный каталог','Local directory')} value={localPath} maxLength={4096} disabled={blocked} onChange={e=>setLocalPath(e.target.value)}/>
+            <button disabled={blocked||!localPath}>{tr('Открыть','Open')}</button>
+            <button type="button" disabled={blocked} onClick={()=>void listLocal()}>{tr('Домой','Home')}</button>
+          </form>
+          <div className="actions"><button disabled={blocked||!local?.parent} onClick={()=>void listLocal(local?.parent??undefined)}>↑ {tr('Вверх','Up')}</button><button disabled={blocked||!local} onClick={()=>void listLocal(local?.path)}>{tr('Обновить','Refresh')}</button></div>
+          <p className="muted">{local?local.path+' · '+local.rows.length+(local.truncated?' · '+tr('Достигнут лимит','Limit reached'):'')+(local.skipped?' · '+tr('Пропущено: ','Skipped: ')+local.skipped:''):tr('Откройте локальный каталог или нажмите «Домой».','Open a local directory or click Home.')}</p>
+          {localError&&<p className="error" role="alert">{localError}</p>}
+          <label>{tr('Поиск в каталоге','Filter directory')}<input value={localQuery} maxLength={128} onChange={e=>setLocalQuery(e.target.value)}/></label>
+          <div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th></tr></thead><tbody>{localRows.map(row=><tr key={row.path} className={localSelected?.path===row.path?'file-selected':''} draggable={!blocked&&uploadable(row)} onDragStart={e=>{if(blocked||!uploadable(row)){e.preventDefault();return;}drag.current={side:'local',row};e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-netstudio-ftp','local');}} onDragEnd={()=>{drag.current=null;}}><td><button className="remote-file" disabled={blocked||!['file','directory'].includes(row.kind)} onClick={()=>row.kind==='directory'?void listLocal(row.path):selectLocal(row)}>{row.kind==='directory'?'▱ ':row.kind==='file'?'· ':'↗ '}{row.name}</button></td><td>{row.kind==='directory'?tr('Папка','Folder'):row.kind==='file'?tr('Файл','File'):row.kind}</td><td>{fileSize(row.size)}</td></tr>)}</tbody></table></div>
+        </section>
+        <section className="file-pane" onDragOver={e=>{if(drag.current?.side==='local'&&!blocked){e.preventDefault();e.dataTransfer.dropEffect='copy';}}} onDrop={e=>{e.preventDefault();dropTo('remote');}}>
+          <h3>FTP · {host}:{port}</h3>
+          <p className="mono">{listing?.directory??tr('Путь не определён','Path unavailable')}</p>
+          <div className="actions"><button disabled={blocked} onClick={()=>void run(()=>({action:'cwd',path:'..'}))}>↑ {tr('Вверх','Up')}</button><button disabled={blocked} onClick={()=>void run(()=>({action:'list'}))}>{tr('Обновить','Refresh')}</button></div>
+          <label>{tr('Поиск в каталоге','Filter directory')}<input value={query} maxLength={128} onChange={e=>setQuery(e.target.value)}/></label>
+          {listing?.limited&&<p className="muted">{tr('Список ограничен или содержит неподдерживаемые имена.','Listing is limited or contains unsupported names.')}</p>}
+          {listing?.rawListing!=null?<><p className="muted">{tr('Сервер не поддерживает MLSD. Показан исходный LIST; введите путь вручную.','Server does not support MLSD. Raw LIST is shown; enter path manually.')}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{listing.rawListing}</pre></>:<div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i} className={path===row.name?'file-selected':''} draggable={!blocked&&row.kind==='file'} onDragStart={e=>{if(blocked||row.kind!=='file'){e.preventDefault();return;}drag.current={side:'remote',row};e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-netstudio-ftp','remote');}} onDragEnd={()=>{drag.current=null;}}><td><button className="remote-file" disabled={blocked||row.kind==='other'} onClick={()=>row.kind==='directory'?void run(()=>({action:'cwd',path:row.name})):selectRemote(row)}>{row.kind==='directory'?'▱ ':'· '}{row.name}</button></td><td>{row.kind==='directory'?tr('Папка','Folder'):row.kind==='file'?tr('Файл','File'):tr('Другое','Other')}</td><td>{fileSize(row.size)}</td></tr>)}</tbody></table></div>}
+          <div className="form-row"><label>{tr('Удалённый путь','Remote path')}<input value={path} maxLength={2048} disabled={blocked} onChange={e=>{setPath(e.target.value);setDestination('');}}/></label><button disabled={!path||blocked} onClick={()=>void run(()=>({action:'cwd',path}))}>{tr('Открыть каталог','Open directory')}</button></div>
+        </section>
       </div>
-      <label>{tr('Поиск в каталоге','Filter directory')}<input value={query} maxLength={128} onChange={e=>setQuery(e.target.value)}/></label>
-      {listing?.limited&&<p className="muted">{tr('Список ограничен или содержит неподдерживаемые имена.','Listing is limited or contains unsupported names.')}</p>}
-      {listing?.rawListing!=null?<><p className="muted">{tr('Сервер не поддерживает MLSD. Показан исходный LIST; введите путь вручную.','Server does not support MLSD. Raw LIST is shown; enter path manually.')}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{listing.rawListing}</pre></>:<div className="table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i}><td><button className="remote-file" disabled={pending||row.kind==='other'} onClick={()=>row.kind==='directory'?void run(()=>({action:'cwd',path:row.name})):setPath(row.name)}>{row.name}</button></td><td>{row.kind==='directory'?tr('Папка','Folder'):row.kind==='file'?tr('Файл','File'):tr('Другое','Other')}</td><td>{row.size??'—'}</td></tr>)}</tbody></table></div>}
-      <div className="form-row"><label>{tr('Удалённый путь','Remote path')}<input value={path} maxLength={2048} disabled={pending} onChange={e=>setPath(e.target.value)}/></label><button disabled={!path||pending} onClick={()=>void run(()=>({action:'cwd',path}))}>{tr('Открыть каталог','Open directory')}</button></div>
-      <h3>{tr('Скачать файл','Download file')}</h3>
-      <label>{tr('Локальный полный путь назначения (до 8 МиБ, без перезаписи)','Full local destination path (up to 8 MiB, no replacement)')}<input value={destination} maxLength={4096} disabled={pending} onChange={e=>setDestination(e.target.value)} placeholder="C:\Users\user\Downloads\file.txt"/></label>
-      <button className="primary" disabled={!path||!destination||pending} onClick={()=>void run(()=>({action:'download',path,destination}))}>{tr('Скачать выбранный файл','Download selected file')}</button>
-      <h3>{tr('Загрузить файл на сервер','Upload file to server')}</h3>
-      <label>{tr('Локальный файл (до 8 МиБ)','Local file (up to 8 MiB)')}<input ref={uploadInput} type="file" disabled={pending} onChange={e=>setUpload(e.target.files?.[0]??null)}/></label>
-      <p className="muted">{tr('Загрузка STOU: сервер создаёт уникальное имя в текущем каталоге. Исходное имя не сохраняется гарантированно. Перезапись через STOR отключена.','STOU upload: the server generates a unique name in the current directory. Original filename is not guaranteed. STOR replacement is disabled.')}</p>
-      <button className="primary" disabled={!upload||upload.size>FILE_LIMIT||pending} onClick={()=>void run(async()=>{if(!upload||upload.size>FILE_LIMIT)throw new Error('File exceeds 8 MiB');return {action:'upload',data:await encode(upload)};})}>{tr('Загрузить с уникальным именем','Upload with unique name')}</button>
-    </>}
+      <div className="transfer-plan">
+        <h3>{tr('Передача файлов','File transfer')}</h3>
+        <p className="mono">{tr('Windows — источник','Windows — source')}: {localSelected?.path??'—'}</p>
+        <p className="mono">{tr('FTP — источник','FTP — source')}: {path||'—'}</p>
+        <label>{tr('Полный локальный путь назначения','Full local destination path')}<input value={destination} maxLength={4096} disabled={blocked} onChange={e=>setDestination(e.target.value)}/></label>
+        <p className="muted">{tr('До 8 МиБ на файл. Скачивание не перезаписывает файлы Windows. Загрузка STOU создаёт уникальное имя на сервере. Ссылки и папки не передаются.','Up to 8 MiB per file. Downloads never replace Windows files. STOU uploads create a unique server name. Links and folders are not transferred.')}</p>
+        <div className="actions"><button className="primary" disabled={blocked||!uploadable(localSelected)||!listing} onClick={()=>{if(uploadable(localSelected))void run(()=>({action:'upload_local',source:localSelected.path,expectedSize:localSelected.size,expectedModified:localSelected.modified}));}}>{tr('Загрузить →','Upload →')}</button><button className="primary" disabled={blocked||!path||!destination} onClick={()=>void run(()=>({action:'download',path,destination}))}>{tr('← Скачать','← Download')}</button></div>
+      </div>
+    </section>}
   </section>;
 }
