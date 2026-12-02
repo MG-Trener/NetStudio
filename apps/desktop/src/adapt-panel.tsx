@@ -67,7 +67,7 @@ export function AdaptPanel({ready,tr}:Props){
   };
   return <section className="panel adapt-panel">
     <h2>Network Auto-Adapt</h2>
-    <p className="muted">{tr('Читает конфигурацию Windows и кэш соседей. Активная проверка запускается отдельно после подтверждения. Не изменяет адаптер, DHCP, шлюз, DNS или маршруты.','Reads Windows configuration and neighbor cache. Active discovery requires separate confirmation. No adapter, DHCP, gateway, DNS or route changes.')}</p>
+    <p className="muted">{tr('Читает конфигурацию Windows и кэш соседей. Активная проверка запускается кнопкой на выбранном адаптере. ARP помогает обнаруживать устройства, которые не отвечают на Ping. Не изменяет адаптер, DHCP, шлюз, DNS или маршруты.','Reads Windows configuration and neighbor cache. Active discovery starts on the selected adapter by button. ARP may find devices that do not answer Ping. No adapter, DHCP, gateway, DNS or route changes.')}</p>
     <div className="actions"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{tr('Получить конфигурацию','Read configuration')}</button><label className="check"><input type="checkbox" checked={physicalOnly} disabled={pending} onChange={e=>{setPhysicalOnly(e.target.checked);if(e.target.checked&&adapter&&!adapter.physical)setIndex(null);clearPlan();}}/>{tr('Только физические адаптеры','Physical adapters only')}</label>{timestamp&&<span className="muted">{timestamp}</span>}</div>
     {snapshot?.truncated&&<p className="error">{tr('Снимок ограничен по объёму. Нельзя считать список полным.','Inventory truncated. List is not exhaustive.')}</p>}
     {snapshot&&<div className="adapt-section">
