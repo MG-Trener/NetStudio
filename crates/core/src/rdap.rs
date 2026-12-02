@@ -66,7 +66,7 @@ impl Target {
             Self::Domain(name) => {
                 ["local", "localhost", "test", "invalid", "example", "internal", "onion", "home.arpa",
                  "example.com", "example.net", "example.org"].iter().any(|suffix| {
-                    name == suffix || name.ends_with(&format!(".{suffix}"))
+                    name.as_str() == *suffix || name.ends_with(&format!(".{suffix}"))
                 })
             }
         }

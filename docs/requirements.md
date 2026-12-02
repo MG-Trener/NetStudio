@@ -12,7 +12,7 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 | R06 | SSH | planned | — |
 | R07 | SFTP | planned | — |
 | R08 | IP calculator | in_progress | IPv4/IPv6 calculation plus split/contains/overlap source and bounded invariant tests; new checks pending |
-| R09 | WHOIS/RDAP | planned | — |
+| R09 | WHOIS/RDAP | in_progress | RDAP, local cache, TTL and opt-in source added; live integration, manual import and classic WHOIS pending |
 | R10 | Speed test | planned | — |
 | R11 | Netstat | in_progress | Read-only native TCP/UDP inventory, PID/process when available, filter and paging; CI pending |
 | R12 | Native capture | planned | — |

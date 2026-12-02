@@ -9,6 +9,7 @@ import {pingActive} from './ping-model';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {IpAdvanced} from './ip-advanced';
 import {DnsPanel} from './dns-panel';
+import {RdapPanel} from './rdap-panel';
 import './style.css';
 
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
@@ -100,6 +101,7 @@ function App(){
   const visible=visiblePanels(layout);
   function renderPanel(id:PanelId){
     switch(id){
+      case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
       case 'diagnostics':return <DiagnosticsPanel key="diagnostics" ready={ready} tr={tr}/>;
       case 'netstat':return <DiagnosticsPanel key="netstat" ready={ready} tr={tr} initial="connections"/>;

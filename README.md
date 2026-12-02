@@ -36,3 +36,5 @@ Ping uses Windows PowerShell/.NET ICMP or Linux iputils-ping. Literal IPs only, 
 System Diagnostics (new source, CI pending): on-demand local interface, TCP/UDP, route and neighbor snapshots. Windows NetTCPIP / PowerShell; Linux iproute2 (ip/ss). PID visibility depends on permissions. No firewall changes or remote inventory. Native smoke: `cargo test -p netstudio-platform native_inventory -- --ignored`.
 
 Extended IP Calculator: compare networks, check membership and split CIDR (exact total, first 256 subnets). DNS Lookup: explicit server IP, A/AAAA/PTR, Linux dig (dnsutils) or Windows Resolve-DnsName. No default resolver or automated external queries; authorization is required. New functionality pending CI.
+
+WHOIS/RDAP (new source): local-only by default; optional one-shot HTTPS lookup via IANA bootstrap and selected registration service, cached summary in SQLite for 24 h (stale marked). No classic port-43 WHOIS or manual import yet. No automatic refresh; no external queries for classified private/special targets.
