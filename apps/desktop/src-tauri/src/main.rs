@@ -279,6 +279,7 @@ fn main() {
             remote::ssh_status,
             remote::sftp_list,
             remote::sftp_preview,
+            remote::mutations::sftp_mutate,
             remote::editor::sftp_editor_open,
             remote::editor::sftp_editor_save,
             remote::search::remote_search_start,
