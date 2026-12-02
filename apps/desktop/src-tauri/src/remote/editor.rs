@@ -106,10 +106,13 @@ fn decode(raw: &[u8]) -> Result<(String, &'static str, bool), ErrorDto> {
     let crlf = text.matches("\r\n").count();
     let lone_cr = text.matches('\r').count() - crlf;
     let lone_lf = text.matches('\n').count() - crlf;
-    if [crlf, lone_cr, lone_lf].into_iter().filter(|count| *count > 0).count() > 1 {
-        return Err(ErrorDto::validation(
-            "Mixed line endings; editing refused",
-        ));
+    if [crlf, lone_cr, lone_lf]
+        .into_iter()
+        .filter(|count| *count > 0)
+        .count()
+        > 1
+    {
+        return Err(ErrorDto::validation("Mixed line endings; editing refused"));
     }
     let (normalized, newline) = if crlf > 0 {
         (text.replace("\r\n", "\n"), "CRLF")
@@ -266,13 +269,17 @@ pub async fn sftp_editor_open(
     state: State<'_, RemoteState>,
 ) -> Result<Document, ErrorDto> {
     file_path(&path)?;
-    with_remote(state.inner().clone(), connection_id.clone(), move |connection| {
-        let connection = connection
-            .as_ref()
-            .filter(|c| c.info.id == connection_id)
-            .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
-        Ok(load(&connection.sftp, &path, Instant::now())?.document)
-    })
+    with_remote(
+        state.inner().clone(),
+        connection_id.clone(),
+        move |connection| {
+            let connection = connection
+                .as_ref()
+                .filter(|c| c.info.id == connection_id)
+                .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
+            Ok(load(&connection.sftp, &path, Instant::now())?.document)
+        },
+    )
     .await
 }
 
