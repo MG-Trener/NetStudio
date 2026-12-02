@@ -8,6 +8,13 @@ import {TERMINAL_FONTS,TERMINAL_THEMES,type TerminalSettings} from './terminal-s
 type Size={cols:number;rows:number};
 type Reply={accepted:number;output:number[];state:'running'|'closed'|'failed'};
 type Props={connectionId:string;visible:boolean;busy:boolean;settings:TerminalSettings;tr:(ru:string,en:string)=>string};
+function fitBounded(host:HTMLDivElement|null,terminal:Terminal|null,addon:FitAddon|null){
+  if(!host?.clientWidth||!host.clientHeight||!terminal||!addon)return;
+  const size=addon.proposeDimensions();
+  if(!size||!Number.isFinite(size.cols)||!Number.isFinite(size.rows))return;
+  const cols=Math.max(2,Math.min(500,size.cols)),rows=Math.max(2,Math.min(200,size.rows));
+  if(terminal.cols!==cols||terminal.rows!==rows)terminal.resize(cols,rows);
+}
 const isBusy=(e:unknown)=>typeof e==='object'&&e!==null&&'code' in e&&e.code==='busy';
 export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
   const host=useRef<HTMLDivElement>(null);
@@ -38,7 +45,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     const addon=new FitAddon();
     terminal.loadAddon(addon);terminal.open(host.current);term.current=terminal;fit.current=addon;
     const enqueue=(bytes:Uint8Array)=>{
-      if(!id.current||closing.current||paused.current)return;
+      if(!id.current||closing.current||paused.current||!visibleRef.current||busyRef.current)return;
       if(queue.current.length+bytes.length>65536){setError('Terminal input queue full; input rejected');return;}
       for(const byte of bytes)queue.current.push(byte);
     };
@@ -85,7 +92,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     // xterm's legacy mouse reports contain raw bytes, not UTF-8 text.
     const binary=terminal.onBinary(data=>enqueue(Uint8Array.from(data,char=>char.charCodeAt(0)&255)));
     const resized=terminal.onResize(size=>{resize.current={cols:Math.max(2,Math.min(500,size.cols)),rows:Math.max(2,Math.min(200,size.rows))};});
-    const refit=()=>{if(host.current?.clientWidth&&host.current?.clientHeight){addon.fit();}};
+    const refit=()=>fitBounded(host.current,terminal,addon);
     const observer=new ResizeObserver(refit);
     const raf=requestAnimationFrame(refit);
     void document.fonts.ready.then(()=>{if(alive.current)refit();});
@@ -139,16 +146,16 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     terminal.options.cursorBlink=settings.cursorBlink;
     terminal.options.scrollback=settings.scrollback;
     terminal.options.scrollOnUserInput=settings.scrollOnInput;
-    const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth&&host.current?.clientHeight)fit.current?.fit();});
+    const frame=requestAnimationFrame(()=>fitBounded(host.current,term.current,fit.current));
     return()=>cancelAnimationFrame(frame);
   },[settings]);
   useEffect(()=>{if(!visible)setExpanded(false);},[visible]);
-  useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fit.current?.fit();term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible,expanded]);
+  useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fitBounded(host.current,term.current,fit.current);term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible,expanded]);
   async function open(){
     if(!term.current||id.current||opening.current)return;
     opening.current=true;
     setStatus('opening');setError('');paused.current=false;closing.current=false;queue.current=[];
-    fit.current?.fit();
+    fitBounded(host.current,term.current,fit.current);
     const size={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};
     try{
       const opened=await invoke<string>('ssh_terminal_open',{connectionId,size});
