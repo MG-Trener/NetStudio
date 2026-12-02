@@ -5,7 +5,7 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   adapt:{en:'Network Auto-Adapt',ru:'Адаптация сети',symbol:'⇆',stage:'E3',detail:'Read-only adapter and subnet planning',detailRu:'Анализ адаптеров и подбор подсети'},
   scan:{en:'Network and port scanner',ru:'Сканер сети и портов',symbol:'◎',stage:'E1',detail:'Check reachable TCP ports on selected addresses',detailRu:'Проверка доступных TCP-портов на выбранных адресах'},
   ip:{en:'IP Calculator',ru:'IP-калькулятор',symbol:'▦',stage:'E1',detail:'Calculate subnet boundaries and address ranges',detailRu:'Расчёт маски, границ подсети и диапазона IP'},
-  packet:{en:'Packet Analyzer',ru:'Анализ пакетов',symbol:'≋',stage:'E4',detail:'Native capture and packet inspection',detailRu:'Захват и анализ пакетов'},
+  packet:{en:'Packet Analyzer',ru:'Анализ пакетов',symbol:'≋',stage:'E4',detail:'Pktmon read-only inventory',detailRu:'Pktmon: состояние, фильтры и компоненты'},
   remote:{en:'Remote Manager',ru:'Удалённое управление',symbol:'›_',stage:'E2',detail:'SSH terminal and remote files',detailRu:'SSH-терминал и удалённые файлы'},
   protocol:{en:'Protocol Studio',ru:'Протоколы',symbol:'⇄',stage:'E5–E6',detail:'TCP/UDP, COM, HL7, ASTM',detailRu:'TCP/UDP, COM, HL7, ASTM'},
   api:{en:'API Studio',ru:'API',symbol:'{}',stage:'E5–E6',detail:'HTTP, REST, collections',detailRu:'HTTP, REST, коллекции'},
@@ -24,4 +24,4 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','adapt','ip','dns','trace','whois','speed','firewall','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles','adapt','firewall','logs'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles','adapt','firewall','logs','packet','pktmon'];
