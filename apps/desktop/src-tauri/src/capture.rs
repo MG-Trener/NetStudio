@@ -32,6 +32,20 @@ pub async fn capture_parse(data: String, state: State<'_, CaptureState>) -> Resu
     })?
 }
 
+#[tauri::command]
+pub async fn capture_lab_analyze(
+    request: netstudio_core::lab_protocol::Request,
+    state: State<'_, CaptureState>,
+) -> Result<netstudio_core::lab_protocol::PairAnalysis, ErrorDto> {
+    let _permit = state.0.try_acquire().map_err(|_| ErrorDto {
+        code: "conflict", message: "Capture analysis already running", retryable: true,
+    })?;
+    tokio::task::spawn_blocking(move || netstudio_core::lab_protocol::analyze_request(request))
+        .await.map_err(|_| ErrorDto {
+            code: "internal", message: "Protocol analysis worker failed", retryable: false,
+        })?
+}
+
 // Conversion uses only app-generated paths and fixed native argv, never a
 // user-supplied path. A dropped/crashed process may leave staging for inspection.
 #[derive(Clone, Copy, serde::Deserialize)]
