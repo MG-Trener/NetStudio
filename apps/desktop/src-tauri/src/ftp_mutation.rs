@@ -1,5 +1,5 @@
 //! Single-object FTP mutations. FTP has no atomic no-replace rename primitive.
-use super::{Control,Reply,fail,safe,quoted_path};
+use super::{Control,Reply,fail,safe,quoted_path,mlsd,LIST_LIMIT};
 use netstudio_core::ErrorDto;
 use serde::Deserialize;
 
@@ -78,8 +78,14 @@ pub(super) async fn apply(control:&mut Control,directory:&str,mutation:Mutation)
             control.require("RNTO",Some(&destination),&[250]).await?;
         }
         Mutation::Delete{name,..}=>{
-            let cmd=if kind(&name)==Some("directory"){"RMD"}else{"DELE"};
-            control.require(cmd,Some(&name),&[250]).await?;
+            if kind(&name)==Some("directory"){
+                let data=control.receive("MLSD",Some(&name),LIST_LIMIT).await?.ok_or_else(||fail("Cannot verify empty FTP directory"))?;
+                let (rows,limited)=mlsd(&data)?;
+                if limited||!rows.is_empty(){return Err(fail("FTP directory is not verified empty"));}
+                control.require("RMD",Some(&name),&[250]).await?;
+            }else{
+                control.require("DELE",Some(&name),&[250]).await?;
+            }
         }
     }
     // A failure refreshing after the mutation is not proof of failure of the mutation.
