@@ -18,6 +18,11 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
   const [port,setPort]=useState(22);
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
+  const [authMethod,setAuthMethod]=useState<'password'|'key'>('password');
+  const [keyFile,setKeyFile]=useState<File|null>(null);
+  const [passphrase,setPassphrase]=useState('');
+  const keyInput=useRef<HTMLInputElement>(null);
+  const credentialGeneration=useRef(0);
   const [observed,setObserved]=useState<HostKey|null>(null);
   const [saveProfile,setSaveProfile]=useState(false);
   const [profileName,setProfileName]=useState('');
@@ -45,8 +50,12 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
   const [error,setError]=useState('');
   const selectedProfile=profiles.find(p=>p.id===profileId);
   const [useSaved,setUseSaved]=useState(true);
-  useEffect(()=>{setPassword('');setObserved(null);setUseSaved(true);setError('');},[profileId]);
-  useEffect(()=>{if(!visible){setPassword('');setObserved(null);}},[visible]);
+  useEffect(()=>{credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setAuthMethod('password');setObserved(null);setUseSaved(true);setError('');},[profileId]);
+  useEffect(()=>{if(!visible){credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setObserved(null);}},[visible]);
+  const keyMode=authMethod==='key';
+  const credentialReady=keyMode?!!keyFile&&keyFile.size>0&&keyFile.size<=65536:!!(selectedProfile?.rememberPassword&&useSaved)||!!password;
+  function clearKey(){credentialGeneration.current++;setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';}
+  function changeAuth(method:'password'|'key'){setAuthMethod(method);setPassword('');clearKey();setObserved(null);setRemember(false);setError('');}
   const endpoint={host:host.trim(),port,authorized:true};
   const pin=observedKey(observed,host,port);
   const changeEndpoint=()=>{setObserved(null);setError('');};
@@ -58,6 +67,33 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
   async function connect(confirmedKey=false){
     setNotice('');
     await operation(async()=>{
+      if(keyMode){
+        if(!keyFile||!credentialReady)return;
+        const target=selectedProfile?{host:selectedProfile.host,port:selectedProfile.port,authorized:true}:endpoint;
+        const user=selectedProfile?.username??username.trim();
+        if(!validEndpoint(target.host,target.port)||!user)return;
+        const expected=selectedProfile?.fingerprint??knownKey(profiles,host,port)??(confirmedKey?pin:null);
+        if(!expected){
+          const fingerprint=await invoke<string>('ssh_fingerprint',{endpoint:target});
+          if(visibleRef.current)setObserved({host:target.host,port:target.port,fingerprint});
+          return;
+        }
+        const generation=credentialGeneration.current;
+        try{
+          const data=await keyFile.text();
+          if(!visibleRef.current||credentialGeneration.current!==generation)return;
+          const connected=await invoke<Info>('ssh_connect',{request:{endpoint:target,username:user,privateKey:{data,passphrase:passphrase||null},fingerprint:expected,verified:true}});
+          connectedSession(connected);
+          if(!selectedProfile&&saveProfile){
+            try{
+              const saved=await profileApi.create({name:profileName.trim()||user+'@'+target.host+':'+target.port,host:connected.host,port:connected.port,username:connected.username,fingerprint:connected.fingerprint,verified:true,rememberPassword:false,password:null});
+              await refreshProfiles();chooseProfile(saved.id);
+              setNotice(tr('Профиль сохранён без ключа и парольной фразы.','Profile saved without the key or passphrase.'));
+            }catch(e){setNotice(tr('SSH подключён, но сохранение профиля не подтверждено.','SSH connected, but profile save was not confirmed.')+' '+sshError(e,tr,errorText));}
+          }
+        }finally{clearKey();setObserved(null);}
+        return;
+      }
       if(selectedProfile){
         try{
           const connected=await invoke<Info>('ssh_connect_saved',{id:selectedProfile.id,authorized:true,password:selectedProfile.rememberPassword&&useSaved?null:password});
@@ -123,17 +159,21 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
     <h2>SSH / SFTP</h2><p className="muted">{tr('Прямое подключение к разрешённому Debian-серверу. Просмотр файлов, передача и интерактивный терминал.','Direct connection to an authorized Debian host. File browsing, transfer and interactive terminal.')}</p>
     {!info?<div className="scan-form remote-connect">
       <div className="actions"><button disabled={pending} onClick={closeTab}>{tr('Закрыть вкладку','Close tab')}</button></div>
-      <div className="form-row"><label>{tr('Сохранённое подключение','Saved session')}<select value={selectedProfile?.id??''} disabled={pending} onChange={e=>chooseProfile(e.target.value)}><option value="">{tr('Новое / вручную','New / manual')}</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button disabled={pending} onClick={()=>{setPassword('');manageProfiles();}}>{tr('Настройки подключений','Connection settings')}</button></div>
+      <div className="form-row"><label>{tr('Сохранённое подключение','Saved session')}<select value={selectedProfile?.id??''} disabled={pending} onChange={e=>chooseProfile(e.target.value)}><option value="">{tr('Новое / вручную','New / manual')}</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button disabled={pending} onClick={()=>{setPassword('');clearKey();manageProfiles();}}>{tr('Настройки подключений','Connection settings')}</button></div>
       <form className="remote-login" onSubmit={e=>{e.preventDefault();void connect();}}>
       <div className="remote-fields"><label>{tr('IP сервера','Server IP')}<input value={selectedProfile?.host??host} required disabled={pending||!!selectedProfile} maxLength={64} onChange={e=>{setHost(e.target.value);changeEndpoint();}} placeholder="192.168.50.3"/></label><label>{tr('Порт','Port')}<input type="number" min={1} max={65535} required value={selectedProfile?.port??port} disabled={pending||!!selectedProfile} onChange={e=>{setPort(Number(e.target.value));changeEndpoint();}}/></label><label>{tr('Логин','Username')}<input value={selectedProfile?.username??username} required disabled={pending||!!selectedProfile} maxLength={128} onChange={e=>{setUsername(e.target.value);setObserved(null);}}/></label></div>
+      <label>{tr('Способ аутентификации','Authentication method')}<select value={authMethod} disabled={pending} onChange={e=>changeAuth(e.target.value==='key'?'key':'password')}><option value="password">{tr('Пароль','Password')}</option><option value="key">{tr('Приватный SSH-ключ','Private SSH key')}</option></select></label>
+      {keyMode?<><label>{tr('Файл приватного ключа (OpenSSH / PEM)','Private key file (OpenSSH / PEM)')}<input ref={keyInput} type="file" disabled={pending} onChange={e=>{const file=e.target.files?.[0]??null;credentialGeneration.current++;setObserved(null);setPassphrase('');if(file&&(file.size===0||file.size>65536)){setError(tr('Размер файла ключа должен быть от 1 до 65536 байт.','Key file must contain 1 to 65536 bytes.'));setKeyFile(null);e.target.value='';}else{setError('');setKeyFile(file);}}}/></label>
+      <label>{tr('Парольная фраза ключа (если задана)','Key passphrase (if set)')}<input type="password" value={passphrase} maxLength={1024} autoComplete="off" disabled={pending} onChange={e=>setPassphrase(e.target.value)}/></label>
+      <p className="muted">{tr('Ключ и парольная фраза не сохраняются. Выберите приватный ключ, не .pub или .ppk. При следующем входе файл потребуется выбрать снова.','Key and passphrase are not saved. Choose a private key, not .pub or .ppk. Select it again on the next login.')}</p></>:<>
       {selectedProfile?.rememberPassword&&<label className="check"><input type="checkbox" checked={useSaved} disabled={pending} onChange={e=>{setUseSaved(e.target.checked);setPassword('');}}/>{tr('Использовать сохранённый пароль Windows','Use saved Windows password')}</label>}
-      {!(selectedProfile?.rememberPassword&&useSaved)&&<label>{tr('Пароль','Password')}<input type="password" required maxLength={1024} value={password} autoComplete="off" disabled={pending} onChange={e=>setPassword(e.target.value)}/></label>}
+      {!(selectedProfile?.rememberPassword&&useSaved)&&<label>{tr('Пароль','Password')}<input type="password" required maxLength={1024} value={password} autoComplete="off" disabled={pending} onChange={e=>setPassword(e.target.value)}/></label>}</>}
       {!selectedProfile&&<><label className="check"><input type="checkbox" checked={saveProfile} disabled={pending} onChange={e=>{setSaveProfile(e.target.checked);if(!e.target.checked)setRemember(false);}}/>{tr('Сохранить подключение после успешного входа','Save connection after successful login')}</label>
-      {saveProfile&&<><label>{tr('Название подключения (необязательно)','Connection name (optional)')}<input maxLength={128} value={profileName} disabled={pending} onChange={e=>setProfileName(e.target.value)} placeholder={tr('Например: Debian в офисе','For example: Office Debian')}/></label><label className="check"><input type="checkbox" checked={remember} disabled={pending} onChange={e=>setRemember(e.target.checked)}/>{tr('Запомнить пароль в диспетчере учётных данных Windows','Remember password in Windows Credential Manager')}</label></>}
+      {saveProfile&&<><label>{tr('Название подключения (необязательно)','Connection name (optional)')}<input maxLength={128} value={profileName} disabled={pending} onChange={e=>setProfileName(e.target.value)} placeholder={tr('Например: Debian в офисе','For example: Office Debian')}/></label>{!keyMode&&<label className="check"><input type="checkbox" checked={remember} disabled={pending} onChange={e=>setRemember(e.target.checked)}/>{tr('Запомнить пароль в диспетчере учётных данных Windows','Remember password in Windows Credential Manager')}</label>}</>}
       </>}
       <p className="muted">{tr('Нажимая «Подключиться», подтверждаете право доступа к указанному серверу. Открываются два защищённых SSH-соединения: для терминала и файлов. При первом входе потребуется подтвердить ключ сервера.','By clicking Connect you confirm authorization for the selected server. Two secure SSH connections are opened, for terminal and files. First connection requires host key confirmation.')}</p>
-      <button className="primary" disabled={!ready||pending||!!pin||(selectedProfile?(!(selectedProfile.rememberPassword&&useSaved)&&!password):(!validEndpoint(host,port)||!username.trim()||!password))}>{pending?tr('Подключение…','Connecting…'):tr('Подключиться','Connect')}</button>
-      {pin&&!selectedProfile&&<div className="remote-pin" role="alert"><strong>{tr('Первое подключение: подтвердите ключ сервера','First connection: confirm server key')}</strong><p>{host.trim()}:{port}</p><code>{pin}</code><p>{tr('Сверьте отпечаток с доверенным источником (администратор или консоль сервера). Пароль ещё не отправлен.','Compare the fingerprint with a trusted source (administrator or server console). Password has not been sent.')}</p><div className="actions"><button type="button" className="primary" disabled={pending||!password} onClick={()=>void connect(true)}>{tr('Ключ проверен — подключиться','Key verified — connect')}</button><button type="button" disabled={pending} onClick={()=>{setObserved(null);setPassword('');}}>{tr('Отмена','Cancel')}</button></div></div>}
+      <button className="primary" disabled={!ready||pending||!!pin||!credentialReady||(!selectedProfile&&(!validEndpoint(host,port)||!username.trim()))}>{pending?tr('Подключение…','Connecting…'):tr('Подключиться','Connect')}</button>
+      {pin&&!selectedProfile&&<div className="remote-pin" role="alert"><strong>{tr('Первое подключение: подтвердите ключ сервера','First connection: confirm server key')}</strong><p>{host.trim()}:{port}</p><code>{pin}</code><p>{tr('Сверьте отпечаток с доверенным источником (администратор или консоль сервера). Аутентификация ещё не выполнялась.','Compare the fingerprint with a trusted source (administrator or server console). Authentication has not started.')}</p><div className="actions"><button type="button" className="primary" disabled={pending||!credentialReady} onClick={()=>void connect(true)}>{tr('Ключ проверен — подключиться','Key verified — connect')}</button><button type="button" disabled={pending} onClick={()=>{setObserved(null);setPassword('');clearKey();}}>{tr('Отмена','Cancel')}</button></div></div>}
       </form>
     </div>:<>
       <div className="remote-session"><div><strong>{info.username}@{info.host}:{info.port}</strong><small>{info.fingerprint}</small></div><button disabled={pending||transferBusy||editorBusy||editorDirty||searchBusy} onClick={()=>void disconnect()}>{tr('Отключиться','Disconnect')}</button></div>
