@@ -80,6 +80,7 @@ fn allowed(s: &str) -> bool {
             | "trace_cancel"
             | "ftp_action"
             | "ftp_cancel"
+            | "ftp_transfer_progress"
             | "ftp_profiles_list"
             | "ftp_profile_create"
             | "ftp_profile_update"
