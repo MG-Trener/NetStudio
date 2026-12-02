@@ -8,14 +8,14 @@ type Snapshot={id:string;state:string;bytes:number;total:number|null;elapsedMs:n
 type Direction=TransferPlan['direction'];
 type Plan=TransferPlan;
 type MutationReply={state:'completed'|'uncertain';message:string};
-type Props={connectionId:string;busy:boolean;onBusy:(busy:boolean)=>void;openEditor:(path:string)=>void;openLog:(path:string)=>void;tr:(ru:string,en:string)=>string};
+type Props={connectionId:string;visible:boolean;busy:boolean;onBusy:(busy:boolean)=>void;openEditor:(path:string)=>void;openLog:(path:string)=>void;tr:(ru:string,en:string)=>string};
 const active=(s:Snapshot|null)=>!!s&&['running','cancelling'].includes(s.state);
 const sort=(rows:Entry[],q:string)=>rows.filter(row=>row.name.toLocaleLowerCase().includes(q.toLocaleLowerCase())).sort((a,b)=>Number(b.kind==='directory')-Number(a.kind==='directory')||a.name.localeCompare(b.name));
 const posixJoin=(base:string,name:string)=>base.replace(/\/+$/,'')+'/'+name;
 const windowsJoin=(base:string,name:string)=>base.replace(/[\\/]+$/,'')+'\\'+name;
 const bytes=(n:number|null)=>n===null?'—':n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
 
-export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Props){
+export function FileManager({connectionId,visible,busy,onBusy,openEditor,openLog,tr}:Props){
   const [localPath,setLocalPath]=useState('');
   const [remotePath,setRemotePath]=useState('/');
   const [local,setLocal]=useState<Listing|null>(null);
@@ -29,12 +29,12 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
   const [mutationSide,setMutationSide]=useState<'local'|'remote'>('remote');
   const [mutationReply,setMutationReply]=useState<MutationReply|null>(null);
   const [queue,setQueue]=useState<Plan[]>([]);
-  const [queueConfirmed,setQueueConfirmed]=useState(false);
   const [queueRunning,setQueueRunning]=useState(false);
   const [queueDone,setQueueDone]=useState(0);
   const [queueTotal,setQueueTotal]=useState(0);
   const batch=useRef<{plans:Plan[];index:number;stop:boolean}|null>(null);
-  const [confirmed,setConfirmed]=useState(false);
+  const [newFolder,setNewFolder]=useState<{side:'local'|'remote';root:string;name:string}|null>(null);
+  const opened=useRef(false);
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
@@ -79,10 +79,10 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
                   }catch(e){if(!disposed)setError(errorText(e));}
                 }
               }
-              batch.current=null;setQueueRunning(false);setQueueConfirmed(false);
+              batch.current=null;setQueueRunning(false);
               currentId.current='';
               isBusy.current(false);
-              setPlan(null);setConfirmed(false);
+              setPlan(null);
             }
           }
         }
@@ -97,7 +97,7 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
     requestBusy.current=true;setPending(true);setError('');
     try{await fn();}catch(e){if(alive.current)setError(errorText(e));}finally{requestBusy.current=false;if(alive.current)setPending(false);}
   }
-  function invalidate(){setPlan(null);setConfirmed(false);setMutation(null);}
+  function invalidate(){setPlan(null);setMutation(null);setNewFolder(null);}
   async function listLocal(path=localPath){
     await operation(async()=>{
       const value=await invoke<Listing>('local_list',{path});
@@ -110,6 +110,19 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
       setRemote(value);setRemotePath(value.path);setRemoteSelected(null);invalidate();
     });
   }
+  useEffect(()=>{
+    if(!visible||!localPath||blocked||opened.current)return;
+    opened.current=true;
+    void operation(async()=>{
+      isBusy.current(true);
+      try{
+        const here=await invoke<Listing>('local_list',{path:localPath});
+        setLocal(here);setLocalPath(here.path);
+        const there=await invoke<Listing>('sftp_list',{connectionId,path:'/'});
+        setRemote(there);setRemotePath(there.path);
+      }finally{isBusy.current(false);}
+    });
+  },[visible,localPath,blocked,connectionId]);
   function remoteParent(){const parts=(remote?.path??remotePath).split('/').filter(Boolean);parts.pop();return '/'+parts.join('/');}
   function prepare(direction:Direction){
     if(!remote)return;
@@ -122,24 +135,30 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
     }else if(direction==='download'&&remoteSelected&&['file','directory'].includes(remoteSelected.kind)){
       setPlan({direction,localPath:windowsJoin(local.path,remoteSelected.name),remotePath:posixJoin(remote.path,remoteSelected.name),recursive:remoteSelected.kind==='directory'});
     }
-    setMutation(null);setConfirmed(false);setError('');
+    setMutation(null);setError('');
   }
   function prepareMutation(operation:FileOperation,side:'local'|'remote'){
     const listing=side==='local'?local:remote;
     if(!listing)return;
+    if(operation==='mkdir'){
+      setPlan(null);setMutation(null);setMutationReply(null);setError('');
+      setNewFolder({side,root:listing.path,name:tr('Новая папка','New folder')});return;
+    }
+    setNewFolder(null);
     const next=makeMutation(operation,listing.path,side==='local'?localSelected:remoteSelected,side);
     setMutationSide(side);
     if(!next){setError(tr('Обновите каталог и выберите обычный файл или каталог с доступными метаданными.','Refresh directory and select a regular file or directory with metadata.'));return;}
-    setPlan(null);setConfirmed(false);setMutation(next);setMutationReply(null);setError('');
+    setPlan(null);setMutation(next);setMutationReply(null);setError('');
   }
-  async function mutate(){
-    if(!mutation?.confirmed||requestBusy.current||blockedRef.current)return;
+  async function mutate(request=mutation,side=mutationSide){
+    if(!request||requestBusy.current||blockedRef.current||(request.operation==='delete'&&request.deleteConfirmation!==request.source))return;
     await operation(async()=>{
       isBusy.current(true);
       try{
-        const localOperation=mutationSide==='local';
-        const reply=await invoke<MutationReply>(localOperation?'local_mutate':'sftp_mutate',{request:localOperation?mutation:{connectionId,...mutation}});
-        setMutationReply(reply);setMutation(null);
+        const localOperation=side==='local';
+        const verified={...request,confirmed:true};
+        const reply=await invoke<MutationReply>(localOperation?'local_mutate':'sftp_mutate',{request:localOperation?verified:{connectionId,...verified}});
+        setMutationReply(reply);setMutation(null);setNewFolder(null);
         if(localOperation){
           setLocalSelected(null);
           if(local){try{const value=await invoke<Listing>('local_list',{path:local.path});setLocal(value);setLocalPath(value.path);}catch(e){setLocal(null);setError(errorText(e));}}
@@ -150,14 +169,23 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
       }finally{isBusy.current(false);}
     });
   }
+  function createFolder(){
+    if(!newFolder||blockedRef.current)return;
+    const {side,root,name}=newFolder;
+    const trimmed=name.trim();
+    if(!trimmed||trimmed==='.'||trimmed==='..'||/[\\/\u0000-\u001f\u007f]/.test(trimmed)||trimmed.length>255){setError(tr('Введите только имя новой папки без разделителей пути.','Enter a folder name without path separators.'));return;}
+    if((side==='local'?local:remote)?.path!==root){setNewFolder(null);return;}
+    const base=makeMutation('mkdir',root,null,side);
+    if(base)void mutate({...base,destination:(side==='local'?windowsJoin:posixJoin)(root,trimmed)},side);
+  }
   function addToQueue(){
-    if(!plan||!confirmed||blockedRef.current||plan.resumable)return;
+    if(!plan||blockedRef.current||plan.resumable)return;
     const next=enqueue(queue,plan);
     if(!next){setError(tr('Очередь заполнена или такой файл уже добавлен.','Queue full or duplicate transfer.'));return;}
-    setQueue(next);setQueueConfirmed(false);setPlan(null);setConfirmed(false);setError('');
+    setQueue(next);setPlan(null);setError('');
   }
   async function startQueue(){
-    if(!queue.length||!queueConfirmed||requestBusy.current||blockedRef.current)return;
+    if(!queue.length||requestBusy.current||blockedRef.current)return;
     const plans=queue.map(p=>({...p}));
     requestBusy.current=true;setPending(true);setError('');setQueueRunning(true);setQueueTotal(plans.length);setQueueDone(0);isBusy.current(true);
     batch.current={plans,index:0,stop:false};
@@ -165,17 +193,17 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
       const id=await invoke<string>('sftp_transfer_start',{request:{connectionId,...plans[0],confirmed:true}});
       currentId.current=id;lastState.current='starting';setSnapshot({id,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});
     }catch(e){batch.current=null;setQueueRunning(false);isBusy.current(false);setError(errorText(e));}
-    finally{requestBusy.current=false;setPending(false);setQueueConfirmed(false);}
+    finally{requestBusy.current=false;setPending(false);}
   }
   async function start(){
-    if(!plan||!confirmed||requestBusy.current||blockedRef.current)return;
+    if(!plan||requestBusy.current||blockedRef.current)return;
     requestBusy.current=true;setPending(true);setError('');isBusy.current(true);
     try{
-      const id=await invoke<string>('sftp_transfer_start',{request:{connectionId,...plan,confirmed}});
+      const id=await invoke<string>('sftp_transfer_start',{request:{connectionId,...plan,confirmed:true}});
       currentId.current=id;lastState.current='starting';
       setSnapshot({id,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});
     }catch(e){isBusy.current(false);setError(errorText(e));}
-    finally{requestBusy.current=false;setPending(false);setConfirmed(false);}
+    finally{requestBusy.current=false;setPending(false);}
   }
   async function cancel(){
     if(batch.current)batch.current.stop=true;
@@ -194,10 +222,13 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
         <input aria-label={tr('Каталог','Directory')} value={path} disabled={blocked} maxLength={4096} onChange={e=>{(isLocal?setLocalPath:setRemotePath)(e.target.value);invalidate();}} required/>
         <button disabled={blocked||!path}>{tr('Открыть','Open')}</button>
       </form>
+      {listing&&<div className="file-breadcrumbs" aria-label={tr('Путь каталога','Directory path')}>{(isLocal?listing.path.split('\\').filter(Boolean):['/',...listing.path.split('/').filter(Boolean)]).map((part,index,parts)=>{const target=isLocal?parts.slice(0,index+1).join('\\')+(index===0?'\\':''):'/'+parts.slice(1,index+1).join('/');return <button key={index} type="button" title={target} disabled={blocked||index===parts.length-1} onClick={()=>void list(target)}>{part}{index<parts.length-1?' ›':''}</button>;})}</div>}
       <input aria-label={tr('Фильтр','Filter')} value={query} onChange={e=>(isLocal?setLocalQuery:setRemoteQuery)(e.target.value)} placeholder={tr('Фильтр по имени','Filter by name')}/>
       <p className="muted">{listing?listing.path+' · '+listing.rows.length+(listing.truncated?' · '+tr('Достигнут лимит','Limit reached'):'')+(listing.skipped?' · '+tr('Пропущено: ','Skipped: ')+listing.skipped:''):tr('Откройте каталог','Open a directory')}</p>
-      <div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th>{!isLocal&&<th>{tr('Права','Mode')}</th>}</tr></thead><tbody>{sort(listing?.rows??[],query).map(row=><tr key={row.name} className={selection?.name===row.name?'file-selected':''}>
-        <td><button className="remote-file" title={row.name} disabled={blocked} onClick={()=>{setSelection(row);invalidate();}} onDoubleClick={()=>{if(row.kind==='directory')void list(isLocal?row.path??path:posixJoin(listing?.path??path,row.name));else if(!isLocal&&row.kind==='file')openEditor(posixJoin(listing?.path??path,row.name));}}>{row.kind==='directory'?'▱':row.kind==='symlink'?'↗':'·'} {row.name}</button></td>
+      <div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th>{!isLocal&&<th>{tr('Права','Mode')}</th>}</tr></thead><tbody>{listing&&(isLocal?!!listing.parent:listing.path!=='/')&&<tr><td colSpan={isLocal?3:4}><button className="remote-file" disabled={blocked} title={tr('На уровень выше','Parent directory')} onClick={()=>void list(isLocal?listing.parent??path:remoteParent())}>↑ ..</button></td></tr>}
+      {newFolder?.side===side&&listing?.path===newFolder.root&&<tr className="file-selected"><td colSpan={isLocal?3:4}><form className="inline-folder" onSubmit={e=>{e.preventDefault();createFolder();}}><span>▱</span><input autoFocus onFocus={e=>e.target.select()} aria-label={tr('Имя новой папки','New folder name')} value={newFolder.name} maxLength={255} disabled={blocked} onChange={e=>setNewFolder({...newFolder,name:e.target.value})} onKeyDown={e=>{if(e.key==='Escape')setNewFolder(null);}}/><button className="primary" disabled={blocked}>{tr('Создать','Create')}</button><button type="button" onClick={()=>setNewFolder(null)} disabled={blocked}>×</button></form></td></tr>}
+      {sort(listing?.rows??[],query).map(row=><tr key={row.name} className={selection?.name===row.name?'file-selected':''} onClick={()=>{if(!blocked){setSelection(row);invalidate();}}} onDoubleClick={()=>{if(blocked)return;if(row.kind==='directory')void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));else if(!isLocal&&row.kind==='file')openEditor(posixJoin(listing?.path??path,row.name));}}>
+        <td><button className="remote-file" title={row.name} disabled={blocked} onKeyDown={e=>{if(e.key==='Enter'&&row.kind==='directory'){e.preventDefault();void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));}}}>{row.kind==='directory'?'▱':row.kind==='symlink'?'↗':'·'} {row.name}</button></td>
         <td>{row.kind==='directory'?tr('Каталог','Directory'):row.kind==='file'?tr('Файл','File'):row.kind==='symlink'?tr('Ссылка','Link'):row.kind}</td><td>{bytes(row.size)}</td>{!isLocal&&<td className="mono">{row.permissions??'—'}</td>}
       </tr>)}</tbody></table></div>
       {!isLocal&&selection?.kind==='file'&&listing&&<button disabled={blocked} onClick={()=>openEditor(posixJoin(listing.path,selection.name))}>{tr('Открыть в редакторе','Open in editor')}</button>}
@@ -217,23 +248,20 @@ export function FileManager({connectionId,busy,onBusy,openEditor,openLog,tr}:Pro
       {mutation.source&&<p className="mono">{mutation.source}</p>}
       {mutation.operation!=='delete'&&<label>{tr('Абсолютный путь назначения','Absolute destination path')}<input value={mutation.destination??''} disabled={blocked} maxLength={4096} onChange={e=>setMutation({...mutation,destination:e.target.value,confirmed:false})}/></label>}
       {mutation.operation==='delete'&&<><p className="error">{tr('Удаление окончательное. Удаляется только выбранный обычный файл или пустой каталог, без рекурсии.','Permanent deletion. Only the selected regular file or empty directory is removed, without recursion.')}</p><label>{tr('Введите полный путь удаляемого объекта','Type the full path to delete')}<input value={mutation.deleteConfirmation??''} disabled={blocked} maxLength={4096} onChange={e=>setMutation({...mutation,deleteConfirmation:e.target.value,confirmed:false})}/></label></>}
-      <label className="check"><input type="checkbox" checked={mutation.confirmed} disabled={blocked} onChange={e=>setMutation({...mutation,confirmed:e.target.checked})}/>{tr('Подтверждаю указанную файловую операцию.','Confirm this file operation.')}</label>
-      <div className="actions"><button className="primary" disabled={blocked||!mutation.confirmed||(mutation.operation==='delete'?mutation.deleteConfirmation!==mutation.source:!mutation.destination||mutation.destination===mutation.source)} onClick={()=>void mutate()}>{tr('Выполнить','Execute')}</button><button disabled={blocked} onClick={()=>setMutation(null)}>{tr('Отмена','Cancel')}</button></div>
+      <div className="actions"><button className="primary" disabled={blocked||(mutation.operation==='delete'?mutation.deleteConfirmation!==mutation.source:!mutation.destination||mutation.destination===mutation.source)} onClick={()=>void mutate()}>{tr('Выполнить','Execute')}</button><button disabled={blocked} onClick={()=>setMutation(null)}>{tr('Отмена','Cancel')}</button></div>
     </div>}
     {mutationReply&&<div role="status" className="transfer-plan"><strong>{mutationReply.state==='completed'?tr('Операция подтверждена','Operation acknowledged'):tr('Результат не подтверждён. Проверьте каталог.','Outcome uncertain. Inspect directory.')}</strong><p>{mutationReply.message}</p><button onClick={()=>setMutationReply(null)}>{tr('Закрыть','Dismiss')}</button></div>}
     {plan&&<div className="transfer-plan"><h3>{plan.direction==='remote_copy'?tr('Копирование внутри Debian','Copy within Debian'):plan.direction==='upload'?tr('Загрузка','Upload'):tr('Скачивание','Download')}</h3>
       {plan.recursive&&<p className="muted">{tr('Копирование папки со вложениями: до 1000 объектов, 1 ГиБ и 16 уровней. Назначение должно отсутствовать. При отмене или ошибке уже скопированные файлы остаются; ссылки не поддерживаются.','Recursive folder copy: up to 1000 entries, 1 GiB and 16 levels. Destination must not exist. Completed files remain on cancellation or error; links are unsupported.')}</p>}
-       {plan.direction==='remote_copy'?<><label>{tr('Debian — источник','Debian — source')}<input value={plan.remoteSource??''} readOnly/></label><p className="muted">{tr('Данные передаются через память клиента, без записи на диск Windows. SHA-256 проверяется перед публикацией; после 100% может идти проверка.','Data streams through client memory without Windows disk staging. SHA-256 is verified before publication; verification may continue after 100%.')}</p></>:<label>{tr('Windows — полный путь','Windows — full path')}<input value={plan.localPath} disabled={blocked||plan.direction==='upload'} onChange={e=>{setPlan({...plan,localPath:e.target.value});setConfirmed(false);}} maxLength={4096}/></label>}
-      <label>{tr('Debian — путь назначения / источника','Debian — destination / source path')}<input value={plan.remotePath} disabled={blocked||plan.direction==='download'} onChange={e=>{setPlan({...plan,remotePath:e.target.value});setConfirmed(false);}} maxLength={4096}/></label>
-      {plan.direction==='download'&&!plan.recursive&&<><label className="check"><input type="checkbox" checked={!!plan.resumable} disabled={blocked} onChange={e=>{setPlan({...plan,resumable:e.target.checked,resumeFrom:undefined});setConfirmed(false);}}/>{tr('Сохранять частичный файл для докачки','Keep partial file for resume')}</label>{plan.resumable&&<><label>{tr('Имя ранее сохранённого .part (пусто — новое скачивание)','Retained .part file name (empty — new download)')}<input value={plan.resumeFrom??''} maxLength={160} disabled={blocked} onChange={e=>{setPlan({...plan,resumeFrom:e.target.value.trim()||undefined});setConfirmed(false);}} placeholder=".netstudio-resume-… .part"/></label><p className="muted">{tr('Укажите только имя из того же каталога Windows. Используйте те же сервер, логин и точные пути. Ранее скачанные байты проверяются по серверу; старый .part не изменяется и не удаляется. Докачка выполняется только вручную, вне очереди.','Enter only the file name from the same Windows directory. Use the same server, username and exact paths. Previously downloaded bytes are checked against the server; the old .part is not modified or deleted. Resume is manual and outside the queue.')}</p></>}</>}
-      <label className="check"><input type="checkbox" checked={confirmed} disabled={blocked} onChange={e=>setConfirmed(e.target.checked)}/>{tr('Подтверждаю направление и оба пути. Перезапись запрещена.','Confirm direction and both paths. Overwrite is disabled.')}</label>
-      <div className="actions"><button className="primary" disabled={blocked||!confirmed} onClick={()=>void start()}>{plan.resumeFrom?tr('Проверить и продолжить','Verify and resume'):tr('Начать передачу','Start transfer')}</button><button disabled={blocked||!confirmed||!!plan.resumable||queue.length>=MAX_QUEUE} onClick={addToQueue}>{tr('Добавить в очередь','Add to queue')}</button><button disabled={blocked} onClick={invalidate}>{tr('Закрыть','Close')}</button></div>
+       {plan.direction==='remote_copy'?<><label>{tr('Debian — источник','Debian — source')}<input value={plan.remoteSource??''} readOnly/></label><p className="muted">{tr('Данные передаются через память клиента, без записи на диск Windows. SHA-256 проверяется перед публикацией; после 100% может идти проверка.','Data streams through client memory without Windows disk staging. SHA-256 is verified before publication; verification may continue after 100%.')}</p></>:<label>{tr('Windows — полный путь','Windows — full path')}<input value={plan.localPath} disabled={blocked||plan.direction==='upload'} onChange={e=>{setPlan({...plan,localPath:e.target.value});}} maxLength={4096}/></label>}
+      <label>{tr('Debian — путь назначения / источника','Debian — destination / source path')}<input value={plan.remotePath} disabled={blocked||plan.direction==='download'} onChange={e=>{setPlan({...plan,remotePath:e.target.value});}} maxLength={4096}/></label>
+      {plan.direction==='download'&&!plan.recursive&&<><label className="check"><input type="checkbox" checked={!!plan.resumable} disabled={blocked} onChange={e=>{setPlan({...plan,resumable:e.target.checked,resumeFrom:undefined});}}/>{tr('Сохранять частичный файл для докачки','Keep partial file for resume')}</label>{plan.resumable&&<><label>{tr('Имя ранее сохранённого .part (пусто — новое скачивание)','Retained .part file name (empty — new download)')}<input value={plan.resumeFrom??''} maxLength={160} disabled={blocked} onChange={e=>{setPlan({...plan,resumeFrom:e.target.value.trim()||undefined});}} placeholder=".netstudio-resume-… .part"/></label><p className="muted">{tr('Укажите только имя из того же каталога Windows. Используйте те же сервер, логин и точные пути. Ранее скачанные байты проверяются по серверу; старый .part не изменяется и не удаляется. Докачка выполняется только вручную, вне очереди.','Enter only the file name from the same Windows directory. Use the same server, username and exact paths. Previously downloaded bytes are checked against the server; the old .part is not modified or deleted. Resume is manual and outside the queue.')}</p></>}</>}
+      <div className="actions"><button className="primary" disabled={blocked} onClick={()=>void start()}>{plan.resumeFrom?tr('Проверить и продолжить','Verify and resume'):tr('Начать передачу','Start transfer')}</button><button disabled={blocked||!!plan.resumable||queue.length>=MAX_QUEUE} onClick={addToQueue}>{tr('Добавить в очередь','Add to queue')}</button><button disabled={blocked} onClick={invalidate}>{tr('Закрыть','Close')}</button></div>
     </div>}
     {(queue.length>0||queueRunning)&&<div className="transfer-plan"><div className="job-line"><h3>{tr('Очередь передачи','Transfer queue')} · {queue.length}/{MAX_QUEUE}</h3>{queueRunning&&<span>{queueDone}/{queueTotal}</span>}</div>
-      <div className="table-scroll"><table><thead><tr><th>{tr('Направление','Direction')}</th><th>{tr('Источник','Source')}</th><th>{tr('Назначение','Destination')}</th><th/></tr></thead><tbody>{queue.map((item,i)=><tr key={i}><td>{item.direction==='remote_copy'?'Debian → Debian':item.direction==='upload'?'Windows → Debian':'Debian → Windows'}{item.recursive?' · '+tr('Папка','Folder'):''}</td><td className="mono">{item.direction==='remote_copy'?item.remoteSource:item.direction==='upload'?item.localPath:item.remotePath}</td><td className="mono">{item.direction==='download'?item.localPath:item.remotePath}</td><td><button disabled={blocked} onClick={()=>{setQueue(q=>q.filter((_,j)=>j!==i));setQueueConfirmed(false);}}>×</button></td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table><thead><tr><th>{tr('Направление','Direction')}</th><th>{tr('Источник','Source')}</th><th>{tr('Назначение','Destination')}</th><th/></tr></thead><tbody>{queue.map((item,i)=><tr key={i}><td>{item.direction==='remote_copy'?'Debian → Debian':item.direction==='upload'?'Windows → Debian':'Debian → Windows'}{item.recursive?' · '+tr('Папка','Folder'):''}</td><td className="mono">{item.direction==='remote_copy'?item.remoteSource:item.direction==='upload'?item.localPath:item.remotePath}</td><td className="mono">{item.direction==='download'?item.localPath:item.remotePath}</td><td><button disabled={blocked} onClick={()=>{setQueue(q=>q.filter((_,j)=>j!==i));}}>×</button></td></tr>)}</tbody></table></div>
       <p className="muted">{tr('Файлы передаются по очереди. При ошибке, отмене или предупреждении об очистке очередь останавливается. Повтор только вручную после проверки.','Transfers run sequentially. Errors, cancellation or cleanup warnings stop the queue. Retry manually after inspection.')}</p>
-      <label className="check"><input type="checkbox" checked={queueConfirmed} disabled={blocked} onChange={e=>setQueueConfirmed(e.target.checked)}/>{tr('Подтверждаю все пути и направления очереди.','Confirm all queued paths and directions.')}</label>
-      <div className="actions"><button className="primary" disabled={blocked||!queueConfirmed||!queue.length} onClick={()=>void startQueue()}>{tr('Запустить очередь','Start queue')}</button><button disabled={blocked} onClick={()=>{setQueue([]);setQueueConfirmed(false);}}>{tr('Очистить','Clear')}</button><button disabled={!queueRunning} onClick={()=>void cancel()}>{tr('Остановить очередь','Stop queue')}</button></div>
+      <div className="actions"><button className="primary" disabled={blocked||!queue.length} onClick={()=>void startQueue()}>{tr('Запустить очередь','Start queue')}</button><button disabled={blocked} onClick={()=>{setQueue([]);}}>{tr('Очистить','Clear')}</button><button disabled={!queueRunning} onClick={()=>void cancel()}>{tr('Остановить очередь','Stop queue')}</button></div>
     </div>}
     {snapshot&&<div className="transfer-plan"><div className="job-line"><strong>{({running:tr('Передача','Transferring'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),failed:tr('Ошибка','Failed'),cancelled:tr('Отменено','Cancelled')} as Record<string,string>)[snapshot.state]??snapshot.state}</strong><span>{bytes(snapshot.bytes)} / {bytes(snapshot.total)}</span></div>
       {snapshot.total===null?<progress/>:<progress max={Math.max(1,snapshot.total)} value={snapshot.total===0&&snapshot.state==='completed'?1:snapshot.bytes}/>}
