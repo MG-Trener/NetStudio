@@ -78,7 +78,13 @@ impl TransferState {
     }
 
     pub(super) fn is_active(&self) -> bool {
-        self.0.lock().map(|g| g.as_ref().is_some_and(|j| matches!(j.snapshot.state, "running" | "cancelling"))).unwrap_or(true)
+        self.0
+            .lock()
+            .map(|g| {
+                g.as_ref()
+                    .is_some_and(|j| matches!(j.snapshot.state, "running" | "cancelling"))
+            })
+            .unwrap_or(true)
     }
 
     pub fn stop_on_exit(&self) {
@@ -113,7 +119,12 @@ impl Control<'_> {
             return Err(ErrorDto::validation("File exceeds 1 GiB limit"));
         }
         if let Some(expected) = self.expected_size {
-            if total != expected { return Err(error("source_changed", "Source size changed after directory scan")); }
+            if total != expected {
+                return Err(error(
+                    "source_changed",
+                    "Source size changed after directory scan",
+                ));
+            }
         } else {
             self.state.update(self.id, |s| s.total = Some(total));
         }
@@ -129,7 +140,15 @@ impl Control<'_> {
         self.state.update(self.id, |s| s.cleanup_warning = true);
     }
     fn has_cleanup_warning(&self) -> bool {
-        self.state.0.lock().map(|guard| guard.as_ref().is_some_and(|job| job.snapshot.id == self.id && job.snapshot.cleanup_warning)).unwrap_or(true)
+        self.state
+            .0
+            .lock()
+            .map(|guard| {
+                guard
+                    .as_ref()
+                    .is_some_and(|job| job.snapshot.id == self.id && job.snapshot.cleanup_warning)
+            })
+            .unwrap_or(true)
     }
 }
 
@@ -350,10 +369,21 @@ fn download(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), Err
 
 // The name binds the retained local bytes to the pinned endpoint, exact paths
 // and original source metadata. No credentials or plaintext path journal.
-fn resume_prefix(info: &super::ConnectionInfo, request: &Request, size: u64, modified: u64) -> String {
+fn resume_prefix(
+    info: &super::ConnectionInfo,
+    request: &Request,
+    size: u64,
+    modified: u64,
+) -> String {
     let mut hash = Sha256::new();
     hash.update(b"netstudio-resume-v1");
-    for value in [&info.host, &info.username, &info.fingerprint, &request.remote_path, &request.local_path] {
+    for value in [
+        &info.host,
+        &info.username,
+        &info.fingerprint,
+        &request.remote_path,
+        &request.local_path,
+    ] {
         hash.update((value.len() as u64).to_le_bytes());
         hash.update(value.as_bytes());
     }
@@ -383,15 +413,21 @@ fn verify_prefix(
     while remaining > 0 {
         ctl.check()?;
         let count = remaining.min(remote_bytes.len() as u64) as usize;
-        source.read_exact(&mut remote_bytes[..count])
+        source
+            .read_exact(&mut remote_bytes[..count])
             .map_err(|_| error("transfer", "Cannot verify remote prefix"))?;
-        previous.read_exact(&mut local_bytes[..count])
+        previous
+            .read_exact(&mut local_bytes[..count])
             .map_err(|_| error("integrity", "Retained partial file changed"))?;
         if remote_bytes[..count] != local_bytes[..count] {
-            return Err(error("integrity", "Partial file differs from remote source; resume refused"));
+            return Err(error(
+                "integrity",
+                "Partial file differs from remote source; resume refused",
+            ));
         }
         // Never modify the previous partial, even if it is a hard link.
-        staging.write_all(&local_bytes[..count])
+        staging
+            .write_all(&local_bytes[..count])
             .map_err(|_| local_files::fail("Cannot write verified prefix"))?;
         remaining -= count as u64;
         ctl.progress(length - remaining);
@@ -406,33 +442,55 @@ fn download_resumable(
     ctl: &Control<'_>,
 ) -> Result<(), ErrorDto> {
     let target = local_files::checked_path(&request.local_path)?;
-    let parent = target.parent().ok_or_else(|| local_files::fail("Select a destination file"))?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| local_files::fail("Select a destination file"))?;
     if !local_files::existing(parent)?.is_dir() {
         return Err(local_files::fail("Destination directory required"));
     }
     local_missing(&target)?;
     super::mutations::check_parents(sftp, &request.remote_path)?;
     let remote = Path::new(&request.remote_path);
-    let before = sftp.lstat(remote).map_err(|_| error("sftp", "Cannot inspect remote source"))?;
+    let before = sftp
+        .lstat(remote)
+        .map_err(|_| error("sftp", "Cannot inspect remote source"))?;
     if !before.is_file() {
-        return Err(ErrorDto::validation("Resume requires a regular remote file"));
+        return Err(ErrorDto::validation(
+            "Resume requires a regular remote file",
+        ));
     }
-    let total = before.size.ok_or_else(|| error("sftp", "Remote file size unavailable"))?;
-    let modified = before.mtime.ok_or_else(|| error("sftp", "Remote modification time unavailable; resume refused"))?;
+    let total = before
+        .size
+        .ok_or_else(|| error("sftp", "Remote file size unavailable"))?;
+    let modified = before.mtime.ok_or_else(|| {
+        error(
+            "sftp",
+            "Remote modification time unavailable; resume refused",
+        )
+    })?;
     ctl.total(total)?;
     let prefix = resume_prefix(info, request, total, modified);
     let mut prior = match request.resume_from.as_deref() {
         Some(name) => {
             if !valid_partial_name(name, &prefix) {
-                return Err(error("source_changed", "Partial name does not match current pinned server, paths or source metadata"));
+                return Err(error(
+                    "source_changed",
+                    "Partial name does not match current pinned server, paths or source metadata",
+                ));
             }
             let path = parent.join(name);
             let meta = local_files::existing(&path)?;
             if !meta.is_file() || meta.len() > total {
-                return Err(error("integrity", "Invalid retained partial file size or type"));
+                return Err(error(
+                    "integrity",
+                    "Invalid retained partial file size or type",
+                ));
             }
-            let file = fs::File::open(&path).map_err(|_| local_files::fail("Cannot open retained partial"))?;
-            let opened = file.metadata().map_err(|_| local_files::fail("Cannot inspect retained partial"))?;
+            let file = fs::File::open(&path)
+                .map_err(|_| local_files::fail("Cannot open retained partial"))?;
+            let opened = file
+                .metadata()
+                .map_err(|_| local_files::fail("Cannot inspect retained partial"))?;
             if !opened.is_file() || opened.len() != meta.len() {
                 return Err(error("integrity", "Retained partial file changed"));
             }
@@ -440,34 +498,64 @@ fn download_resumable(
         }
         None => None,
     };
-    let mut source = sftp.open(remote).map_err(|_| error("sftp", "Cannot open remote source"))?;
-    let opened = source.stat().map_err(|_| error("sftp", "Cannot inspect opened source"))?;
+    let mut source = sftp
+        .open(remote)
+        .map_err(|_| error("sftp", "Cannot open remote source"))?;
+    let opened = source
+        .stat()
+        .map_err(|_| error("sftp", "Cannot inspect opened source"))?;
     if !opened.is_file() || opened.size != Some(total) || opened.mtime != Some(modified) {
-        return Err(error("source_changed", "Remote source changed before transfer"));
+        return Err(error(
+            "source_changed",
+            "Remote source changed before transfer",
+        ));
     }
     let name = format!("{prefix}{}.part", ctl.id);
     let temp = parent.join(&name);
     ctl.check()?;
-    let mut staging = OpenOptions::new().write(true).create_new(true).open(&temp)
+    let mut staging = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
         .map_err(|_| local_files::fail("Cannot create exclusive resumable temporary file"))?;
     ctl.state.update(ctl.id, |s| s.partial_name = Some(name));
     let result = (|| {
         let offset = if let Some((previous, length)) = prior.as_mut() {
             verify_prefix(&mut source, previous, &mut staging, *length, ctl)?;
             *length
-        } else { 0 };
+        } else {
+            0
+        };
         ctl.state.update(ctl.id, |s| s.resumed_bytes = Some(offset));
         let rest_ctl = Control {
-            state: ctl.state, id: ctl.id, cancel: ctl.cancel, start: ctl.start,
-            base_bytes: offset, expected_size: Some(total - offset),
+            state: ctl.state,
+            id: ctl.id,
+            cancel: ctl.cancel,
+            start: ctl.start,
+            base_bytes: offset,
+            expected_size: Some(total - offset),
         };
         copy_exact(&mut source, &mut staging, total - offset, &rest_ctl)?;
-        staging.sync_all().map_err(|_| local_files::fail("Local file sync failed"))?;
-        let after = sftp.lstat(remote).map_err(|_| error("sftp", "Cannot recheck remote source"))?;
-        let opened_after = source.stat().map_err(|_| error("sftp", "Cannot recheck open source"))?;
-        if !after.is_file() || after.size != Some(total) || after.mtime != Some(modified)
-            || !opened_after.is_file() || opened_after.size != Some(total) || opened_after.mtime != Some(modified) {
-            return Err(error("source_changed", "Remote source changed during download"));
+        staging
+            .sync_all()
+            .map_err(|_| local_files::fail("Local file sync failed"))?;
+        let after = sftp
+            .lstat(remote)
+            .map_err(|_| error("sftp", "Cannot recheck remote source"))?;
+        let opened_after = source
+            .stat()
+            .map_err(|_| error("sftp", "Cannot recheck open source"))?;
+        if !after.is_file()
+            || after.size != Some(total)
+            || after.mtime != Some(modified)
+            || !opened_after.is_file()
+            || opened_after.size != Some(total)
+            || opened_after.mtime != Some(modified)
+        {
+            return Err(error(
+                "source_changed",
+                "Remote source changed during download",
+            ));
         }
         ctl.check()?;
         Ok(())
@@ -486,7 +574,12 @@ fn download_resumable(
     local_missing(&target)?;
     ctl.check()?;
     // Publish exactly once without replacing an existing destination.
-    fs::hard_link(&temp, &target).map_err(|_| error("publish", "Cannot publish without overwrite; inspect destination"))?;
+    fs::hard_link(&temp, &target).map_err(|_| {
+        error(
+            "publish",
+            "Cannot publish without overwrite; inspect destination",
+        )
+    })?;
     if fs::remove_file(&temp).is_err() {
         ctl.cleanup_warning();
     } else {
@@ -643,20 +736,30 @@ fn tree_child(parent: &str, name: &str) -> Result<String, ErrorDto> {
         format!("{parent}/{name}")
     };
     if relative.split('/').count() > MAX_TREE_DEPTH || relative.len() > 4096 {
-        return Err(ErrorDto::validation("Directory tree depth or path limit exceeded"));
+        return Err(ErrorDto::validation(
+            "Directory tree depth or path limit exceeded",
+        ));
     }
     Ok(relative)
 }
 
 fn tree_remote(root: &str, relative: &str) -> String {
-    if relative.is_empty() { root.to_owned() } else { format!("{root}/{relative}") }
+    if relative.is_empty() {
+        root.to_owned()
+    } else {
+        format!("{root}/{relative}")
+    }
 }
 
 fn tree_local(root: &str, relative: &str) -> Result<std::path::PathBuf, ErrorDto> {
     let raw = if relative.is_empty() {
         root.to_owned()
     } else {
-        format!("{}\\{}", root.trim_end_matches(['\\', '/']), relative.replace('/', "\\"))
+        format!(
+            "{}\\{}",
+            root.trim_end_matches(['\\', '/']),
+            relative.replace('/', "\\")
+        )
     };
     local_files::checked_path(&raw)
 }
@@ -669,17 +772,15 @@ fn add_tree_entry(
     if entries.len() >= MAX_TREE_ENTRIES {
         return Err(ErrorDto::validation("Directory tree exceeds 1000 entries"));
     }
-    *total = total.checked_add(entry.size)
+    *total = total
+        .checked_add(entry.size)
         .filter(|value| *value <= MAX_BYTES)
         .ok_or_else(|| ErrorDto::validation("Directory tree exceeds 1 GiB"))?;
     entries.push(entry);
     Ok(())
 }
 
-fn scan_local_tree(
-    root: &str,
-    ctl: &Control<'_>,
-) -> Result<(Vec<TreeEntry>, u64), ErrorDto> {
+fn scan_local_tree(root: &str, ctl: &Control<'_>) -> Result<(Vec<TreeEntry>, u64), ErrorDto> {
     let mut entries = Vec::new();
     let mut total = 0;
     let mut pending = vec![String::new()];
@@ -689,23 +790,36 @@ fn scan_local_tree(
         if !local_files::existing(&path)?.is_dir() {
             return Err(ErrorDto::validation("Select a real directory"));
         }
-        for child in fs::read_dir(&path).map_err(|_| local_files::fail("Cannot list source directory"))? {
+        for child in
+            fs::read_dir(&path).map_err(|_| local_files::fail("Cannot list source directory"))?
+        {
             ctl.check()?;
-            let child = child.map_err(|_| local_files::fail("Cannot read source directory entry"))?;
+            let child =
+                child.map_err(|_| local_files::fail("Cannot read source directory entry"))?;
             let name = child.file_name();
-            let name = name.to_str().ok_or_else(|| ErrorDto::validation("Non-Unicode file name"))?;
+            let name = name
+                .to_str()
+                .ok_or_else(|| ErrorDto::validation("Non-Unicode file name"))?;
             let relative_child = tree_child(&relative, name)?;
             let metadata = local_files::existing(&tree_local(root, &relative_child)?)?;
             let directory = metadata.is_dir();
             if !directory && !metadata.is_file() {
-                return Err(ErrorDto::validation("Directory contains unsupported file type"));
+                return Err(ErrorDto::validation(
+                    "Directory contains unsupported file type",
+                ));
             }
-            add_tree_entry(&mut entries, &mut total, TreeEntry {
-                relative: relative_child.clone(),
-                directory,
-                size: if directory { 0 } else { metadata.len() },
-            })?;
-            if directory { pending.push(relative_child); }
+            add_tree_entry(
+                &mut entries,
+                &mut total,
+                TreeEntry {
+                    relative: relative_child.clone(),
+                    directory,
+                    size: if directory { 0 } else { metadata.len() },
+                },
+            )?;
+            if directory {
+                pending.push(relative_child);
+            }
         }
     }
     Ok((entries, total))
@@ -723,34 +837,62 @@ fn scan_remote_tree(
         ctl.check()?;
         let raw = tree_remote(root, &relative);
         super::mutations::check_parents(sftp, &raw)?;
-        if !sftp.lstat(Path::new(&raw)).map_err(|_| error("sftp", "Cannot inspect source directory"))?.is_dir() {
+        if !sftp
+            .lstat(Path::new(&raw))
+            .map_err(|_| error("sftp", "Cannot inspect source directory"))?
+            .is_dir()
+        {
             return Err(ErrorDto::validation("Select a real directory"));
         }
-        let mut dir = sftp.opendir(Path::new(&raw)).map_err(|_| error("sftp", "Cannot list source directory"))?;
+        let mut dir = sftp
+            .opendir(Path::new(&raw))
+            .map_err(|_| error("sftp", "Cannot list source directory"))?;
         loop {
             ctl.check()?;
             let (name, _) = match dir.readdir() {
                 Ok(value) => value,
-                Err(e) if e.code() == ErrorCode::Session(-16) && e.message() == "no more files" => break,
+                Err(e) if e.code() == ErrorCode::Session(-16) && e.message() == "no more files" => {
+                    break
+                }
                 Err(_) => return Err(error("sftp", "Source directory read failed")),
             };
-            let name = name.to_str().ok_or_else(|| ErrorDto::validation("Non-Unicode file name"))?;
-            if name == "." || name == ".." { continue; }
+            let name = name
+                .to_str()
+                .ok_or_else(|| ErrorDto::validation("Non-Unicode file name"))?;
+            if name == "." || name == ".." {
+                continue;
+            }
             let relative_child = tree_child(&relative, name)?;
             let child_raw = tree_remote(root, &relative_child);
             super::mutations::components(&child_raw)?;
-            let metadata = sftp.lstat(Path::new(&child_raw)).map_err(|_| error("sftp", "Cannot inspect source entry"))?;
+            let metadata = sftp
+                .lstat(Path::new(&child_raw))
+                .map_err(|_| error("sftp", "Cannot inspect source entry"))?;
             let directory = metadata.is_dir();
             if !directory && !metadata.is_file() {
-                return Err(ErrorDto::validation("Directory contains a link or unsupported file type"));
+                return Err(ErrorDto::validation(
+                    "Directory contains a link or unsupported file type",
+                ));
             }
-            let size = if directory { 0 } else {
-                metadata.size.ok_or_else(|| error("sftp", "Source file size unavailable"))?
+            let size = if directory {
+                0
+            } else {
+                metadata
+                    .size
+                    .ok_or_else(|| error("sftp", "Source file size unavailable"))?
             };
-            add_tree_entry(&mut entries, &mut total, TreeEntry {
-                relative: relative_child.clone(), directory, size,
-            })?;
-            if directory { pending.push(relative_child); }
+            add_tree_entry(
+                &mut entries,
+                &mut total,
+                TreeEntry {
+                    relative: relative_child.clone(),
+                    directory,
+                    size,
+                },
+            )?;
+            if directory {
+                pending.push(relative_child);
+            }
         }
     }
     Ok((entries, total))
@@ -759,20 +901,30 @@ fn scan_remote_tree(
 fn create_tree_directory(sftp: &Sftp, request: &Request, relative: &str) -> Result<(), ErrorDto> {
     if request.direction == Direction::Download {
         let path = tree_local(&request.local_path, relative)?;
-        let parent = path.parent().ok_or_else(|| ErrorDto::validation("Destination root is not allowed"))?;
-        if !local_files::existing(parent)?.is_dir() { return Err(ErrorDto::validation("Destination parent must be a directory")); }
+        let parent = path
+            .parent()
+            .ok_or_else(|| ErrorDto::validation("Destination root is not allowed"))?;
+        if !local_files::existing(parent)?.is_dir() {
+            return Err(ErrorDto::validation(
+                "Destination parent must be a directory",
+            ));
+        }
         local_missing(&path)?;
         fs::create_dir(&path).map_err(|_| local_files::fail("Cannot create new local directory"))
     } else {
         let raw = tree_remote(&request.remote_path, relative);
         super::mutations::check_parents(sftp, &raw)?;
         remote_missing(sftp, Path::new(&raw))?;
-        sftp.mkdir(Path::new(&raw), 0o700).map_err(|_| error("sftp", "Cannot create new remote directory"))
+        sftp.mkdir(Path::new(&raw), 0o700)
+            .map_err(|_| error("sftp", "Cannot create new remote directory"))
     }
 }
 
 fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), ErrorDto> {
-    let source = request.remote_source.as_deref().unwrap_or(&request.remote_path);
+    let source = request
+        .remote_source
+        .as_deref()
+        .unwrap_or(&request.remote_path);
     let (entries, total) = if request.direction == Direction::Upload {
         scan_local_tree(&request.local_path, ctl)?
     } else {
@@ -786,7 +938,9 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
         if request.direction == Direction::Download {
             tree_local(&request.local_path, &entry.relative)?;
             if !local_names.insert(entry.relative.to_lowercase()) {
-                return Err(ErrorDto::validation("Directory contains case-conflicting Windows paths"));
+                return Err(ErrorDto::validation(
+                    "Directory contains case-conflicting Windows paths",
+                ));
             }
         } else {
             super::mutations::components(&tree_remote(&request.remote_path, &entry.relative))?;
@@ -794,7 +948,10 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
     }
     let files_total = entries.iter().filter(|entry| !entry.directory).count();
     ctl.total(total)?;
-    ctl.state.update(ctl.id, |s| { s.files_total = Some(files_total); s.files_done = Some(0); });
+    ctl.state.update(ctl.id, |s| {
+        s.files_total = Some(files_total);
+        s.files_done = Some(0);
+    });
     ctl.check()?;
     if let Err(e) = create_tree_directory(sftp, request, "") {
         if e.code == "sftp" || e.code == "local_file" {
@@ -815,12 +972,19 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
         let child = Request {
             connection_id: request.connection_id.clone(),
             direction: request.direction,
-            local_path: if request.direction == Direction::RemoteCopy { String::new() } else {
-                tree_local(&request.local_path, &entry.relative)?.to_str()
-                    .ok_or_else(|| ErrorDto::validation("Invalid local path"))?.to_owned()
+            local_path: if request.direction == Direction::RemoteCopy {
+                String::new()
+            } else {
+                tree_local(&request.local_path, &entry.relative)?
+                    .to_str()
+                    .ok_or_else(|| ErrorDto::validation("Invalid local path"))?
+                    .to_owned()
             },
             remote_path: tree_remote(&request.remote_path, &entry.relative),
-            remote_source: request.remote_source.as_ref().map(|root| tree_remote(root, &entry.relative)),
+            remote_source: request
+                .remote_source
+                .as_ref()
+                .map(|root| tree_remote(root, &entry.relative)),
             recursive: false,
             resumable: false,
             resume_from: None,
@@ -829,19 +993,35 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
         // Recheck size against the bounded manifest before each transfer.
         let actual = if child.direction == Direction::Upload {
             let meta = local_files::existing(&local_files::checked_path(&child.local_path)?)?;
-            if !meta.is_file() { return Err(error("source_changed", "Source file type changed")); }
+            if !meta.is_file() {
+                return Err(error("source_changed", "Source file type changed"));
+            }
             meta.len()
         } else {
             let raw = child.remote_source.as_deref().unwrap_or(&child.remote_path);
             super::mutations::check_parents(sftp, raw)?;
-            let meta = sftp.lstat(Path::new(raw)).map_err(|_| error("sftp", "Cannot recheck source"))?;
-            if !meta.is_file() { return Err(error("source_changed", "Source file type changed")); }
-            meta.size.ok_or_else(|| error("sftp", "Source file size unavailable"))?
+            let meta = sftp
+                .lstat(Path::new(raw))
+                .map_err(|_| error("sftp", "Cannot recheck source"))?;
+            if !meta.is_file() {
+                return Err(error("source_changed", "Source file type changed"));
+            }
+            meta.size
+                .ok_or_else(|| error("sftp", "Source file size unavailable"))?
         };
-        if actual != entry.size { return Err(error("source_changed", "Source size changed after directory scan")); }
+        if actual != entry.size {
+            return Err(error(
+                "source_changed",
+                "Source size changed after directory scan",
+            ));
+        }
         let file_ctl = Control {
-            state: ctl.state, id: ctl.id, cancel: ctl.cancel, start: ctl.start,
-            base_bytes: bytes, expected_size: Some(entry.size),
+            state: ctl.state,
+            id: ctl.id,
+            cancel: ctl.cancel,
+            start: ctl.start,
+            base_bytes: bytes,
+            expected_size: Some(entry.size),
         };
         match child.direction {
             Direction::Upload => upload(sftp, &child, &file_ctl)?,
@@ -851,9 +1031,13 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
         bytes += entry.size;
         files_done += 1;
         ctl.progress(bytes);
-        ctl.state.update(ctl.id, |s| s.files_done = Some(files_done));
+        ctl.state
+            .update(ctl.id, |s| s.files_done = Some(files_done));
         if ctl.has_cleanup_warning() {
-            return Err(error("transfer", "Temporary file cleanup not confirmed; directory transfer stopped"));
+            return Err(error(
+                "transfer",
+                "Temporary file cleanup not confirmed; directory transfer stopped",
+            ));
         }
     }
     ctl.state.update(ctl.id, |s| s.partial_directory = false);
@@ -861,9 +1045,13 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
 }
 
 #[tauri::command]
-pub fn sftp_transfer_get(connection_id: String, remote: State<'_, RemoteState>) -> Result<Option<Snapshot>, ErrorDto> {
+pub fn sftp_transfer_get(
+    connection_id: String,
+    remote: State<'_, RemoteState>,
+) -> Result<Option<Snapshot>, ErrorDto> {
     let slot = remote.slot(&connection_id)?;
-    let guard = slot.transfer
+    let guard = slot
+        .transfer
         .0
         .lock()
         .map_err(|_| error("internal", "Transfer state unavailable"))?;
@@ -871,9 +1059,14 @@ pub fn sftp_transfer_get(connection_id: String, remote: State<'_, RemoteState>) 
 }
 
 #[tauri::command]
-pub fn sftp_transfer_cancel(connection_id: String, id: String, remote: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+pub fn sftp_transfer_cancel(
+    connection_id: String,
+    id: String,
+    remote: State<'_, RemoteState>,
+) -> Result<(), ErrorDto> {
     let slot = remote.slot(&connection_id)?;
-    let mut guard = slot.transfer
+    let mut guard = slot
+        .transfer
         .0
         .lock()
         .map_err(|_| error("internal", "Transfer state unavailable"))?;
@@ -896,13 +1089,24 @@ pub fn sftp_transfer_start(
         return Err(ErrorDto::validation("Confirm both source and destination"));
     }
     remote_file_path(&request.remote_path)?;
-    if request.recursive { super::mutations::components(&request.remote_path)?; }
-    if (request.resumable && (request.recursive || request.direction != Direction::Download))
-        || (request.resume_from.is_some() && !request.resumable) {
-        return Err(ErrorDto::validation("Resume supports explicitly selected single-file downloads only"));
+    if request.recursive {
+        super::mutations::components(&request.remote_path)?;
     }
-    if request.resume_from.as_ref().is_some_and(|name| name.len() > 160 || !super::valid_name(name)) {
-        return Err(ErrorDto::validation("Enter only the retained partial file name"));
+    if (request.resumable && (request.recursive || request.direction != Direction::Download))
+        || (request.resume_from.is_some() && !request.resumable)
+    {
+        return Err(ErrorDto::validation(
+            "Resume supports explicitly selected single-file downloads only",
+        ));
+    }
+    if request
+        .resume_from
+        .as_ref()
+        .is_some_and(|name| name.len() > 160 || !super::valid_name(name))
+    {
+        return Err(ErrorDto::validation(
+            "Enter only the retained partial file name",
+        ));
     }
     match request.direction {
         Direction::RemoteCopy => {
@@ -912,8 +1116,10 @@ pub fn sftp_transfer_start(
                 .ok_or_else(|| ErrorDto::validation("Remote source required"))?;
             super::mutations::components(source)?;
             super::mutations::components(&request.remote_path)?;
-            if source == request.remote_path || !request.local_path.is_empty()
-                || (request.recursive && request.remote_path.starts_with(&format!("{source}/"))) {
+            if source == request.remote_path
+                || !request.local_path.is_empty()
+                || (request.recursive && request.remote_path.starts_with(&format!("{source}/")))
+            {
                 return Err(ErrorDto::validation(
                     "Copy requires distinct remote paths and no local path",
                 ));
@@ -929,10 +1135,18 @@ pub fn sftp_transfer_start(
     let slot = remote.slot(&request.connection_id)?;
     let state = slot.transfer.clone();
     // Hold the connection while registering the job, preventing disconnect races.
-    let connection_guard = slot.connection.try_lock().map_err(|_| error("busy", "SSH session busy; retry operation"))?;
-    if connection_guard.is_none() { return Err(error("disconnected", "SSH connection closed")); }
+    let connection_guard = slot
+        .connection
+        .try_lock()
+        .map_err(|_| error("busy", "SSH session busy; retry operation"))?;
+    if connection_guard.is_none() {
+        return Err(error("disconnected", "SSH connection closed"));
+    }
     if slot.search.is_active() {
-        return Err(error("busy", "Another file operation is active on this connection"));
+        return Err(error(
+            "busy",
+            "Another file operation is active on this connection",
+        ));
     }
     let id = uuid::Uuid::new_v4().to_string();
     let cancel = CancellationToken::new();
@@ -981,14 +1195,20 @@ pub fn sftp_transfer_start(
                 expected_size: None,
             };
             ctl.check()?;
-            let guard = slot.connection.lock()
-                    .map_err(|_| error("internal", "SSH connection lock unavailable"))?;
+            let guard = slot
+                .connection
+                .lock()
+                .map_err(|_| error("internal", "SSH connection lock unavailable"))?;
             let connection = guard
                 .as_ref()
                 .filter(|c| c.info.id == request.connection_id)
                 .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
-            if request.recursive { return transfer_tree(&connection.sftp, &request, &ctl); }
-            if request.resumable { return download_resumable(&connection.sftp, &connection.info, &request, &ctl); }
+            if request.recursive {
+                return transfer_tree(&connection.sftp, &request, &ctl);
+            }
+            if request.resumable {
+                return download_resumable(&connection.sftp, &connection.info, &request, &ctl);
+            }
             match request.direction {
                 Direction::Upload => upload(&connection.sftp, &request, &ctl),
                 Direction::Download => download(&connection.sftp, &request, &ctl),
@@ -1036,7 +1256,10 @@ mod tests {
         assert!(copy_exact(&mut &b"abc"[..], &mut Vec::new(), 2, &ctl).is_err());
         assert!(copy_exact(&mut &b"abc"[..], &mut Vec::new(), 4, &ctl).is_err());
         assert!(ctl.total(MAX_BYTES + 1).is_err());
-        let scanned = Control { expected_size: Some(3), ..ctl };
+        let scanned = Control {
+            expected_size: Some(3),
+            ..ctl
+        };
         assert!(scanned.total(4).is_err());
         assert!(scanned.total(3).is_ok());
         cancel.cancel();
@@ -1052,23 +1275,58 @@ mod tests {
         let mut entries = Vec::new();
         let mut total = 0;
         for _ in 0..MAX_TREE_ENTRIES {
-            add_tree_entry(&mut entries, &mut total, TreeEntry { relative: "x".into(), directory: false, size: 0 }).unwrap();
+            add_tree_entry(
+                &mut entries,
+                &mut total,
+                TreeEntry {
+                    relative: "x".into(),
+                    directory: false,
+                    size: 0,
+                },
+            )
+            .unwrap();
         }
-        assert!(add_tree_entry(&mut entries, &mut total, TreeEntry { relative: "x".into(), directory: false, size: 0 }).is_err());
+        assert!(add_tree_entry(
+            &mut entries,
+            &mut total,
+            TreeEntry {
+                relative: "x".into(),
+                directory: false,
+                size: 0
+            }
+        )
+        .is_err());
         let mut entries = Vec::new();
-        assert!(add_tree_entry(&mut entries, &mut total, TreeEntry { relative: "x".into(), directory: false, size: MAX_BYTES + 1 }).is_err());
+        assert!(add_tree_entry(
+            &mut entries,
+            &mut total,
+            TreeEntry {
+                relative: "x".into(),
+                directory: false,
+                size: MAX_BYTES + 1
+            }
+        )
+        .is_err());
     }
     #[test]
     fn retained_partial_is_bound_to_endpoint_paths_and_source_metadata() {
         let mut info = super::super::ConnectionInfo {
-            id: "fixture-session".into(), host: "192.0.2.1".into(), port: 22,
-            username: "fixture".into(), fingerprint: "SHA256:fixture".into(),
+            id: "fixture-session".into(),
+            host: "192.0.2.1".into(),
+            port: 22,
+            username: "fixture".into(),
+            fingerprint: "SHA256:fixture".into(),
         };
         let mut request = Request {
-            connection_id: "fixture-session".into(), direction: Direction::Download,
-            local_path: "C:\\fixture\\file".into(), remote_path: "/tmp/file".into(),
-            remote_source: None, recursive: false, resumable: true,
-            resume_from: None, confirmed: true,
+            connection_id: "fixture-session".into(),
+            direction: Direction::Download,
+            local_path: "C:\\fixture\\file".into(),
+            remote_path: "/tmp/file".into(),
+            remote_source: None,
+            recursive: false,
+            resumable: true,
+            resume_from: None,
+            confirmed: true,
         };
         let original = resume_prefix(&info, &request, 10, 20);
         info.id = "new-session".into();
@@ -1089,18 +1347,35 @@ mod tests {
     fn resume_prefix_verifies_all_retained_bytes_before_continuing() {
         let state = TransferState::default();
         let cancel = CancellationToken::new();
-        let ctl = Control { state: &state, id: "fixture", cancel: &cancel, start: Instant::now(), base_bytes: 0, expected_size: None };
+        let ctl = Control {
+            state: &state,
+            id: "fixture",
+            cancel: &cancel,
+            start: Instant::now(),
+            base_bytes: 0,
+            expected_size: None,
+        };
         let mut source = &b"abcdef"[..];
         let mut staged = Vec::new();
         verify_prefix(&mut source, &mut &b"abc"[..], &mut staged, 3, &ctl).unwrap();
         assert_eq!(staged, b"abc");
         assert_eq!(source, b"def");
-        assert!(verify_prefix(&mut &b"abc"[..], &mut &b"axc"[..], &mut Vec::new(), 3, &ctl).is_err());
-        assert!(verify_prefix(&mut &b"abc"[..], &mut &b"ab"[..], &mut Vec::new(), 3, &ctl).is_err());
+        assert!(
+            verify_prefix(&mut &b"abc"[..], &mut &b"axc"[..], &mut Vec::new(), 3, &ctl).is_err()
+        );
+        assert!(
+            verify_prefix(&mut &b"abc"[..], &mut &b"ab"[..], &mut Vec::new(), 3, &ctl).is_err()
+        );
         let prefix = ".netstudio-resume-fixture-";
-        assert!(valid_partial_name(&format!("{prefix}{}.part", uuid::Uuid::new_v4()), prefix));
+        assert!(valid_partial_name(
+            &format!("{prefix}{}.part", uuid::Uuid::new_v4()),
+            prefix
+        ));
         assert!(!valid_partial_name("../file.part", prefix));
-        assert!(!valid_partial_name(&format!("other-{}.part", uuid::Uuid::new_v4()), prefix));
+        assert!(!valid_partial_name(
+            &format!("other-{}.part", uuid::Uuid::new_v4()),
+            prefix
+        ));
     }
     #[test]
     fn temporary_path_is_same_directory() {
