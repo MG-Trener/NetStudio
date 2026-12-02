@@ -23,3 +23,5 @@ Pure network transaction model is not a security boundary, watchdog or IPC permi
 Helper prototype has no privileged IPC or live CLI. Optional experimental native primitive is unsafe to call without independent live preflight and trusted installed helper; no elevated PowerShell, no arbitrary command, no persistent settings. Identity read-before-delete not atomic. OS lifetime is a fallback hypothesis requiring crash/sleep/reboot tests, not proof of rollback. Default simulation only.
 
 Firewall read-only first slice, exact one-port inbound allow proposal, explicit profile and restricted source (LocalSubnet or private /24–/32), no arbitrary command or mutation. ActiveStore evidence not effective policy solver; no ownership implied by proposed ID. No global disable or bypass.
+
+xterm renders dynamic CSS for ANSI and cell measurements. Allow inline CSS only; Tauri asset CSP modification disabled specifically for style directives, not script-src. Local assets, IPC connection restrictions and script-src self retained. No remote HTML injection. Packaged WebView2 validation pending.

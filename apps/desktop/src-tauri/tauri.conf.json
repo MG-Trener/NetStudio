@@ -22,7 +22,12 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; style-src-elem 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'",
+      "dangerousDisableAssetCspModification": [
+        "style-src",
+        "style-src-elem",
+        "style-src-attr"
+      ]
     }
   },
   "bundle": {
