@@ -7,6 +7,7 @@ enum Query {
     Status,
     Filters,
     Components,
+    Counters,
 }
 
 impl Query {
@@ -16,6 +17,7 @@ impl Query {
             Self::Status => &["status"],
             Self::Filters => &["filter", "list"],
             Self::Components => &["list", "--json"],
+            Self::Counters => &["counters", "--json"],
         }
     }
 }
@@ -42,6 +44,7 @@ pub struct Inventory {
     pub status: QueryResult,
     pub filters: QueryResult,
     pub components: QueryResult,
+    pub counters: QueryResult,
 }
 
 fn unavailable(state: &'static str) -> Inventory {
@@ -52,6 +55,7 @@ fn unavailable(state: &'static str) -> Inventory {
         status: QueryResult::unavailable(state),
         filters: QueryResult::unavailable(state),
         components: QueryResult::unavailable(state),
+        counters: QueryResult::unavailable(state),
     }
 }
 
@@ -59,9 +63,18 @@ fn unavailable(state: &'static str) -> Inventory {
 async fn read_query(path: &std::path::Path, query: Query) -> QueryResult {
     // Fixed argv, no shell, no elevation, bounded subprocess output and lifetime.
     // Output may be localized; do not infer global capture state from text.
-    match crate::diagnostics::run_with_env(path.to_path_buf(), query.args(), &[]).await {
-        Ok(output) => QueryResult { state: "ok", output: Some(output) },
-        Err(error) => QueryResult::unavailable(error.code()),
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(6),
+        crate::diagnostics::run_with_env(path.to_path_buf(), query.args(), &[]),
+    ).await;
+    match result {
+        Ok(Ok(output)) if output.len() <= 256 * 1024 => QueryResult {
+            state: "ok",
+            output: Some(output),
+        },
+        Ok(Ok(_)) => QueryResult::unavailable("output_limit"),
+        Ok(Err(error)) => QueryResult::unavailable(error.code()),
+        Err(_) => QueryResult::unavailable("timeout"),
     }
 }
 
@@ -79,35 +92,22 @@ pub async fn inventory() -> Inventory {
         if !path.is_file() {
             return unavailable("not_found");
         }
-        // Bound the entire snapshot, run one read-only process at a time.
-        // Preserve per-query failures rather than treating them as empty output.
-        let result = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-            let help = read_query(&path, Query::Help).await;
-            let status = read_query(&path, Query::Status).await;
-            let filters = read_query(&path, Query::Filters).await;
-            let components = read_query(&path, Query::Components).await;
-            Inventory {
-                availability: "present",
-                capture_mode: "inventory_only",
-                help,
-                status,
-                filters,
-                components,
-            }
-        }).await;
-        result.unwrap_or_else(|_| Inventory {
+        // At most five sequential six-second reads. Keep successful partial
+        // evidence if a later query fails, including timeout or lack of rights.
+        Inventory {
             availability: "present",
             capture_mode: "inventory_only",
-            help: QueryResult::unavailable("timeout"),
-            status: QueryResult::unavailable("timeout"),
-            filters: QueryResult::unavailable("timeout"),
-            components: QueryResult::unavailable("timeout"),
-        })
+            help: read_query(&path, Query::Help).await,
+            status: read_query(&path, Query::Status).await,
+            filters: read_query(&path, Query::Filters).await,
+            components: read_query(&path, Query::Components).await,
+            counters: read_query(&path, Query::Counters).await,
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {
         // Keep fixed query contract compiled on non-Windows without invoking it.
-        let _ = [Query::Help, Query::Status, Query::Filters, Query::Components].map(Query::args);
+        let _ = [Query::Help, Query::Status, Query::Filters, Query::Components, Query::Counters].map(Query::args);
         unavailable("unsupported")
     }
 }
@@ -122,6 +122,7 @@ mod tests {
         assert_eq!(Query::Status.args(), &["status"]);
         assert_eq!(Query::Filters.args(), &["filter", "list"]);
         assert_eq!(Query::Components.args(), &["list", "--json"]);
+        assert_eq!(Query::Counters.args(), &["counters", "--json"]);
     }
 
     #[test]
