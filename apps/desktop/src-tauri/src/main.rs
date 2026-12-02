@@ -3,6 +3,7 @@
 mod diagnostics;
 mod dns;
 mod ping;
+mod rdap;
 
 use netstudio_application::Probe;
 use netstudio_core::{ErrorDto, IpCalculation, ScanRequest};
@@ -228,6 +229,7 @@ fn main() {
         .manage(ping::PingState::default())
         .manage(diagnostics::DiagnosticsState::default())
         .manage(dns::DnsState::default())
+        .manage(rdap::RdapState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -256,7 +258,8 @@ fn main() {
             ping::ping_start,
             ping::ping_cancel,
             diagnostics::diagnostics_read,
-            dns::dns_lookup
+            dns::dns_lookup,
+            rdap::rdap_lookup
         ])
         .build(tauri::generate_context!())
         .expect("NetStudio startup failed")
