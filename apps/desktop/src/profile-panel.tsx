@@ -27,7 +27,7 @@ export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
   useEffect(()=>{if(!visible){setPassword('');setObserved(null);}},[visible]);
   function select(p?:SshProfile){
     setEditing(p?.id??null);setName(p?.name??'');setHost(p?.host??'');setPort(p?.port??22);setUsername(p?.username??'');setFingerprint(p?.fingerprint??'');
-    setRemember(p?.rememberPassword??false);setAuth(p&&!p.rememberPassword?'key':'password');setMode('keep');setPassword('');setObserved(null);setError('');setNotice('');setConfirmDelete(false);
+    setRemember(p?.rememberPassword??false);setAuth(p?.authMethod??'password');setMode('keep');setPassword('');setObserved(null);setError('');setNotice('');setConfirmDelete(false);
   }
   function endpointChanged(){setObserved(null);setFingerprint('');setError('');}
   async function run(action:()=>Promise<void>){
@@ -47,7 +47,7 @@ export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
           return;
         }
         try{
-          const saved=await profileApi.create({name,host:host.trim(),port,username:username.trim(),fingerprint:expected,verified:true,rememberPassword:remember,password:remember?password:null});
+          const saved=await profileApi.create({name,host:host.trim(),port,username:username.trim(),fingerprint:expected,verified:true,rememberPassword:remember,authMethod:auth,password:remember?password:null});
           select(saved);setNotice(tr('Профиль сохранён.','Profile saved.'));
         }finally{setPassword('');setObserved(null);await refresh();}
       }else{
@@ -67,7 +67,7 @@ export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
     <div className="profile-manager"><div className="profile-list">
       <button className="primary" disabled={pending} onClick={()=>select()}>+ {tr('Новое подключение','New connection')}</button>
       <button disabled={!ready||pending} onClick={()=>void run(refresh)}>{tr('Обновить список','Refresh list')}</button>
-      {profiles.map(p=><button key={p.id} className={editing===p.id?'selected':''} disabled={pending} onClick={()=>select(p)}><strong>{p.name}</strong><small>{p.username}@{p.host}:{p.port}</small><small>{p.rememberPassword?tr('Пароль сохранён','Password saved'):tr('Пароль или SSH-ключ при входе','Password or SSH key at login')}</small></button>)}
+      {profiles.map(p=><button key={p.id} className={editing===p.id?'selected':''} disabled={pending} onClick={()=>select(p)}><strong>{p.name}</strong><small>{p.username}@{p.host}:{p.port}</small><small>{p.rememberPassword?tr('Пароль сохранён','Password saved'):p.authMethod==='key'?tr('SSH-ключ при входе','SSH key at login'):tr('Пароль при входе','Password at login')}</small></button>)}
       {!profiles.length&&<p className="muted">{tr('Нет сохранённых подключений','No saved connections')}</p>}
     </div><form className="scan-form profile-editor" onSubmit={e=>{e.preventDefault();void save();}}>
       <h2>{current?tr('Редактировать профиль','Edit profile'):tr('Новое подключение','New connection')}</h2>
