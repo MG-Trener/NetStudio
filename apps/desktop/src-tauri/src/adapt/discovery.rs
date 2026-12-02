@@ -1,9 +1,12 @@
 use super::{overlaps, parse_range, private_subnet, range, read};
 use netstudio_core::ErrorDto;
-use netstudio_platform::adapt::{arp_observe, Inventory};
+use netstudio_platform::{
+    adapt::{arp_observe, Inventory},
+    ping::{self, PingResult},
+};
 use serde::{Deserialize, Serialize};
 use std::{
-    net::Ipv4Addr,
+    net::{IpAddr, Ipv4Addr},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -30,6 +33,7 @@ pub struct Observation {
     mac: Option<String>,
     state: &'static str,
     os_code: Option<u32>,
+    ping: Option<PingResult>,
 }
 
 #[derive(Clone, Serialize)]
@@ -187,6 +191,7 @@ fn observed(snapshot: &Inventory, req: &Request, ip: Ipv4Addr) -> Option<Observa
             mac: None,
             state: "local_address",
             os_code: None,
+            ping: None,
         });
     }
     if snapshot
@@ -203,6 +208,7 @@ fn observed(snapshot: &Inventory, req: &Request, ip: Ipv4Addr) -> Option<Observa
             mac: None,
             state: "reserved_known",
             os_code: None,
+            ping: None,
         });
     }
     snapshot
@@ -219,6 +225,7 @@ fn observed(snapshot: &Inventory, req: &Request, ip: Ipv4Addr) -> Option<Observa
             mac: Some(n.mac.clone()),
             state: "cached_neighbor",
             os_code: None,
+            ping: None,
         })
 }
 
@@ -296,7 +303,7 @@ pub async fn discovery_start(
             // Re-read at batch boundaries in a future revision; this snapshot
             // is only preflight evidence, not an OS routing lock.
             let cached = observed(&snapshot, &request, ip);
-            let row = if cached.as_ref().is_some_and(|r| {
+            let mut row = if cached.as_ref().is_some_and(|r| {
                 matches!(
                     r.state,
                     "local_address" | "reserved_known" | "cached_neighbor"
@@ -317,6 +324,7 @@ pub async fn discovery_start(
                         },
                         mac: result.mac,
                         os_code: Some(result.code),
+                        ping: None,
                     },
                     Err(_) => {
                         terminal = "failed";
@@ -324,6 +332,22 @@ pub async fn discovery_start(
                     }
                 }
             };
+            // Only unresolved ARP targets need additional ICMP evidence. A reply
+            // indicates reachability, not necessarily the same L2 device. The
+            // existing ping adapter uses OS routing (not a source-bound socket).
+            if row.state == "not_confirmed"
+                && !cancel.is_cancelled()
+                && start.elapsed() < BUDGET
+            {
+                row.ping = ping::probe(IpAddr::V4(ip), 1000, &cancel).await;
+                if row
+                    .ping
+                    .as_ref()
+                    .is_some_and(|p| p.status == ping::PingStatus::Reply)
+                {
+                    row.state = "ping_reply";
+                }
+            }
             state.update(&task_id, |s| s.rows.push(row));
             tokio::select! {_=cancel.cancelled()=>{terminal="cancelled";break;},_=tokio::time::sleep(Duration::from_millis(250))=>{}}
         }
