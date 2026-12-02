@@ -6,7 +6,8 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   scan:{en:'Network and port scanner',ru:'Сканер сети и портов',symbol:'◎',stage:'E1',detail:'Check reachable TCP ports on selected addresses',detailRu:'Проверка доступных TCP-портов на выбранных адресах'},
   ip:{en:'IP Calculator',ru:'IP-калькулятор',symbol:'▦',stage:'E1',detail:'Calculate subnet boundaries and address ranges',detailRu:'Расчёт маски, границ подсети и диапазона IP'},
   packet:{en:'Packet Analyzer',ru:'Анализ пакетов',symbol:'≋',stage:'E4',detail:'Pktmon read-only inventory',detailRu:'Pktmon: состояние, фильтры и компоненты'},
-  remote:{en:'Remote Manager',ru:'Удалённое управление',symbol:'›_',stage:'E2',detail:'SSH terminal, SFTP and FTP files',detailRu:'SSH-терминал, SFTP и FTP'},
+  remote:{en:'Remote Manager',ru:'Удалённое управление',symbol:'›_',stage:'E2',detail:'SSH terminal and remote files',detailRu:'SSH-терминал и удалённые файлы'},
+  ftp:{en:'FTP Client',ru:'FTP-клиент',symbol:'⇅',stage:'E2',detail:'FTP connection and file transfer',detailRu:'FTP-подключение и передача файлов'},
   protocol:{en:'Protocol Studio',ru:'Протоколы',symbol:'⇄',stage:'E5–E6',detail:'TCP/UDP, COM, HL7, ASTM',detailRu:'TCP/UDP, COM, HL7, ASTM'},
   api:{en:'API Studio',ru:'API',symbol:'{}',stage:'E5–E6',detail:'HTTP, REST, collections',detailRu:'HTTP, REST, коллекции'},
   diagnostics:{en:'System Diagnostics',ru:'Диагностика',symbol:'▣',stage:'E1–E3',detail:'Interfaces, local sockets, routes and neighbor cache',detailRu:'Адаптеры, локальные соединения, маршруты и соседи'},
@@ -22,6 +23,6 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   profiles:{en:'Connection settings',ru:'Настройки подключений',symbol:'⚙',stage:'E2',detail:'Saved SSH sessions',detailRu:'Сохранённые SSH-подключения'},
   sftp:{en:'SFTP',ru:'SFTP',symbol:'▱',stage:'E2',detail:'Remote file manager',detailRu:'Удалённый файловый менеджер'},
 };
-export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
+export const moduleOrder:PanelId[]=['scan','packet','remote','ftp','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','adapt','ip','dns','trace','whois','speed','firewall','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles','adapt','firewall','logs','packet','pktmon'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','ftp','profiles','adapt','firewall','logs','packet','pktmon'];
