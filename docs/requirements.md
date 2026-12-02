@@ -5,12 +5,12 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 | ID | Requirement | Status | Evidence / gap |
 |---|---|---|---|
 | R01 | Terminal / ping | in_progress | ICMP Ping source added; continuous mode, cancellation, stats; terminal and native verification pending |
-| R02 | Debian file manager | planned | — |
+| R02 | Debian file manager | in_progress | Read-only SFTP listing and bounded text preview source added; dual-pane/edit/search/transfer pending |
 | R03 | Network adaptation | planned | — |
 | R04 | File transfer | planned | — |
 | R05 | Port scan / firewall | in_progress | TCP connect source and tests added; firewall planned |
-| R06 | SSH | planned | — |
-| R07 | SFTP | planned | — |
+| R06 | SSH | in_progress | SHA256 pin and password authentication source added; PTY, key/agent, saved profiles and acceptance pending |
+| R07 | SFTP | in_progress | Directory and file preview source added; operations/transfer pending |
 | R08 | IP calculator | in_progress | IPv4/IPv6 calculation plus split/contains/overlap source and bounded invariant tests; new checks pending |
 | R09 | WHOIS/RDAP | in_progress | RDAP, local cache, TTL and opt-in source added; live integration, manual import and classic WHOIS pending |
 | R10 | Speed test | planned | — |

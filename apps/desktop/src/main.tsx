@@ -2,7 +2,7 @@ import React, {useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {active,api,errorText,type Calculation,type Capability,type Job,type Settings} from './ipc';
 import {parseHosts,parsePorts} from './validation';
-import {initialLayout,layoutKey,loadLayout,openPanel,type PanelId} from './layout';
+import {initialLayout,loadLayout,openPanel,type PanelId} from './layout';
 import {panels,moduleOrder,quickOrder} from './panels';
 import {PingPanel,usePing} from './ping-panel';
 import {pingActive} from './ping-model';
@@ -11,6 +11,7 @@ import {IpAdvanced} from './ip-advanced';
 import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
 import {TracePanel,useTrace,traceActive} from './trace-panel';
+import {RemotePanel} from './remote-panel';
 import './style.css';
 
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
@@ -19,7 +20,6 @@ function App(){
   const [cap,setCap]=useState<Capability|null>(null);
   const [layout,setLayout]=useState(loadLayout);
   const [visited,setVisited]=useState<PanelId[]>(()=>layout.selected?[layout.selected]:[]);
-  const [layoutSaved,setLayoutSaved]=useState(true);
   const [input,setInput]=useState('192.168.50.106/24');
   const [calc,setCalc]=useState<Calculation|null>(null);
   const [hosts,setHosts]=useState('127.0.0.1');
@@ -84,11 +84,7 @@ function App(){
     try{await api.saveSettings(next);setSettings(next);}catch(e){setError(errorText(e));}finally{setSettingsPending(false);}
   }
   const resultRows=(results:Job['results'])=><div className="table-scroll"><table><thead><tr><th>{tr('Адрес и порт','Endpoint')}</th><th>{tr('Состояние','State')}</th><th>{tr('Время, мс','Elapsed, ms')}</th></tr></thead><tbody>{results.map(p=><tr key={p.endpoint}><td className="mono">{p.endpoint}</td><td className={'state '+p.state}>{stateLabel(p.state)}</td><td>{p.elapsed_ms}</td></tr>)}</tbody></table>{!results.length&&<p className="muted">{tr('Нет результатов','No results')}</p>}</div>;
-  useEffect(()=>{
-    try{localStorage.setItem(layoutKey,JSON.stringify(layout));setLayoutSaved(true);}
-    catch{setLayoutSaved(false);}
-  },[layout]);
-  const open=(id:PanelId)=>{setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
+  const open=(requested:PanelId)=>{const id=requested==='sftp'?'remote':requested;setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
   const reset=()=>{setLayout(initialLayout());};
   const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
   const detail=(id:PanelId)=>settings.locale==='ru'?panels[id].detailRu:panels[id].detail;
@@ -96,6 +92,7 @@ function App(){
   const selected=layout.selected;
   function renderPanel(id:PanelId){
     switch(id){
+      case 'remote':return <RemotePanel ready={ready} tr={tr}/>;
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
@@ -143,7 +140,7 @@ function App(){
         </article>
       </div>
     </main>
-    <footer className="studio-footer"><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span>{!layoutSaved&&<span>{tr('Выбор инструмента не сохранён','Tool selection not saved')}</span>}<span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):traceActive(trace.job)?'Trace: '+stateLabel(trace.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}{trace.job?.state==='running'&&<button onClick={()=>void trace.stop()}>{tr('Стоп Trace','Stop Trace')}</button>}</div></footer>
+    <footer className="studio-footer"><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):traceActive(trace.job)?'Trace: '+stateLabel(trace.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}{trace.job?.state==='running'&&<button onClick={()=>void trace.stop()}>{tr('Стоп Trace','Stop Trace')}</button>}</div></footer>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

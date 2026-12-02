@@ -19,3 +19,6 @@ netstudio-application.workspace = true
 netstudio-storage.workspace = true
 netstudio-platform.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+ssh2 = { version = "=0.9.6", features = ["vendored-openssl"] }
+base64 = "0.22"
+zeroize = "1.8"

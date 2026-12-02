@@ -20,4 +20,4 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','scan','ip','dns','trace','whois','speed','netstat','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote'];

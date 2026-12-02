@@ -6,7 +6,7 @@ Current delivery: Windows 11 x64 desktop only ([ADR 0008](decisions/0008-windows
 |---|---|---|
 | E0 | Foundation, desktop, persistence, jobs, capabilities, CI | in_progress |
 | E1 | IP calculator and TCP connect first slice; Ping, local diagnostics, DNS, RDAP and trace source added | in_progress |
-| E2 | SSH/SFTP and remote files | planned |
+| E2 | SSH/SFTP and remote files | in_progress (unbuilt) |
 | E3 | Discovery, network adaptation, firewall and rollback | planned |
 | E4 | Native capture and import | planned |
 | E5 | Advanced tools, monitoring, basic API/protocols | planned |
@@ -32,3 +32,5 @@ First-slice preview acceptance: see preview-acceptance.md. No E2 work started. C
 Owner Windows preview feedback: UI-02 single right tool, maximized window, hidden system utility consoles, numeric trace rendering, clearer unsupported RDAP. Retest before E2; classic WHOIS fallback remains planned.
 
 Owner UI-03 and build pause: full tool-only workspace; history/status dashboard removed. Manual CI only until owner requests combined build. Continue E2+ source development with all verification debt explicit; no stage declared accepted.
+
+E2 first source slice: direct SSH handshake and independent SHA256 pin, password-only authentication, one in-memory session and read-only SFTP browse/preview/filter. No PTY, saved profiles, local pane, editing or transfer yet. No build/CI run per owner.
