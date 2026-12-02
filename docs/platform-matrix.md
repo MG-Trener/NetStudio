@@ -30,3 +30,5 @@ Development preview checklist: preview-acceptance.md. Target Windows 11/Debian 1
 Windows preview 46818963189: all CI checks passed; executable artifact 15574997241 published. Owner confirmed app launches and demonstrated TCP, trace and .com RDAP. Windows console flash and trace encoding issue observed; UI-02 and adapter corrections pending retest.
 
 E2 source: libssh2-based SSH/SFTP read-only connection for Windows desktop to Debian remote hosts; vendored OpenSSL build and native functionality unverified (owner build pause).
+
+Windows SSH password storage: keyring 3.6.3 windows-native; native vault use and dependency integration pending. No Linux credential storage implementation (desktop deferred).

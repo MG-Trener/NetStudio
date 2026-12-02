@@ -34,3 +34,5 @@ Owner Windows preview feedback: UI-02 single right tool, maximized window, hidde
 Owner UI-03 and build pause: full tool-only workspace; history/status dashboard removed. Manual CI only until owner requests combined build. Continue E2+ source development with all verification debt explicit; no stage declared accepted.
 
 E2 first source slice: direct SSH handshake and independent SHA256 pin, password-only authentication, one in-memory session and read-only SFTP browse/preview/filter. No PTY, saved profiles, local pane, editing or transfer yet. No build/CI run per owner.
+
+E2 profiles: settings manager and sidebar list, create/rename/delete, optional Windows Credential Manager password, update/remove password, independent SHA256 pin before auth. SQLite v3 metadata only. No automatic connection. Endpoint identity immutable; create new profile to change host/port/user/pin. Unbuilt per owner.

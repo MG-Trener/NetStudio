@@ -29,3 +29,5 @@ UI-02 supersedes four-pane docking: persistent context left, one full-height sel
 R09: added official KazNIC .kz HTTPS fallback when IANA has no suitable service; domain-specific registration/expiry/change dates and nameservers when supplied; pending CI and actual .kz request. Classic WHOIS/manual import still pending.
 
 UI-03: tool-only full workspace; no history or workspace-status panels. Internal job persistence retained for recovery. Owner has deferred builds; unverified subsequent work must be labeled accordingly.
+
+R06/R15: named SSH connection profiles in settings and sidebar; Windows-native password vault, pin binding, explicit connect, profile CRUD (identity immutable), SQLite v3. Source added; no runtime verification.

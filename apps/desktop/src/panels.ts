@@ -16,8 +16,9 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   speed:{en:'Speed Test',ru:'Speed Test',symbol:'◴',stage:'E5',detail:'Local throughput',detailRu:'Локальная пропускная способность'},
   netstat:{en:'Netstat',ru:'Netstat',symbol:'☷',stage:'E1',detail:'Local connections',detailRu:'Локальные соединения'},
   pktmon:{en:'Pktmon',ru:'Pktmon',symbol:'≋',stage:'E4',detail:'Windows native capture',detailRu:'Штатный захват Windows'},
+  profiles:{en:'Connection settings',ru:'Настройки подключений',symbol:'⚙',stage:'E2',detail:'Saved SSH sessions',detailRu:'Сохранённые SSH-подключения'},
   sftp:{en:'SFTP',ru:'SFTP',symbol:'▱',stage:'E2',detail:'Remote file manager',detailRu:'Удалённый файловый менеджер'},
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','scan','ip','dns','trace','whois','speed','netstat','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles'];

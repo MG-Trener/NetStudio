@@ -1,12 +1,13 @@
-import {useState} from 'react';
+import {useState,useEffect} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {errorText} from './ipc';
+import type {SshProfile} from './ssh-profiles';
 type Info={host:string;port:number;username:string;fingerprint:string};
 type Entry={name:string;kind:string;size:number|null;modified:number|null;permissions:string|null};
 type Listing={path:string;rows:Entry[];truncated:boolean;skipped:number};
 type Preview={text:string;encoding:string;truncated:boolean};
-type Props={ready:boolean;tr:(ru:string,en:string)=>string};
-export function RemotePanel({ready,tr}:Props){
+type Props={ready:boolean;tr:(ru:string,en:string)=>string;profiles:SshProfile[];profileId:string;chooseProfile:(id:string)=>void;manageProfiles:()=>void};
+export function RemotePanel({ready,tr,profiles,profileId,chooseProfile,manageProfiles}:Props){
   const [host,setHost]=useState('');
   const [port,setPort]=useState(22);
   const [username,setUsername]=useState('');
@@ -23,6 +24,9 @@ export function RemotePanel({ready,tr}:Props){
   const [search,setSearch]=useState('');
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
+  const selectedProfile=profiles.find(p=>p.id===profileId);
+  const [useSaved,setUseSaved]=useState(true);
+  useEffect(()=>{setPassword('');setAuthorized(false);setUseSaved(true);setError('');},[profileId]);
   const endpoint={host:host.trim(),port,authorized};
   const changeEndpoint=()=>{setObserved('');setPin('');setVerified(false);setAuthorized(false);};
   async function operation(fn:()=>Promise<void>){
@@ -35,7 +39,11 @@ export function RemotePanel({ready,tr}:Props){
   }
   async function connect(){
     await operation(async()=>{
-      try{setInfo(await invoke<Info>('ssh_connect',{request:{endpoint,username:username.trim(),password,fingerprint:pin.trim(),verified}}));}
+      try{
+        const connected=selectedProfile?await invoke<Info>('ssh_connect_saved',{id:selectedProfile.id,authorized,password:selectedProfile.rememberPassword&&useSaved?null:password}):
+          await invoke<Info>('ssh_connect',{request:{endpoint,username:username.trim(),password,fingerprint:pin.trim(),verified}});
+        setInfo(connected);
+      }
       finally{setPassword('');}
       setListing(null);setPreview(null);
     });
@@ -58,6 +66,12 @@ export function RemotePanel({ready,tr}:Props){
   return <section className="panel remote-panel">
     <h2>SSH / SFTP</h2><p className="muted">{tr('Прямое подключение к разрешённому Debian-серверу. Первый этап — просмотр каталогов и файлов без изменения данных.','Direct connection to an authorized Debian host. First slice: browse directories and files without modifying data.')}</p>
     {!info?<div className="scan-form remote-connect">
+      <div className="form-row"><label>{tr('Сохранённое подключение','Saved session')}<select value={selectedProfile?.id??''} disabled={pending} onChange={e=>chooseProfile(e.target.value)}><option value="">{tr('Новое / вручную','New / manual')}</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button disabled={pending} onClick={()=>{setPassword('');manageProfiles();}}>{tr('Настройки подключений','Connection settings')}</button></div>
+      {selectedProfile?<><div className="remote-pin"><strong>{selectedProfile.name} · {selectedProfile.username}@{selectedProfile.host}:{selectedProfile.port}</strong><code>{selectedProfile.fingerprint}</code></div>
+      <label className="check"><input type="checkbox" checked={authorized} disabled={pending} onChange={e=>setAuthorized(e.target.checked)}/>{tr('Подтверждаю право подключения к этому серверу.','I am authorized to connect to this server.')}</label>
+      {selectedProfile.rememberPassword&&<label className="check"><input type="checkbox" checked={useSaved} disabled={pending} onChange={e=>{setUseSaved(e.target.checked);setPassword('');}}/>{tr('Использовать сохранённый пароль Windows','Use saved Windows password')}</label>}
+      {(!selectedProfile.rememberPassword||!useSaved)&&<label>{tr('Пароль','Password')}<input type="password" maxLength={1024} value={password} autoComplete="off" disabled={pending} onChange={e=>setPassword(e.target.value)}/></label>}
+      <button className="primary" disabled={!ready||pending||!authorized||(!(selectedProfile.rememberPassword&&useSaved)&&!password)} onClick={()=>void connect()}>{tr('Подключиться','Connect')}</button></>:<>
       <div className="remote-fields"><label>{tr('IP сервера','Server IP')}<input value={host} disabled={pending} maxLength={64} onChange={e=>{setHost(e.target.value);changeEndpoint();}} placeholder="192.168.50.3"/></label><label>{tr('Порт','Port')}<input type="number" min={1} max={65535} value={port} disabled={pending} onChange={e=>{setPort(Number(e.target.value));changeEndpoint();}}/></label><label>{tr('Пользователь','Username')}<input value={username} disabled={pending} maxLength={128} onChange={e=>setUsername(e.target.value)}/></label></div>
       <label className="check"><input type="checkbox" checked={authorized} disabled={pending} onChange={e=>setAuthorized(e.target.checked)}/>{tr('Подтверждаю право подключения к этому серверу.','I am authorized to connect to this server.')}</label>
       <button disabled={!ready||pending||!authorized||!host.trim()} onClick={()=>void discover()}>{tr('Получить fingerprint сервера','Read server fingerprint')}</button>
@@ -67,6 +81,7 @@ export function RemotePanel({ready,tr}:Props){
       <label className="check"><input type="checkbox" checked={verified} disabled={pending} onChange={e=>setVerified(e.target.checked)}/>{tr('Я независимо проверил ключ сервера.','I independently verified the server key.')}</label>
       <label>{tr('Пароль (только для подключения)','Password (connection only)')}<input type="password" value={password} autoComplete="off" maxLength={1024} disabled={pending} onChange={e=>setPassword(e.target.value)}/></label>
       <button className="primary" disabled={!ready||pending||!authorized||!verified||!username.trim()||!password||!pin.startsWith('SHA256:')} onClick={()=>void connect()}>{pending?tr('Выполняется…','Working…'):tr('Подключиться по SSH/SFTP','Connect SSH/SFTP')}</button>
+      </>}
     </div>:<>
       <div className="remote-session"><div><strong>{info.username}@{info.host}:{info.port}</strong><small>{info.fingerprint}</small></div><button disabled={pending} onClick={()=>void disconnect()}>{tr('Отключиться','Disconnect')}</button></div>
       <div className="form-row"><button disabled={pending} onClick={()=>void list(parent())}>↑</button><label>{tr('Удалённый каталог','Remote directory')}<input value={path} disabled={pending} onChange={e=>setPath(e.target.value)} maxLength={4096}/></label><button className="primary" disabled={pending} onClick={()=>void list()}>{tr('Открыть','Open')}</button></div>

@@ -12,6 +12,8 @@ import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
 import {TracePanel,useTrace,traceActive} from './trace-panel';
 import {RemotePanel} from './remote-panel';
+import {ProfilePanel} from './profile-panel';
+import {profileApi,type SshProfile} from './ssh-profiles';
 import './style.css';
 
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
@@ -31,9 +33,22 @@ function App(){
   const [pending,setPending]=useState(false);
   const [settingsPending,setSettingsPending]=useState(false);
   const [ready,setReady]=useState(false);
+  const [profiles,setProfiles]=useState<SshProfile[]>([]);
+  const [profileId,setProfileId]=useState('');
   const ping=usePing(ready);
   const trace=useTrace(ready);
   const requestInFlight=useRef(false);
+  async function refreshProfiles(){
+    const value=await profileApi.list();
+    setProfiles(value);
+    setProfileId(current=>value.some(p=>p.id===current)?current:'');
+  }
+  useEffect(()=>{
+    if(!ready)return;
+    let alive=true;
+    profileApi.list().then(value=>{if(alive)setProfiles(value);}).catch(e=>{if(alive)setError(errorText(e));});
+    return()=>{alive=false;};
+  },[ready]);
   const tr=(ru:string,en:string)=>settings.locale==='ru'?ru:en;
   const stateLabel=(state:string)=>settings.locale==='ru'?(states[state]??state):state;
   useEffect(()=>{
@@ -86,13 +101,15 @@ function App(){
   const resultRows=(results:Job['results'])=><div className="table-scroll"><table><thead><tr><th>{tr('Адрес и порт','Endpoint')}</th><th>{tr('Состояние','State')}</th><th>{tr('Время, мс','Elapsed, ms')}</th></tr></thead><tbody>{results.map(p=><tr key={p.endpoint}><td className="mono">{p.endpoint}</td><td className={'state '+p.state}>{stateLabel(p.state)}</td><td>{p.elapsed_ms}</td></tr>)}</tbody></table>{!results.length&&<p className="muted">{tr('Нет результатов','No results')}</p>}</div>;
   const open=(requested:PanelId)=>{const id=requested==='sftp'?'remote':requested;setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
   const reset=()=>{setLayout(initialLayout());};
+  const launchProfile=(id:string)=>{setProfileId(id);open('remote');};
   const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
   const detail=(id:PanelId)=>settings.locale==='ru'?panels[id].detailRu:panels[id].detail;
   const quickName=(id:PanelId)=>id==='scan'?tr('Сканер портов','Port scanner'):name(id);
   const selected=layout.selected;
   function renderPanel(id:PanelId){
     switch(id){
-      case 'remote':return <RemotePanel ready={ready} tr={tr}/>;
+      case 'remote':return <RemotePanel ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={()=>open('profiles')}/>;
+      case 'profiles':return <ProfilePanel ready={ready} tr={tr} profiles={profiles} refresh={refreshProfiles} launch={launchProfile}/>;
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
@@ -120,6 +137,7 @@ function App(){
     <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={reset} title={tr('Очистить рабочую область','Clear workspace')}>{tr('На главную','Home')}</button></div><div className="top-controls">
       <label>{tr('Язык','Language')} <select disabled={!ready||settingsPending} value={settings.locale} onChange={e=>void changeSettings({...settings,locale:e.target.value as Settings['locale']})}><option value="ru">RU</option><option value="en">EN</option></select></label>
       <label>{tr('Тема','Theme')} <select disabled={!ready||settingsPending} value={settings.theme} onChange={e=>void changeSettings({...settings,theme:e.target.value as Settings['theme']})}><option value="system">{tr('Системная','System')}</option><option value="dark">{tr('Тёмная','Dark')}</option><option value="light">{tr('Светлая','Light')}</option></select></label>
+      <button onClick={()=>open('profiles')} className={selected==='profiles'?'selected':''} title={tr('Настройки SSH-подключений','SSH connection settings')}>⚙ {tr('Настройки','Settings')}</button>
     </div></header>
     <aside className="studio-sidebar"><button className="nav home" onClick={reset}>⌂ {tr('Рабочее пространство','Workspace')}</button>
       <div className="section-label">{tr('МОДУЛИ','MODULES')}</div>
@@ -127,7 +145,7 @@ function App(){
       <div className="section-label">{tr('БЫСТРЫЕ ИНСТРУМЕНТЫ','QUICK TOOLS')}</div>
       {quickOrder.map(id=><button key={id} className={'nav quick-nav'+(selected===id?' selected':'')} aria-current={selected===id?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{quickName(id)}</button>)}
       <div className="section-label">{tr('ПОДКЛЮЧЕНИЯ','CONNECTIONS')}</div>
-      <div className="connections-empty"><p>{tr('Нет сохранённых подключений','No saved connections')}</p><small>{tr('Профили SSH/SFTP — этап E2','SSH/SFTP profiles — E2')}</small><button className="nav quick-nav" onClick={()=>open('sftp')}>SFTP</button></div>
+      <div className="connections-empty"><button className="nav quick-nav" onClick={()=>open('profiles')}>+ {tr('Управление подключениями','Manage connections')}</button>{profiles.map(p=><button key={p.id} className={'nav saved-connection'+(selected==='remote'&&profileId===p.id?' selected':'')} onClick={()=>launchProfile(p.id)}><span>›_</span><span><strong>{p.name}</strong><small>{p.username}@{p.host}:{p.port}</small></span></button>)}{!profiles.length&&<p>{tr('Нет сохранённых подключений','No saved connections')}</p>}</div>
     </aside>
     <main className="studio-main">
       <div className="work-context-bar"><strong>{tr('Рабочее пространство','Workspace')}</strong><span>{tr('Инструменты /','Tools /')} {selected?name(selected):tr('Выберите инструмент','Select a tool')}</span></div>

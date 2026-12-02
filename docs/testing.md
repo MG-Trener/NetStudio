@@ -39,3 +39,5 @@ Windows UI-02 + KazNIC run 46824853208 (job 143267299923) completed: all fronten
 Owner requested no builds during further development; automatic PR CI removed; manual workflow retained. UI-03 and subsequent source changes not built or tested; no new acceptance claims.
 
 E2 source authored while builds paused: ssh2 0.9.6, explicit authorized literal IP, SHA256 verified before password auth, read-only SFTP listing and bounded preview, tests for pin mismatch and path validation. Tests and dependency build not run. No live Debian VM test. No passwords intentionally persisted; frontend/IPC string copies not guaranteed zeroized. No changed-key persistence between sessions yet. No PTY or mutation/transfer.
+
+E2 profile slice: SQLite v2→v3 migration and metadata CRUD tests authored, credential identity isolation test authored. No compile/test/build invocation. Need real Windows vault save/reopen/remove, deleted/changed pin and password recovery, credential manager failure and SQLite partial-failure tests on dedicated VM. No actual secrets or remote hosts used.
