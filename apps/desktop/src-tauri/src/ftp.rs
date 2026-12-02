@@ -1,6 +1,8 @@
 //! Explicit, bounded FTP/FTPS client. No active mode or arbitrary commands.
 #[path = "ftp_transfer.rs"]
 mod transfer;
+#[path = "ftp_mutation.rs"]
+mod mutation;
 #[path = "ftp_tls.rs"]
 mod tls;
 pub use tls::{Mode,canonical_host};
@@ -35,8 +37,9 @@ fn remote_path(value: &str) -> Result<(), ErrorDto> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Connect { host: String, port: u16, username: String, password: String, authorized: bool, cleartext: bool, #[serde(default)] mode: Mode },
+    Connect { host: String, port: u16, username: String, password: String, authorized: bool, cleartext: bool, #[serde(default)] mode: Mode, #[serde(default,rename="initialRemote")] initial_remote: Option<String> },
     List,
+    Mutate { #[serde(rename="expectedDirectory")] expected_directory:String, mutation:mutation::Mutation },
     Cwd { path: String },
     Download { path: String, destination: String, #[serde(rename = "expectedDirectory")] expected_directory: String, #[serde(rename = "transferId")] transfer_id: String },
     Upload { data: String },
@@ -290,10 +293,15 @@ impl Drop for Active<'_> {
 
 async fn execute(slot: &mut Option<Control>, request: Request, progress: &transfer::Progress, token: &CancellationToken) -> Result<Reply,ErrorDto> {
     match request {
-        Request::Connect {host,port,username,password,authorized,cleartext,mode} => {
+        Request::Connect {host,port,username,password,authorized,cleartext,mode,initial_remote} => {
             let password=Zeroizing::new(password);
             if slot.is_some(){return Err(fail("Disconnect the current FTP session first"));}
             let mut control=login(host,port,username,password,authorized,cleartext,mode).await?;
+            if let Some(directory)=initial_remote {
+                remote_path(&directory)?;
+                if !directory.starts_with('/') {return Err(ErrorDto::validation("Initial FTP directory must be absolute"));}
+                control.require("CWD",Some(&directory),&[250]).await?;
+            }
             let reply=control.listing().await?;
             *slot=Some(control);
             Ok(reply)
@@ -307,6 +315,7 @@ async fn execute(slot: &mut Option<Control>, request: Request, progress: &transf
             let control=slot.as_mut().ok_or_else(||fail("Connect to FTP first"))?;
             match request {
                 Request::List=>control.listing().await,
+                Request::Mutate{expected_directory,mutation}=>mutation::apply(control,&expected_directory,mutation).await,
                 Request::Cwd{path}=>{
                     remote_path(&path)?;
                     control.require("CWD",Some(&path),&[250]).await?;
