@@ -69,7 +69,7 @@ pub async fn scan(
     mut progress: impl FnMut(&Probe) + Send,
 ) -> ScanOutcome {
     if endpoints.is_empty()
-        || endpoints.len() > 256
+        || endpoints.len() > netstudio_core::MAX_SCAN_ENDPOINTS
         || !(1000..=3000).contains(&timeout.as_millis())
     {
         return ScanOutcome {
