@@ -21,6 +21,8 @@ pub struct NewProfile {
     username:String,
     remember_password:bool,
     password:Option<String>,
+    #[serde(default)] local_directory:String,
+    #[serde(default)] remote_directory:String,
 }
 #[derive(Deserialize)]
 #[serde(rename_all="snake_case")]
@@ -45,6 +47,13 @@ fn endpoint(host:&str,port:u16,username:&str)->Result<String,ErrorDto>{
         return Err(ErrorDto::validation("Enter a valid FTP host, port and username"));
     }
     ftp::canonical_host(host)
+}
+fn directories(local:&str,remote:&str)->Result<(),ErrorDto>{
+    if !local.is_empty(){crate::local_files::checked_path(local)?;}
+    if !remote.is_empty()&&(remote.len()>2048||!remote.starts_with('/')||remote.chars().any(char::is_control)){
+        return Err(ErrorDto::validation("Initial remote directory must be an absolute FTP path"));
+    }
+    Ok(())
 }
 fn valid_secret(value:&str)->bool{
     !value.is_empty()&&value.len()<=1024&&value.encode_utf16().count()<=512&&!value.chars().any(char::is_control)
@@ -101,15 +110,16 @@ pub async fn ftp_profiles_list(app:State<'_,AppState>,state:State<'_,FtpProfileS
 pub async fn ftp_profile_create(request:NewProfile,app:State<'_,AppState>,state:State<'_,FtpProfileState>)->Result<FtpProfile,ErrorDto>{
     let password=request.password.map(Zeroizing::new);
     let host=endpoint(&request.host,request.port,&request.username)?;
+    directories(&request.local_directory,&request.remote_directory)?;
     if request.remember_password != password.is_some() || password.as_ref().is_some_and(|p|!valid_secret(p.as_str())){
         return Err(ErrorDto::validation("Provide a valid password only when password saving is selected"));
     }
-    let mut p=FtpProfile{id:uuid::Uuid::new_v4().to_string(),name:label(&request.name)?,host,security_mode:request.security_mode.as_str().into(),port:request.port,username:request.username,remember_password:false};
+    let mut p=FtpProfile{local_directory:request.local_directory,remote_directory:request.remote_directory,id:uuid::Uuid::new_v4().to_string(),name:label(&request.name)?,host,security_mode:request.security_mode.as_str().into(),port:request.port,username:request.username,remember_password:false};
     serialized(state.inner().clone(),app.store.clone(),move|store|{
         store.ftp_profile_insert(&p).map_err(|_|ErrorDto::storage())?;
         if let Some(secret)=password{
             save(&p,secret.as_str())?;
-            if store.ftp_profile_update(&p.id,&p.name,true).is_err(){
+            if store.ftp_profile_update(&p.id,&p.name,true,&p.local_directory,&p.remote_directory).is_err(){
                 remove(&p)?;
                 return Err(ErrorDto::storage());
             }
@@ -119,20 +129,22 @@ pub async fn ftp_profile_create(request:NewProfile,app:State<'_,AppState>,state:
     }).await
 }
 #[tauri::command]
-pub async fn ftp_profile_update(id:String,name:String,mode:PasswordMode,password:Option<String>,app:State<'_,AppState>,state:State<'_,FtpProfileState>)->Result<FtpProfile,ErrorDto>{
+pub async fn ftp_profile_update(id:String,name:String,mode:PasswordMode,password:Option<String>,local_directory:String,remote_directory:String,app:State<'_,AppState>,state:State<'_,FtpProfileState>)->Result<FtpProfile,ErrorDto>{
     let name=label(&name)?;
+    directories(&local_directory,&remote_directory)?;
     let password=password.map(Zeroizing::new);
     if matches!(&mode,PasswordMode::Replace)!=password.is_some()||password.as_ref().is_some_and(|p|!valid_secret(p.as_str())){
         return Err(ErrorDto::validation("Invalid FTP password update"));
     }
     serialized(state.inner().clone(),app.store.clone(),move|store|{
         let mut p=profile(&store,&id)?;
+        p.local_directory=local_directory;p.remote_directory=remote_directory;
         match mode{
             PasswordMode::Keep=>{},
             PasswordMode::Replace=>{
                 let secret=password.as_ref().ok_or_else(||ErrorDto::validation("Password required"))?;
                 save(&p,secret.as_str())?;
-                if store.ftp_profile_update(&p.id,&name,true).is_err(){
+                if store.ftp_profile_update(&p.id,&name,true,&p.local_directory,&p.remote_directory).is_err(){
                     if !p.remember_password {remove(&p)?;}
                     return Err(ErrorDto::storage());
                 }
@@ -141,7 +153,7 @@ pub async fn ftp_profile_update(id:String,name:String,mode:PasswordMode,password
             PasswordMode::Remove=>{remove(&p)?;p.remember_password=false;}
         }
         p.name=name;
-        store.ftp_profile_update(&p.id,&p.name,p.remember_password).map_err(|_|ErrorDto::storage())?;
+        store.ftp_profile_update(&p.id,&p.name,p.remember_password,&p.local_directory,&p.remote_directory).map_err(|_|ErrorDto::storage())?;
         Ok(p)
     }).await
 }
@@ -174,7 +186,7 @@ pub async fn ftp_connect_saved(id:String,authorized:bool,cleartext:bool,password
     }).await?;
     let host=endpoint(&p.host,p.port,&p.username)?;
     let mode=Mode::parse(&p.security_mode)?;
-    Ok(Request::Connect{host,port:p.port,username:p.username,password:secret.to_string(),authorized,cleartext,mode})
+    Ok(Request::Connect{host,port:p.port,username:p.username,password:secret.to_string(),authorized,cleartext,mode,initial_remote:(!p.remote_directory.is_empty()).then_some(p.remote_directory)})
     }).await
 }
 #[cfg(test)]
@@ -182,7 +194,7 @@ mod tests{
     use super::*;
     #[test]
     fn credential_is_bound_to_endpoint_and_user(){
-        let mut p=FtpProfile{security_mode:"plain".into(),id:"fixture".into(),name:"Lab".into(),host:"192.0.2.1".into(),port:21,username:"test".into(),remember_password:true};
+        let mut p=FtpProfile{local_directory:String::new(),remote_directory:String::new(),security_mode:"plain".into(),id:"fixture".into(),name:"Lab".into(),host:"192.0.2.1".into(),port:21,username:"test".into(),remember_password:true};
         let original=identity(&p).unwrap();
         p.name="Renamed".into();
         assert_eq!(identity(&p).unwrap(),original);
