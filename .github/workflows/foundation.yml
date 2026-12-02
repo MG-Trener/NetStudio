@@ -1,11 +1,6 @@
 name: Foundation CI (Windows)
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - development/e0-foundation
-    paths:
-      - 'docs/preview-build-20261202-systemd.md'
 permissions:
   contents: read
 jobs:
