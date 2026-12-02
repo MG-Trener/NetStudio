@@ -21,6 +21,7 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
   const busyRef=useRef(busy);
   const opening=useRef(false);
   const visibleRef=useRef(visible);
+  const clipboardActions=useRef<{copy:()=>void;paste:()=>void}|null>(null);
   visibleRef.current=visible;
   busyRef.current=busy;
   const [status,setStatus]=useState<'idle'|'opening'|'running'|'closing'|'paused'>('idle');
@@ -31,17 +32,43 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
     const terminal=new Terminal({cursorBlink:true,scrollback:3000,fontFamily:'Consolas, "Cascadia Mono", "Courier New", monospace',fontSize:13,lineHeight:1,letterSpacing:0,scrollOnUserInput:true,allowProposedApi:false,theme:{background:'#080d12',foreground:'#d6e1ed',cursor:'#e2edf8',selectionBackground:'#38516c',black:'#080d12',red:'#dc5959',green:'#4ec75b',yellow:'#d2bc54',blue:'#5089de',magenta:'#c778d9',cyan:'#4dcad4',white:'#d6e1ed',brightBlack:'#788899',brightRed:'#ff7979',brightGreen:'#78e586',brightYellow:'#f9de75',brightBlue:'#79adff',brightMagenta:'#e5a0f4',brightCyan:'#74e4ee',brightWhite:'#ffffff'}});
     const addon=new FitAddon();
     terminal.loadAddon(addon);terminal.open(host.current);term.current=terminal;fit.current=addon;
-    // Keep native browser shortcuts from swallowing terminal F-keys/Tab.
+    const enqueue=(bytes:Uint8Array)=>{
+      if(!id.current||closing.current||paused.current)return;
+      if(queue.current.length+bytes.length>65536){setError('Terminal input queue full; input rejected');return;}
+      for(const byte of bytes)queue.current.push(byte);
+    };
+    async function copySelection(){
+      if(!visibleRef.current||!terminal.hasSelection())return;
+      try{await navigator.clipboard.writeText(terminal.getSelection());}
+      catch{if(alive.current)setError('Clipboard copy unavailable; try the system copy shortcut');}
+    }
+    async function pasteClipboard(){
+      const session=id.current;
+      if(!session||closing.current||paused.current||!visibleRef.current)return;
+      try{
+        const value=await navigator.clipboard.readText();
+        // A pending clipboard permission must never paste into a different or hidden session.
+        if(!alive.current||term.current!==terminal||id.current!==session||!visibleRef.current||closing.current||paused.current)return;
+        terminal.paste(value);
+        terminal.focus();
+      }catch{if(alive.current)setError('Clipboard paste unavailable; try the system paste shortcut');}
+    }
+    clipboardActions.current={copy:()=>void copySelection(),paste:()=>void pasteClipboard()};
+    // Preserve Ctrl+C and Ctrl+V for remote applications; use Ctrl+Shift+C/V for clipboard.
     terminal.attachCustomKeyEventHandler(event=>{
+      const key=event.key.toLowerCase();
+      if(event.ctrlKey&&event.shiftKey&&!event.altKey&&!event.metaKey&&(key==='c'||key==='v')){
+        event.preventDefault();
+        if(event.type==='keydown'&&!event.repeat){if(key==='c')void copySelection();else void pasteClipboard();}
+        return false;
+      }
       if(event.type==='keydown'&&(/^(F[1-9]|F1[0-2])$/.test(event.key)||event.key==='Tab'))event.preventDefault();
       return true;
     });
-    const input=terminal.onData(data=>{
-      if(!id.current||closing.current||paused.current)return;
-      const bytes=new TextEncoder().encode(data);
-      if(queue.current.length+bytes.length>65536){setError('Terminal input queue full; input rejected');return;}
-      queue.current.push(...bytes);
-    });
+    const encoder=new TextEncoder();
+    const input=terminal.onData(data=>enqueue(encoder.encode(data)));
+    // xterm's legacy mouse reports contain raw bytes, not UTF-8 text.
+    const binary=terminal.onBinary(data=>enqueue(Uint8Array.from(data,char=>char.charCodeAt(0)&255)));
     const resized=terminal.onResize(size=>{resize.current={cols:Math.max(2,Math.min(500,size.cols)),rows:Math.max(2,Math.min(200,size.rows))};});
     const refit=()=>{if(host.current?.clientWidth&&host.current?.clientHeight){addon.fit();}};
     const observer=new ResizeObserver(refit);
@@ -53,6 +80,7 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
     async function tick(){
       if(stopped)return;
       const current=id.current;
+      let active=false;
       try{
         if(current&&closing.current&&!busyRef.current){
           await invoke('ssh_terminal_close',{connectionId,id:current});
@@ -62,6 +90,7 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
           const requested=resize.current;
           const reply=await invoke<Reply>('ssh_terminal_exchange',{request:{connectionId,id:current,input:sent,size:requested}});
           if(!stopped){
+            active=reply.accepted>0||reply.output.length>0||requested!==null;
             queue.current.splice(0,reply.accepted);
             if(resize.current===requested)resize.current=null;
             if(reply.output.length)await new Promise<void>(resolve=>terminal.write(Uint8Array.from(reply.output),resolve));
@@ -77,10 +106,13 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
           // Do not replay input after an unknown delivery failure.
           queue.current=[];paused.current=true;closing.current=false;setStatus('paused');setError(errorText(e));
         }
-      }finally{if(!stopped)timer=window.setTimeout(()=>void tick(),120);}
+      }finally{if(!stopped){
+        const delay=current&&!busyRef.current&&!paused.current?(active||queue.current.length||resize.current?25:visibleRef.current?100:250):250;
+        timer=window.setTimeout(()=>void tick(),delay);
+      }}
     }
     void tick();
-    return()=>{stopped=true;alive.current=false;if(timer!==undefined)window.clearTimeout(timer);cancelAnimationFrame(raf);observer.disconnect();input.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;};
+    return()=>{stopped=true;alive.current=false;if(timer!==undefined)window.clearTimeout(timer);cancelAnimationFrame(raf);observer.disconnect();clipboardActions.current=null;input.dispose();binary.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;};
   },[connectionId]);
   useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fit.current?.fit();term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible]);
   async function open(){
@@ -98,9 +130,10 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
   function escapeKey(sequence:string){if(!id.current||closing.current||paused.current)return;const data=new TextEncoder().encode(sequence);if(queue.current.length+data.length<=65536)queue.current.push(...data);term.current?.focus();}
   function close(){closing.current=true;queue.current=[];setStatus('closing');}
   return <section className="ssh-terminal">
-    <div className="actions"><button className="primary" disabled={busy||status!=='idle'} onClick={()=>void open()}>{tr('Открыть SSH-терминал','Open SSH terminal')}</button><button disabled={status!=='running'&&status!=='paused'} onClick={close}>{tr('Закрыть терминал','Close terminal')}</button><button disabled={status!=='running'} onClick={()=>{if(queue.current.length<65536)queue.current.push(3);}} >Ctrl+C</button><span className="muted" role="status">{status}</span></div>
+    <div className="actions"><button className="primary" disabled={busy||status!=='idle'} onClick={()=>void open()}>{tr('Открыть SSH-терминал','Open SSH terminal')}</button><button disabled={status!=='running'&&status!=='paused'} onClick={close}>{tr('Закрыть терминал','Close terminal')}</button><button disabled={status!=='running'} onClick={()=>{if(queue.current.length<65536)queue.current.push(3);}} >Ctrl+C</button><button onClick={()=>clipboardActions.current?.copy()}>{tr('Копировать','Copy')} (Ctrl+Shift+C)</button><button disabled={status!=='running'} onClick={()=>clipboardActions.current?.paste()}>{tr('Вставить','Paste')} (Ctrl+Shift+V)</button><span className="muted" role="status">{status}</span></div>
     <div className="terminal-keys" aria-label="Terminal function keys">{['\x1bOP','\x1bOQ','\x1bOR','\x1bOS','\x1b[15~','\x1b[17~','\x1b[18~','\x1b[19~','\x1b[20~','\x1b[21~'].map((sequence,i)=><button key={i} disabled={status!=='running'} onClick={()=>escapeKey(sequence)}>F{i+1}</button>)}<button disabled={status!=='running'} onClick={()=>escapeKey('\x1b')}>Esc</button></div>
     <p className="muted">{tr('Интерактивная оболочка удалённого сервера. Команды выполняются только по вашему вводу; вывод не сохраняется в историю.','Interactive remote shell. Commands run only from your input; output is not persisted.')}</p>
+    <p className="muted">{tr('В MC мышь передаётся удалённому приложению; Shift при выделении позволяет выбрать текст терминала. Вставляемый многострочный текст может выполнить команды.','In MC, mouse input goes to the remote application; hold Shift to select terminal text. Pasting multiline text may execute commands.')}</p>
     {error&&<p className="error" role="alert">{error}</p>}
     <div className="terminal-host" ref={host}/>
   </section>;
