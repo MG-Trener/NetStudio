@@ -54,7 +54,11 @@ pub struct ConnectionInfo {
 struct Connection {
     info: ConnectionInfo,
     sftp: Sftp,
-    // Keep the underlying authenticated SSH session alive.
+    // Keep the underlying authenticated SFTP transport alive.
+    _session: Session,
+}
+
+struct TerminalConnection {
     shell: Option<Shell>,
     session: Session,
 }
@@ -63,6 +67,7 @@ const MAX_CONNECTIONS: usize = 8;
 
 struct ConnectionSlot {
     connection: Mutex<Option<Connection>>,
+    terminal: Mutex<Option<TerminalConnection>>,
     transfer: transfer::TransferState,
     search: search::SearchState,
 }
@@ -231,6 +236,30 @@ async fn with_remote<T: Send + 'static>(
     .map_err(|_| error("internal", "Remote worker failed"))?
 }
 
+// Terminal traffic must never acquire the SFTP mutex or inspect file-job state.
+fn terminal_operation<T>(
+    state: &RemoteState,
+    connection_id: &str,
+    op: impl FnOnce(&mut Option<TerminalConnection>) -> Result<T, ErrorDto>,
+) -> Result<T, ErrorDto> {
+    let slot = state.slot(connection_id)?;
+    let mut guard = slot
+        .terminal
+        .try_lock()
+        .map_err(|_| error("busy", "Another terminal operation is active"))?;
+    op(&mut guard)
+}
+
+async fn with_terminal<T: Send + 'static>(
+    state: RemoteState,
+    connection_id: String,
+    op: impl FnOnce(&mut Option<TerminalConnection>) -> Result<T, ErrorDto> + Send + 'static,
+) -> Result<T, ErrorDto> {
+    tokio::task::spawn_blocking(move || terminal_operation(&state, &connection_id, op))
+        .await
+        .map_err(|_| error("internal", "Terminal worker failed"))?
+}
+
 #[tauri::command]
 pub async fn ssh_fingerprint(
     endpoint: Endpoint,
@@ -254,6 +283,23 @@ pub(crate) fn valid_password(value: &str) -> bool {
     !value.is_empty() && value.len() <= 1024 && !value.contains('\0')
 }
 
+fn authenticate_pinned(
+    endpoint: &Endpoint,
+    username: &str,
+    password: &str,
+    expected: &str,
+) -> Result<Session, ErrorDto> {
+    let session = handshake(endpoint)?;
+    check_pin(expected, &fingerprint(&session)?)?;
+    session
+        .userauth_password(username, password)
+        .map_err(|_| error("authentication", "SSH password authentication failed"))?;
+    if !session.authenticated() {
+        return Err(error("authentication", "SSH authentication incomplete"));
+    }
+    Ok(session)
+}
+
 pub(crate) async fn connect_verified(
     state: RemoteState,
     endpoint: Endpoint,
@@ -275,28 +321,39 @@ pub(crate) async fn connect_verified(
                 "Verified SHA256 host key and valid credentials required",
             ));
         }
-        let session = handshake(&endpoint)?;
-        let actual = fingerprint(&session)?;
-        check_pin(&expected, &actual)?;
-        session
-            .userauth_password(&username, password.as_str())
-            .map_err(|_| error("authentication", "SSH password authentication failed"))?;
-        if !session.authenticated() {
-            return Err(error("authentication", "SSH authentication incomplete"));
-        }
+        let session = authenticate_pinned(&endpoint, &username, password.as_str(), &expected)?;
         let sftp = session
             .sftp()
             .map_err(|_| error("sftp", "SFTP subsystem unavailable"))?;
+        // libssh2 channels on one Session share a transport lock. Authenticate
+        // a separate TCP/SSH transport now, without retaining a reconnect secret.
+        // Publish neither connection if the second transport fails.
+        let terminal_session =
+            authenticate_pinned(&endpoint, &username, password.as_str(), &expected)
+                .map_err(|e| {
+                    if e.code == "host_key_mismatch" {
+                        e
+                    } else {
+                        error("terminal_connect", "Independent SSH terminal connection failed")
+                    }
+                })?;
+        drop(password);
         let info = ConnectionInfo {
             id: uuid::Uuid::new_v4().to_string(),
             host: endpoint.host.to_string(),
             port: endpoint.port,
             username,
-            fingerprint: actual,
+            fingerprint: expected,
         };
         let slot = Arc::new(ConnectionSlot {
             connection: Mutex::new(Some(Connection {
-                info: info.clone(), sftp, shell: None, session,
+                info: info.clone(),
+                sftp,
+                _session: session,
+            })),
+            terminal: Mutex::new(Some(TerminalConnection {
+                shell: None,
+                session: terminal_session,
             })),
             transfer: transfer::TransferState::default(),
             search: search::SearchState::default(),
@@ -340,9 +397,22 @@ pub async fn ssh_disconnect(connection_id: String, state: State<'_, RemoteState>
         if slot.transfer.is_active() || slot.search.is_active() {
             return Err(error("busy", "Finish or cancel this connection's active jobs"));
         }
+        // Lock order for disconnect: files, terminal, registry. Other operations
+        // never hold both transport locks. Do not remove the slot until both are held.
+        let mut terminal = slot
+            .terminal
+            .lock()
+            .map_err(|_| error("internal", "SSH terminal state unavailable"))?;
+        remote
+            .slots
+            .lock()
+            .map_err(|_| error("internal", "SSH registry unavailable"))?
+            .remove(&connection_id);
         let connection = guard.take();
-        remote.slots.lock().map_err(|_| error("internal", "SSH registry unavailable"))?.remove(&connection_id);
+        let terminal_connection = terminal.take();
+        drop(terminal);
         drop(guard);
+        drop(terminal_connection);
         drop(connection);
         Ok(())
     }).await.map_err(|_| error("internal", "SSH disconnect worker failed"))?
@@ -512,7 +582,7 @@ pub async fn ssh_terminal_open(
     if !valid_terminal_size(size) {
         return Err(ErrorDto::validation("Invalid terminal dimensions"));
     }
-    with_remote(state.inner().clone(), connection_id, move |connection| {
+    with_terminal(state.inner().clone(), connection_id, move |connection| {
         let connection = connection
             .as_mut()
             .ok_or_else(|| error("disconnected", "Connect first"))?;
@@ -551,7 +621,7 @@ pub async fn ssh_terminal_exchange(
         return Err(ErrorDto::validation("Terminal input or size exceeds limit"));
     }
     let input = Zeroizing::new(request.input);
-    with_remote(state.inner().clone(), request.connection_id, move |connection| {
+    with_terminal(state.inner().clone(), request.connection_id, move |connection| {
         let connection = connection
             .as_mut()
             .ok_or_else(|| error("disconnected", "Connect first"))?;
@@ -571,8 +641,8 @@ pub async fn ssh_terminal_exchange(
             output: Vec::new(),
             state: "running",
         };
-        // All SFTP and terminal calls share the same mutex. Restore blocking
-        // mode before another operation can acquire the session.
+        // Only the dedicated terminal transport uses this blocking-mode switch.
+        // Restore blocking mode before releasing its mutex.
         connection.session.set_blocking(false);
         if !input.is_empty() {
             match shell.channel.write(input.as_slice()) {
@@ -601,7 +671,7 @@ pub async fn ssh_terminal_exchange(
 
 #[tauri::command]
 pub async fn ssh_terminal_close(connection_id: String, id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
-    with_remote(state.inner().clone(), connection_id, move |connection| {
+    with_terminal(state.inner().clone(), connection_id, move |connection| {
         let Some(connection) = connection.as_mut() else {
             return Ok(());
         };
@@ -633,6 +703,7 @@ mod tests {
         let second = uuid::Uuid::new_v4().to_string();
         let fixture = || Arc::new(ConnectionSlot {
             connection: Mutex::new(None),
+            terminal: Mutex::new(None),
             transfer: transfer::TransferState::default(),
             search: search::SearchState::default(),
         });
@@ -646,9 +717,16 @@ mod tests {
         assert!(!Arc::ptr_eq(&a, &b));
         let _locked = a.connection.lock().unwrap();
         assert!(b.connection.try_lock().is_ok());
+        // A file lock in this very same logical connection cannot block PTY IPC.
+        assert!(terminal_operation(&remote, &first, |_| Ok(())).is_ok());
+        let terminal_locked = a.terminal.lock().unwrap();
+        assert!(terminal_operation(&remote, &first, |_| Ok(())).is_err());
+        assert!(terminal_operation(&remote, &second, |_| Ok(())).is_ok());
+        drop(terminal_locked);
         assert!(remote.slot("invalid").is_err());
         remote.slots.lock().unwrap().remove(&first);
         assert!(remote.slot(&first).is_err());
+        assert!(terminal_operation(&remote, &first, |_| Ok(())).is_err());
         assert!(remote.slot(&second).is_ok());
     }
 
