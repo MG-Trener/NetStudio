@@ -16,3 +16,5 @@ Source of truth: [NetStudio_CODEX_SPEC.md](NetStudio_CODEX_SPEC.md), especially 
 - Owner 2026-12-02: WinSCP-like saved SSH profiles and optional saved passwords are explicitly approved; no plaintext secrets in DB, logs, frontend persistence or repository. Use Windows native credential vault only, not custom reversible encoding.
 
 - Owner 2026-12-02 explicitly authorizes Windows preview build with diagnostic report and CI fixes. No live network/firewall mutation or merge to main.
+
+- Owner 2026-12-02: pause all builds and automatic CI again. Continue source changes only until explicit new build request. Multiple independent SSH connections/tabs within the Remote Manager are now approved; global workspace remains one selected tool, no history/dashboard.

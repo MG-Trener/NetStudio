@@ -1,14 +1,10 @@
 name: Foundation CI (Windows)
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    types: [synchronize, reopened]
 permissions:
   contents: read
 jobs:
   native:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'development/e0-foundation'
     name: native (windows-2022)
     runs-on: windows-2022
     steps:
