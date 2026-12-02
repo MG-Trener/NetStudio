@@ -80,7 +80,13 @@ impl SearchState {
     }
 
     pub(super) fn is_active(&self) -> bool {
-        self.0.lock().map(|g| g.as_ref().is_some_and(|j| matches!(j.snapshot.state, "running" | "cancelling"))).unwrap_or(true)
+        self.0
+            .lock()
+            .map(|g| {
+                g.as_ref()
+                    .is_some_and(|j| matches!(j.snapshot.state, "running" | "cancelling"))
+            })
+            .unwrap_or(true)
     }
 
     pub fn stop_on_exit(&self) {
@@ -353,9 +359,13 @@ fn walk(
 }
 
 #[tauri::command]
-pub fn remote_search_get(connection_id: String, remote: State<'_, RemoteState>) -> Result<Option<Snapshot>, ErrorDto> {
+pub fn remote_search_get(
+    connection_id: String,
+    remote: State<'_, RemoteState>,
+) -> Result<Option<Snapshot>, ErrorDto> {
     let slot = remote.slot(&connection_id)?;
-    let guard = slot.search
+    let guard = slot
+        .search
         .0
         .lock()
         .map_err(|_| error("internal", "Search state unavailable"))?;
@@ -363,9 +373,14 @@ pub fn remote_search_get(connection_id: String, remote: State<'_, RemoteState>) 
 }
 
 #[tauri::command]
-pub fn remote_search_cancel(connection_id: String, id: String, remote: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+pub fn remote_search_cancel(
+    connection_id: String,
+    id: String,
+    remote: State<'_, RemoteState>,
+) -> Result<(), ErrorDto> {
     let slot = remote.slot(&connection_id)?;
-    let mut guard = slot.search
+    let mut guard = slot
+        .search
         .0
         .lock()
         .map_err(|_| error("internal", "Search state unavailable"))?;
@@ -392,10 +407,18 @@ pub fn remote_search_start(
     let slot = remote.slot(&request.connection_id)?;
     let state = slot.search.clone();
     // Hold the connection while registering the job, preventing disconnect races.
-    let connection_guard = slot.connection.try_lock().map_err(|_| error("busy", "SSH session busy; retry operation"))?;
-    if connection_guard.is_none() { return Err(error("disconnected", "SSH connection closed")); }
+    let connection_guard = slot
+        .connection
+        .try_lock()
+        .map_err(|_| error("busy", "SSH session busy; retry operation"))?;
+    if connection_guard.is_none() {
+        return Err(error("disconnected", "SSH connection closed"));
+    }
     if slot.transfer.is_active() {
-        return Err(error("busy", "Another file operation is active on this connection"));
+        return Err(error(
+            "busy",
+            "Another file operation is active on this connection",
+        ));
     }
     let id = uuid::Uuid::new_v4().to_string();
     let cancel = CancellationToken::new();
@@ -439,7 +462,9 @@ pub fn remote_search_start(
                 start: Instant::now(),
             };
             let result = (|| {
-                let guard = slot.connection.lock()
+                let guard = slot
+                    .connection
+                    .lock()
                     .map_err(|_| error("internal", "SSH connection lock unavailable"))?;
                 let connection = guard
                     .as_ref()
