@@ -27,6 +27,30 @@ pub struct CacheEntry {
     pub expires_at: i64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshProfile {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub fingerprint: String,
+    pub remember_password: bool,
+}
+
+fn profile_row(row: &rusqlite::Row<'_>) -> Result<SshProfile> {
+    Ok(SshProfile {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        host: row.get(2)?,
+        port: row.get(3)?,
+        username: row.get(4)?,
+        fingerprint: row.get(5)?,
+        remember_password: row.get(6)?,
+    })
+}
+
 #[derive(Clone)]
 pub struct Store {
     path: PathBuf,
@@ -45,7 +69,11 @@ impl Store {
         if version <= 1 {
             tx.execute_batch(include_str!("../migrations/0002.sql"))?;
             tx.pragma_update(None, "user_version", 2)?;
-        } else if version != 2 {
+        }
+        if version <= 2 {
+            tx.execute_batch(include_str!("../migrations/0003.sql"))?;
+            tx.pragma_update(None, "user_version", 3)?;
+        } else if version != 3 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         // Jobs do not restart after a crash. Preserve the persisted input snapshot.
@@ -100,6 +128,39 @@ impl Store {
         tx.execute("INSERT INTO whois_cache(key,response_safe,source,fetched_at,expires_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET response_safe=excluded.response_safe,source=excluded.source,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at", params![key,entry.response,entry.source,entry.fetched_at,entry.expires_at])?;
         tx.execute("DELETE FROM whois_cache WHERE key IN (SELECT key FROM whois_cache ORDER BY fetched_at DESC, key DESC LIMIT -1 OFFSET 256)", [])?;
         tx.commit()
+    }
+
+    pub fn ssh_profiles(&self) -> Result<Vec<SshProfile>> {
+        let c = self.connection()?;
+        let mut stmt = c.prepare("SELECT id,name,host,port,username,fingerprint,remember_password FROM ssh_profiles ORDER BY name COLLATE NOCASE,id LIMIT 256")?;
+        let rows = stmt.query_map([], profile_row)?;
+        rows.collect()
+    }
+
+    pub fn ssh_profile(&self, id: &str) -> Result<Option<SshProfile>> {
+        use rusqlite::OptionalExtension;
+        self.connection()?.query_row("SELECT id,name,host,port,username,fingerprint,remember_password FROM ssh_profiles WHERE id=?1", [id], profile_row).optional()
+    }
+
+    pub fn ssh_profile_insert(&self, profile: &SshProfile) -> Result<()> {
+        let mut c = self.connection()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let count: i64 = tx.query_row("SELECT count(*) FROM ssh_profiles", [], |row| row.get(0))?;
+        if count >= 256 {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        tx.execute("INSERT INTO ssh_profiles(id,name,host,port,username,fingerprint,remember_password) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![profile.id,profile.name,profile.host,profile.port,profile.username,profile.fingerprint,profile.remember_password])?;
+        tx.commit()
+    }
+
+    pub fn ssh_profile_update(&self, id: &str, name: &str, remember: bool) -> Result<()> {
+        let n = self.connection()?.execute("UPDATE ssh_profiles SET name=?2,remember_password=?3 WHERE id=?1", params![id,name,remember])?;
+        if n == 1 { Ok(()) } else { Err(rusqlite::Error::QueryReturnedNoRows) }
+    }
+
+    pub fn ssh_profile_delete(&self, id: &str) -> Result<()> {
+        self.connection()?.execute("DELETE FROM ssh_profiles WHERE id=?1", [id])?;
+        Ok(())
     }
 
     pub fn settings(&self) -> Result<Settings> {
@@ -157,6 +218,31 @@ mod tests {
         let reopened = Store::initialize(&path).unwrap();
         assert_eq!(reopened.rdap_get("8.8.8.8").unwrap().unwrap().expires_at, 2);
         assert_eq!(reopened.settings().unwrap().locale, "ru");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn ssh_profile_metadata_upgrade_and_crud() {
+        let dir = std::env::temp_dir().join(format!("netstudio-profiles-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("test.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(include_str!("../migrations/0001.sql")).unwrap();
+            c.execute_batch(include_str!("../migrations/0002.sql")).unwrap();
+            c.pragma_update(None, "user_version", 2).unwrap();
+        }
+        let store = Store::initialize(&path).unwrap();
+        let p = SshProfile { id: "fixture".into(), name: "Lab".into(), host: "192.0.2.1".into(), port: 22, username: "tester".into(), fingerprint: "fixture-pin".into(), remember_password: false };
+        store.ssh_profile_insert(&p).unwrap();
+        store.ssh_profile_update(&p.id, "Lab renamed", true).unwrap();
+        let saved = Store::initialize(&path).unwrap().ssh_profile(&p.id).unwrap().unwrap();
+        assert_eq!(saved.name, "Lab renamed");
+        assert!(saved.remember_password);
+        assert_eq!(saved.host, p.host);
+        assert_eq!(store.ssh_profiles().unwrap().len(), 1);
+        store.ssh_profile_delete(&p.id).unwrap();
+        assert!(store.ssh_profiles().unwrap().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

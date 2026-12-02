@@ -19,9 +19,9 @@ const MAX_PREVIEW: usize = 128 * 1024;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Endpoint {
-    host: IpAddr,
-    port: u16,
-    authorized: bool,
+    pub(crate) host: IpAddr,
+    pub(crate) port: u16,
+    pub(crate) authorized: bool,
 }
 
 #[derive(Deserialize)]
@@ -85,7 +85,7 @@ fn error(code: &'static str, message: &'static str) -> ErrorDto {
     }
 }
 
-fn validate_endpoint(endpoint: &Endpoint) -> Result<SocketAddr, ErrorDto> {
+pub(crate) fn validate_endpoint(endpoint: &Endpoint) -> Result<SocketAddr, ErrorDto> {
     if !endpoint.authorized
         || endpoint.port == 0
         || endpoint.host.is_unspecified()
@@ -121,7 +121,7 @@ fn fingerprint(session: &Session) -> Result<String, ErrorDto> {
     Ok(format!("SHA256:{}", STANDARD_NO_PAD.encode(hash)))
 }
 
-fn valid_fingerprint(value: &str) -> bool {
+pub(crate) fn valid_fingerprint(value: &str) -> bool {
     value.strip_prefix("SHA256:")
         .and_then(|s| STANDARD_NO_PAD.decode(s).ok())
         .is_some_and(|bytes| bytes.len() == 32)
@@ -177,42 +177,60 @@ pub async fn ssh_fingerprint(
     }).await
 }
 
-#[tauri::command]
-pub async fn ssh_connect(
-    request: ConnectRequest,
-    state: State<'_, RemoteState>,
+pub(crate) fn valid_username(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
+}
+
+pub(crate) fn valid_password(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 1024 && !value.contains('\0')
+}
+
+pub(crate) async fn connect_verified(
+    state: RemoteState,
+    endpoint: Endpoint,
+    username: String,
+    password: Zeroizing<String>,
+    expected: String,
 ) -> Result<ConnectionInfo, ErrorDto> {
-    with_remote(state.inner().clone(), move |connection| {
-        let password = Zeroizing::new(request.password);
+    with_remote(state, move |connection| {
         if connection.is_some() {
             return Err(error("busy", "Disconnect the current SSH session first"));
         }
-        if !request.verified || !valid_fingerprint(&request.fingerprint)
-            || request.username.is_empty() || request.username.len() > 128
-            || request.username.chars().any(char::is_control)
-            || password.is_empty() || password.len() > 1024 || password.contains('\0')
+        if !valid_fingerprint(&expected) || !valid_username(&username)
+            || !valid_password(password.as_str())
         {
             return Err(ErrorDto::validation("Verified SHA256 host key and valid credentials required"));
         }
-        let session = handshake(&request.endpoint)?;
+        let session = handshake(&endpoint)?;
         let actual = fingerprint(&session)?;
-        check_pin(&request.fingerprint, &actual)?;
-        // Never send a password before checking the freshly negotiated key.
-        session.userauth_password(&request.username, password.as_str())
+        check_pin(&expected, &actual)?;
+        session.userauth_password(&username, password.as_str())
             .map_err(|_| error("authentication", "SSH password authentication failed"))?;
         if !session.authenticated() {
             return Err(error("authentication", "SSH authentication incomplete"));
         }
         let sftp = session.sftp().map_err(|_| error("sftp", "SFTP subsystem unavailable"))?;
         let info = ConnectionInfo {
-            host: request.endpoint.host.to_string(),
-            port: request.endpoint.port,
-            username: request.username,
+            host: endpoint.host.to_string(),
+            port: endpoint.port,
+            username,
             fingerprint: actual,
         };
         *connection = Some(Connection { info: info.clone(), sftp, _session: session });
         Ok(info)
     }).await
+}
+
+#[tauri::command]
+pub async fn ssh_connect(
+    request: ConnectRequest,
+    state: State<'_, RemoteState>,
+) -> Result<ConnectionInfo, ErrorDto> {
+    let password = Zeroizing::new(request.password);
+    if !request.verified {
+        return Err(ErrorDto::validation("Verify the server host key before authentication"));
+    }
+    connect_verified(state.inner().clone(), request.endpoint, request.username, password, request.fingerprint).await
 }
 
 #[tauri::command]

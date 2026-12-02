@@ -5,6 +5,7 @@ mod dns;
 mod ping;
 mod rdap;
 mod remote;
+mod profiles;
 mod trace;
 
 use netstudio_application::Probe;
@@ -234,6 +235,7 @@ fn main() {
         .manage(rdap::RdapState::default())
         .manage(trace::TraceState::default())
         .manage(remote::RemoteState::default())
+        .manage(profiles::ProfileState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -273,7 +275,12 @@ fn main() {
             remote::ssh_disconnect,
             remote::ssh_status,
             remote::sftp_list,
-            remote::sftp_preview
+            remote::sftp_preview,
+            profiles::ssh_profiles_list,
+            profiles::ssh_profile_create,
+            profiles::ssh_profile_update,
+            profiles::ssh_profile_delete,
+            profiles::ssh_connect_saved
         ])
         .build(tauri::generate_context!())
         .expect("NetStudio startup failed")
