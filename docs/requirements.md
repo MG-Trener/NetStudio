@@ -14,7 +14,7 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 | R08 | IP calculator | in_progress | IPv4/IPv6 calculation source and tests; split/contains/overlap/property tests pending |
 | R09 | WHOIS/RDAP | planned | — |
 | R10 | Speed test | planned | — |
-| R11 | Netstat | planned | — |
+| R11 | Netstat | in_progress | Read-only native TCP/UDP inventory, PID/process when available, filter and paging; CI pending |
 | R12 | Native capture | planned | — |
 | R13 | Stack | in_progress | Rust/Tauri/React/Tokio/SQLite code added; dependency locks and native verification pending |
 | R14 | Offline / Windows / Linux | in_progress | Local assets and no external-service code; offline package and native testing pending |

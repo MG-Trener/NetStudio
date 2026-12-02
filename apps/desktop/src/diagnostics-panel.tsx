@@ -1,0 +1,57 @@
+import {useState} from 'react';
+import {invoke} from '@tauri-apps/api/core';
+import {errorText} from './ipc';
+import {filterRows,type DiagnosticView,type DiagnosticSnapshot} from './diagnostics-model';
+type Props={ready:boolean;tr:(ru:string,en:string)=>string;initial?:DiagnosticView};
+const views:DiagnosticView[]=['interfaces','connections','routes','neighbors'];
+
+export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
+  const [view,setView]=useState<DiagnosticView>(initial);
+  const [data,setData]=useState<Partial<Record<DiagnosticView,{snapshot:DiagnosticSnapshot;time:string}>>>({});
+  const [pending,setPending]=useState(false);
+  const [error,setError]=useState('');
+  const [query,setQuery]=useState('');
+  const [listen,setListen]=useState(false);
+  const [page,setPage]=useState(0);
+  const current=data[view];
+  const names:Record<DiagnosticView,string>={interfaces:tr('Интерфейсы','Interfaces'),connections:'Netstat',routes:tr('Маршруты','Routes'),neighbors:'ARP / NDP'};
+  const headers:Record<DiagnosticView,string[]>={
+    interfaces:[tr('Адаптер','Adapter'),'Index',tr('Состояние','State'),'MAC','MTU',tr('IP / префикс','IP / prefix'),tr('Шлюзы','Gateways'),'DNS'],
+    connections:[tr('Протокол','Protocol'),tr('Локальный адрес','Local address'),tr('Удалённый адрес','Remote address'),tr('Состояние','State'),'PID / Process'],
+    routes:[tr('Назначение','Destination'),tr('Шлюз','Gateway'),tr('Интерфейс','Interface'),tr('Метрика','Metric')],
+    neighbors:['IP','MAC',tr('Интерфейс','Interface'),tr('Состояние','State')]
+  };
+  const rows=current?filterRows(current.snapshot.data,query,listen):[];
+  const pageSize=100;
+  const lastPage=Math.max(0,Math.ceil(rows.length/pageSize)-1);
+  const displayedPage=Math.min(page,lastPage);
+  async function refresh(){
+    setPending(true);setError('');
+    const requested=view;
+    try{
+      const snapshot=await invoke<DiagnosticSnapshot>('diagnostics_read',{view:requested});
+      if(snapshot.data.kind!==requested)throw new Error('Unexpected snapshot type');
+      setData(previous=>({...previous,[requested]:{snapshot,time:new Date().toISOString()}}));setPage(0);
+    }catch(e){setError(errorText(e));}finally{setPending(false);}
+  }
+  return <section className="panel diagnostics-panel">
+    <div className="diag-tabs" role="group" aria-label={tr('Диагностика','Diagnostics')}>
+      {views.map(v=><button key={v} aria-pressed={view===v} className={view===v?'selected':''} disabled={pending} onClick={()=>{setView(v);setQuery('');setPage(0);setError('');}}>{names[v]}</button>)}
+    </div>
+    <p className="muted">{tr('Локальный снимок состояния. Настройки не изменяются, внешние запросы не выполняются.','Local read-only snapshot. No configuration changes or external queries.')}</p>
+    <div className="diag-tools"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{pending?tr('Чтение…','Reading…'):tr('Обновить','Refresh')}</button>
+      <input aria-label={tr('Поиск','Search')} placeholder={tr('Фильтр таблицы','Filter table')} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
+      {view==='connections'&&<label className="check"><input type="checkbox" checked={listen} onChange={e=>{setListen(e.target.checked);setPage(0);}}/>{tr('Только TCP LISTEN','TCP LISTEN only')}</label>}
+    </div>
+    {error&&<p role="alert" className="error">{error}{current?' · '+tr('Показан предыдущий снимок','Showing previous snapshot'):''}</p>}
+    {current?<><p className="muted">{current.snapshot.source} · {current.time} · {rows.length}/{current.snapshot.data.rows.length} {tr('строк','rows')}{current.snapshot.truncated?' · '+tr('Достигнут лимит строк','Row limit reached'):''}</p>
+      {view==='interfaces'&&<p className="muted">{tr('Пустые DNS и шлюзы означают отсутствие доступных данных. На Linux DNS по интерфейсам пока не определяется.','Empty DNS/gateway cells mean no available data. Linux per-interface DNS is not implemented yet.')}</p>}
+      {view==='connections'&&<p className="muted">{tr('PID и процесс отображаются при доступных правах. UDP endpoint не равнозначен TCP LISTEN.','PID and process depend on permissions. A UDP endpoint is not a TCP listener.')}</p>}
+      {view==='routes'&&<p className="muted">{tr('Linux: основные IPv4/IPv6 таблицы маршрутов (main). Политики маршрутизации не показаны.','Linux: main IPv4/IPv6 routing tables. Policy routing is not shown.')}</p>}
+      {view==='neighbors'&&<p className="muted">{tr('Только существующая таблица соседей. Отсутствие записи не означает отсутствие устройства.','Existing neighbor cache only. A missing entry does not imply that a device is absent.')}</p>}
+      <div className="table-scroll"><table className="diag-table"><thead><tr>{headers[view].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.slice(displayedPage*pageSize,(displayedPage+1)*pageSize).map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value===null||value===''?'—':value}</td>)}</tr>)}</tbody></table>{!rows.length&&<p className="muted">{tr('Нет строк','No rows')}</p>}</div>
+      {lastPage>0&&<div className="diag-pages"><button disabled={displayedPage===0} onClick={()=>setPage(displayedPage-1)}>‹</button><span>{displayedPage+1} / {lastPage+1}</span><button disabled={displayedPage===lastPage} onClick={()=>setPage(displayedPage+1)}>›</button></div>}
+    </>:<p className="muted">{tr('Нажмите «Обновить» для получения фактических данных.','Click Refresh to read actual data.')}</p>}
+    <p className="muted">{tr('Firewall, DHCP и расширенная диагностика запланированы.','Firewall, DHCP and extended diagnostics are planned.')}</p>
+  </section>;
+}
