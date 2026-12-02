@@ -31,3 +31,5 @@ R09: added official KazNIC .kz HTTPS fallback when IANA has no suitable service;
 UI-03: tool-only full workspace; no history or workspace-status panels. Internal job persistence retained for recovery. Owner has deferred builds; unverified subsequent work must be labeled accordingly.
 
 R06/R15: named SSH connection profiles in settings and sidebar; Windows-native password vault, pin binding, explicit connect, profile CRUD (identity immutable), SQLite v3. Source added; no runtime verification.
+
+R01/R06: remote interactive PTY source added; xterm.js, keyboard/UTF-8 bytes, resize, Ctrl+C, bounded scrollback; single session only. Native verification, local ConPTY and multi-session support pending.

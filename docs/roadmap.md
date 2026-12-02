@@ -36,3 +36,5 @@ Owner UI-03 and build pause: full tool-only workspace; history/status dashboard 
 E2 first source slice: direct SSH handshake and independent SHA256 pin, password-only authentication, one in-memory session and read-only SFTP browse/preview/filter. No PTY, saved profiles, local pane, editing or transfer yet. No build/CI run per owner.
 
 E2 profiles: settings manager and sidebar list, create/rename/delete, optional Windows Credential Manager password, update/remove password, independent SHA256 pin before auth. SQLite v3 metadata only. No automatic connection. Endpoint identity immutable; create new profile to change host/port/user/pin. Unbuilt per owner.
+
+E2 interactive SSH PTY source: xterm.js 5.5.0, fit addon 0.10.0, one shell per authenticated session, byte-oriented input/output, resize, Ctrl+C and close, bounded input and scrollback, shared SFTP session serialized. No local terminal, multi-session tabs, transfer/editor yet. Build paused.

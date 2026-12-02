@@ -32,3 +32,5 @@ Windows preview 46818963189: all CI checks passed; executable artifact 155749972
 E2 source: libssh2-based SSH/SFTP read-only connection for Windows desktop to Debian remote hosts; vendored OpenSSL build and native functionality unverified (owner build pause).
 
 Windows SSH password storage: keyring 3.6.3 windows-native; native vault use and dependency integration pending. No Linux credential storage implementation (desktop deferred).
+
+SSH PTY xterm.js frontend and libssh2 channel source added, Windows host to Debian remote; unverified.

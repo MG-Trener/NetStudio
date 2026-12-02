@@ -2,12 +2,13 @@ import {useState,useEffect} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {errorText} from './ipc';
 import type {SshProfile} from './ssh-profiles';
+import {SshTerminal} from './ssh-terminal';
 type Info={host:string;port:number;username:string;fingerprint:string};
 type Entry={name:string;kind:string;size:number|null;modified:number|null;permissions:string|null};
 type Listing={path:string;rows:Entry[];truncated:boolean;skipped:number};
 type Preview={text:string;encoding:string;truncated:boolean};
-type Props={ready:boolean;tr:(ru:string,en:string)=>string;profiles:SshProfile[];profileId:string;chooseProfile:(id:string)=>void;manageProfiles:()=>void};
-export function RemotePanel({ready,tr,profiles,profileId,chooseProfile,manageProfiles}:Props){
+type Props={visible:boolean;ready:boolean;tr:(ru:string,en:string)=>string;profiles:SshProfile[];profileId:string;chooseProfile:(id:string)=>void;manageProfiles:()=>void};
+export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,manageProfiles}:Props){
   const [host,setHost]=useState('');
   const [port,setPort]=useState(22);
   const [username,setUsername]=useState('');
@@ -17,6 +18,8 @@ export function RemotePanel({ready,tr,profiles,profileId,chooseProfile,managePro
   const [pin,setPin]=useState('');
   const [verified,setVerified]=useState(false);
   const [info,setInfo]=useState<Info|null>(null);
+  const [mode,setMode]=useState<'files'|'terminal'>('files');
+  const [terminalVisited,setTerminalVisited]=useState(false);
   const [path,setPath]=useState('/');
   const [listing,setListing]=useState<Listing|null>(null);
   const [query,setQuery]=useState('');
@@ -27,6 +30,7 @@ export function RemotePanel({ready,tr,profiles,profileId,chooseProfile,managePro
   const selectedProfile=profiles.find(p=>p.id===profileId);
   const [useSaved,setUseSaved]=useState(true);
   useEffect(()=>{setPassword('');setAuthorized(false);setUseSaved(true);setError('');},[profileId]);
+  useEffect(()=>{if(!visible)setPassword('');},[visible]);
   const endpoint={host:host.trim(),port,authorized};
   const changeEndpoint=()=>{setObserved('');setPin('');setVerified(false);setAuthorized(false);};
   async function operation(fn:()=>Promise<void>){
@@ -42,14 +46,14 @@ export function RemotePanel({ready,tr,profiles,profileId,chooseProfile,managePro
       try{
         const connected=selectedProfile?await invoke<Info>('ssh_connect_saved',{id:selectedProfile.id,authorized,password:selectedProfile.rememberPassword&&useSaved?null:password}):
           await invoke<Info>('ssh_connect',{request:{endpoint,username:username.trim(),password,fingerprint:pin.trim(),verified}});
-        setInfo(connected);
+        setInfo(connected);setMode('files');setTerminalVisited(false);
       }
       finally{setPassword('');}
       setListing(null);setPreview(null);
     });
   }
   async function disconnect(){
-    await operation(async()=>{await invoke('ssh_disconnect');setInfo(null);setPassword('');setVerified(false);setObserved('');setListing(null);setPreview(null);});
+    await operation(async()=>{await invoke('ssh_disconnect');setInfo(null);setTerminalVisited(false);setPassword('');setVerified(false);setObserved('');setListing(null);setPreview(null);});
   }
   async function list(next=path){
     await operation(async()=>{const result=await invoke<Listing>('sftp_list',{path:next});setListing(result);setPath(next);setPreview(null);});
@@ -84,14 +88,18 @@ export function RemotePanel({ready,tr,profiles,profileId,chooseProfile,managePro
       </>}
     </div>:<>
       <div className="remote-session"><div><strong>{info.username}@{info.host}:{info.port}</strong><small>{info.fingerprint}</small></div><button disabled={pending} onClick={()=>void disconnect()}>{tr('Отключиться','Disconnect')}</button></div>
+      <div className="diag-tabs"><button className={mode==='files'?'selected':''} onClick={()=>setMode('files')}>{tr('Файлы SFTP','SFTP files')}</button><button className={mode==='terminal'?'selected':''} onClick={()=>{setTerminalVisited(true);setMode('terminal');}}>{tr('Терминал SSH','SSH terminal')}</button></div>
+      {terminalVisited&&<div hidden={mode!=='terminal'}><SshTerminal visible={visible&&mode==='terminal'} busy={pending} tr={tr}/></div>}
+      <div hidden={mode!=='files'}>
       <div className="form-row"><button disabled={pending} onClick={()=>void list(parent())}>↑</button><label>{tr('Удалённый каталог','Remote directory')}<input value={path} disabled={pending} onChange={e=>setPath(e.target.value)} maxLength={4096}/></label><button className="primary" disabled={pending} onClick={()=>void list()}>{tr('Открыть','Open')}</button></div>
       <div className="remote-browser"><div><input aria-label={tr('Фильтр файлов','File filter')} value={query} onChange={e=>setQuery(e.target.value)} placeholder={tr('Фильтр по имени','Filter by name')}/>
       {listing&&<p className="muted">{listing.path} · {rows.length}/{listing.rows.length}{listing.truncated?' · '+tr('Достигнут лимит','Limit reached'):''}{listing.skipped?' · '+tr('Пропущено: ','Skipped: ')+listing.skipped:''}</p>}
       <div className="table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер, байт','Bytes')}</th><th>{tr('Права','Mode')}</th><th>{tr('Изменён','Modified')}</th></tr></thead><tbody>{rows.map(row=><tr key={row.name}><td>{['directory','file'].includes(row.kind)?<button className="remote-file" disabled={pending} onClick={()=>row.kind==='directory'?void list(child(row.name)):void read(row.name)}>{row.kind==='directory'?'▱':'·'} {row.name}</button>:row.name}</td><td>{kind[row.kind]??row.kind}</td><td>{row.size??'—'}</td><td className="mono">{row.permissions??'—'}</td><td>{row.modified===null?'—':new Date(row.modified*1000).toLocaleString()}</td></tr>)}</tbody></table></div></div>
       <div className="remote-preview">{preview?<><div className="job-line"><strong>{preview.path}</strong><button onClick={()=>setPreview(null)}>×</button></div><p className="muted">{preview.data.encoding}{preview.data.truncated?' · '+tr('Первые 128 КиБ','First 128 KiB'):''}</p><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={tr('Поиск по тексту','Search text')}/>{search&&<p className="muted">{tr('Совпадений: ','Matches: ')}{matches}</p>}<pre>{preview.data.text}</pre></>:<p className="muted">{tr('Выберите файл для просмотра. Символические ссылки не открываются автоматически.','Select a file to preview. Symlinks are not opened automatically.')}</p>}</div></div>
+      </div>
     </>}
     {error&&<p className="error" role="alert">{error}</p>}
     {pending&&<p role="status" className="muted">{tr('Удалённая операция выполняется…','Remote operation in progress…')}</p>}
-    <p className="muted">{tr('SSH PTY, локальная панель, редактирование и передача файлов — следующие срезы.','SSH PTY, local pane, editing and transfers are subsequent slices.')}</p>
+    <p className="muted">{tr('Локальная панель, редактирование и передача файлов — следующие срезы.','Local pane, editing and transfers are subsequent slices.')}</p>
   </section>;
 }

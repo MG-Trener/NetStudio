@@ -108,8 +108,8 @@ function App(){
   const selected=layout.selected;
   function renderPanel(id:PanelId){
     switch(id){
-      case 'remote':return <RemotePanel ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={()=>open('profiles')}/>;
-      case 'profiles':return <ProfilePanel ready={ready} tr={tr} profiles={profiles} refresh={refreshProfiles} launch={launchProfile}/>;
+      case 'remote':return <RemotePanel visible={selected==='remote'} ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={()=>open('profiles')}/>;
+      case 'profiles':return <ProfilePanel visible={selected==='profiles'} ready={ready} tr={tr} profiles={profiles} refresh={refreshProfiles} launch={launchProfile}/>;
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
@@ -145,7 +145,7 @@ function App(){
       <div className="section-label">{tr('БЫСТРЫЕ ИНСТРУМЕНТЫ','QUICK TOOLS')}</div>
       {quickOrder.map(id=><button key={id} className={'nav quick-nav'+(selected===id?' selected':'')} aria-current={selected===id?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{quickName(id)}</button>)}
       <div className="section-label">{tr('ПОДКЛЮЧЕНИЯ','CONNECTIONS')}</div>
-      <div className="connections-empty"><button className="nav quick-nav" onClick={()=>open('profiles')}>+ {tr('Управление подключениями','Manage connections')}</button>{profiles.map(p=><button key={p.id} className={'nav saved-connection'+(selected==='remote'&&profileId===p.id?' selected':'')} onClick={()=>launchProfile(p.id)}><span>›_</span><span><strong>{p.name}</strong><small>{p.username}@{p.host}:{p.port}</small></span></button>)}{!profiles.length&&<p>{tr('Нет сохранённых подключений','No saved connections')}</p>}</div>
+      <div className="connections-empty"><button className="nav quick-nav" onClick={()=>open('profiles')}>+ {tr('Управление подключениями','Manage connections')}</button>{profiles.map(p=><button key={p.id} className="nav saved-connection" onClick={()=>launchProfile(p.id)}><span>›_</span><span><strong>{p.name}</strong><small>{p.username}@{p.host}:{p.port}</small></span></button>)}{!profiles.length&&<p>{tr('Нет сохранённых подключений','No saved connections')}</p>}</div>
     </aside>
     <main className="studio-main">
       <div className="work-context-bar"><strong>{tr('Рабочее пространство','Workspace')}</strong><span>{tr('Инструменты /','Tools /')} {selected?name(selected):tr('Выберите инструмент','Select a tool')}</span></div>

@@ -1,9 +1,9 @@
-import {useState} from 'react';
+import {useState,useEffect} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {errorText} from './ipc';
 import {profileApi,type SshProfile,type PasswordMode} from './ssh-profiles';
-type Props={profiles:SshProfile[];ready:boolean;refresh:()=>Promise<void>;launch:(id:string)=>void;tr:(ru:string,en:string)=>string};
-export function ProfilePanel({profiles,ready,refresh,launch,tr}:Props){
+type Props={visible:boolean;profiles:SshProfile[];ready:boolean;refresh:()=>Promise<void>;launch:(id:string)=>void;tr:(ru:string,en:string)=>string};
+export function ProfilePanel({visible,profiles,ready,refresh,launch,tr}:Props){
   const [editing,setEditing]=useState<string|null>(null);
   const [name,setName]=useState('');
   const [host,setHost]=useState('');
@@ -21,6 +21,7 @@ export function ProfilePanel({profiles,ready,refresh,launch,tr}:Props){
   const [notice,setNotice]=useState('');
   const [confirmDelete,setConfirmDelete]=useState(false);
   const current=profiles.find(p=>p.id===editing);
+  useEffect(()=>{if(!visible)setPassword('');},[visible]);
   function select(p?:SshProfile){
     setEditing(p?.id??null);setName(p?.name??'');setHost(p?.host??'');setPort(p?.port??22);setUsername(p?.username??'');setFingerprint(p?.fingerprint??'');
     setRemember(p?.rememberPassword??false);setMode('keep');setPassword('');setObserved('');setVerified(false);setAuthorized(false);setError('');setNotice('');setConfirmDelete(false);

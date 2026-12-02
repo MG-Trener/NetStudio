@@ -1,9 +1,9 @@
 use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
 use netstudio_core::ErrorDto;
 use serde::{Deserialize, Serialize};
-use ssh2::{ErrorCode, HashType, Session, Sftp};
+use ssh2::{Channel, ErrorCode, ExtendedData, HashType, Session, Sftp};
 use std::{
-    io::Read,
+    io::{ErrorKind, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
     path::Path,
     sync::{Arc, Mutex},
@@ -47,7 +47,8 @@ struct Connection {
     info: ConnectionInfo,
     sftp: Sftp,
     // Keep the underlying authenticated SSH session alive.
-    _session: Session,
+    shell: Option<Shell>,
+    session: Session,
 }
 
 #[derive(Clone, Default)]
@@ -216,7 +217,7 @@ pub(crate) async fn connect_verified(
             username,
             fingerprint: actual,
         };
-        *connection = Some(Connection { info: info.clone(), sftp, _session: session });
+        *connection = Some(Connection { info: info.clone(), sftp, shell: None, session });
         Ok(info)
     }).await
 }
@@ -334,9 +335,132 @@ pub async fn sftp_preview(path: String, state: State<'_, RemoteState>) -> Result
     }).await
 }
 
+struct Shell {
+    id: String,
+    channel: Channel,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalSize {
+    cols: u32,
+    rows: u32,
+}
+
+fn valid_terminal_size(size: TerminalSize) -> bool {
+    (2..=500).contains(&size.cols) && (2..=200).contains(&size.rows)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalExchange {
+    id: String,
+    input: Vec<u8>,
+    size: Option<TerminalSize>,
+}
+
+#[derive(Serialize)]
+pub struct TerminalReply {
+    accepted: usize,
+    output: Vec<u8>,
+    state: &'static str,
+}
+
+#[tauri::command]
+pub async fn ssh_terminal_open(
+    size: TerminalSize,
+    state: State<'_, RemoteState>,
+) -> Result<String, ErrorDto> {
+    if !valid_terminal_size(size) {
+        return Err(ErrorDto::validation("Invalid terminal dimensions"));
+    }
+    with_remote(state.inner().clone(), move |connection| {
+        let connection = connection.as_mut().ok_or_else(|| error("disconnected", "Connect first"))?;
+        if connection.shell.is_some() {
+            return Err(error("busy", "Close the existing terminal first"));
+        }
+        let mut channel = connection.session.channel_session()
+            .map_err(|_| error("ssh", "Cannot open SSH channel"))?;
+        channel.handle_extended_data(ExtendedData::Merge)
+            .map_err(|_| error("ssh", "Cannot configure terminal streams"))?;
+        channel.request_pty("xterm-256color", None, Some((size.cols, size.rows, 0, 0)))
+            .map_err(|_| error("ssh", "Server refused PTY allocation"))?;
+        channel.shell().map_err(|_| error("ssh", "Server refused interactive shell"))?;
+        let id = uuid::Uuid::new_v4().to_string();
+        connection.shell = Some(Shell { id: id.clone(), channel });
+        Ok(id)
+    }).await
+}
+
+#[tauri::command]
+pub async fn ssh_terminal_exchange(
+    request: TerminalExchange,
+    state: State<'_, RemoteState>,
+) -> Result<TerminalReply, ErrorDto> {
+    if request.input.len() > 4096 || request.size.is_some_and(|size| !valid_terminal_size(size)) {
+        return Err(ErrorDto::validation("Terminal input or size exceeds limit"));
+    }
+    let input = Zeroizing::new(request.input);
+    with_remote(state.inner().clone(), move |connection| {
+        let connection = connection.as_mut().ok_or_else(|| error("disconnected", "Connect first"))?;
+        let shell = connection.shell.as_mut().filter(|shell| shell.id == request.id)
+            .ok_or_else(|| error("disconnected", "Terminal is not open"))?;
+        if let Some(size) = request.size {
+            shell.channel.request_pty_size(size.cols, size.rows, None, None)
+                .map_err(|_| error("ssh", "Remote terminal resize failed"))?;
+        }
+        let mut result = TerminalReply { accepted: 0, output: Vec::new(), state: "running" };
+        // All SFTP and terminal calls share the same mutex. Restore blocking
+        // mode before another operation can acquire the session.
+        connection.session.set_blocking(false);
+        if !input.is_empty() {
+            match shell.channel.write(input.as_slice()) {
+                Ok(count) => result.accepted = count,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                Err(_) => result.state = "failed",
+            }
+        }
+        if result.state == "running" {
+            let mut buffer = [0u8; 32768];
+            match shell.channel.read(&mut buffer) {
+                Ok(0) if shell.channel.eof() => result.state = "closed",
+                Ok(count) => result.output.extend_from_slice(&buffer[..count]),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                Err(_) => result.state = "failed",
+            }
+        }
+        connection.session.set_blocking(true);
+        if result.state != "running" {
+            connection.shell = None;
+        }
+        Ok(result)
+    }).await
+}
+
+#[tauri::command]
+pub async fn ssh_terminal_close(id: String, state: State<'_, RemoteState>) -> Result<(), ErrorDto> {
+    with_remote(state.inner().clone(), move |connection| {
+        let Some(connection) = connection.as_mut() else { return Ok(()) };
+        if connection.shell.as_ref().is_some_and(|shell| shell.id == id) {
+            if let Some(mut shell) = connection.shell.take() {
+                shell.channel.close().map_err(|_| error("ssh", "Terminal close not confirmed"))?;
+            }
+        }
+        Ok(())
+    }).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_dimensions_are_bounded() {
+        assert!(valid_terminal_size(TerminalSize { cols: 80, rows: 24 }));
+        assert!(!valid_terminal_size(TerminalSize { cols: 0, rows: 24 }));
+        assert!(!valid_terminal_size(TerminalSize { cols: 501, rows: 24 }));
+        assert!(!valid_terminal_size(TerminalSize { cols: 80, rows: 201 }));
+    }
 
     #[test]
     fn host_key_pin_rejects_mismatch_before_authentication() {
