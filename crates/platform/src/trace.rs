@@ -60,10 +60,14 @@ fn executable() -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn executable() -> Option<PathBuf> {
-    ["/usr/bin/traceroute", "/usr/sbin/traceroute", "/bin/traceroute"]
-        .into_iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
+    [
+        "/usr/bin/traceroute",
+        "/usr/sbin/traceroute",
+        "/bin/traceroute",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|path| path.is_file())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -76,7 +80,11 @@ pub fn available() -> bool {
 }
 
 pub async fn run(target: IpAddr, limit: u8, cancel: &CancellationToken) -> Trace {
-    let source = if cfg!(windows) { "tracert (ICMP)" } else { "traceroute (UDP)" };
+    let source = if cfg!(windows) {
+        "tracert (ICMP)"
+    } else {
+        "traceroute (UDP)"
+    };
     let mut result = Trace {
         source,
         state: "failed",
@@ -98,7 +106,17 @@ pub async fn run(target: IpAddr, limit: u8, cancel: &CancellationToken) -> Trace
     #[cfg(target_os = "windows")]
     command.args(["-d", family, "-h", &hops, "-w", "1000", &target_text]);
     #[cfg(target_os = "linux")]
-    command.env("LC_ALL", "C").args(["-n", family, "-m", &hops, "-q", "1", "-w", "1", &target_text]);
+    command.env("LC_ALL", "C").args([
+        "-n",
+        family,
+        "-m",
+        &hops,
+        "-q",
+        "1",
+        "-w",
+        "1",
+        &target_text,
+    ]);
     command
         .kill_on_drop(true)
         .stdin(std::process::Stdio::null())
@@ -136,7 +154,10 @@ pub async fn run(target: IpAddr, limit: u8, cancel: &CancellationToken) -> Trace
         }
     };
     result.hops = parse_hops(&String::from_utf8_lossy(&bytes), limit);
-    result.reached = result.hops.iter().any(|hop| hop.addresses.contains(&target_text));
+    result.reached = result
+        .hops
+        .iter()
+        .any(|hop| hop.addresses.contains(&target_text));
     result.state = if success { "completed" } else { "failed" };
     result
 }
