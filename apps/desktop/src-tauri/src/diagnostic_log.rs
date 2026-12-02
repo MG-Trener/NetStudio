@@ -57,6 +57,7 @@ fn allowed(s: &str) -> bool {
             | "ping_cancel"
             | "diagnostics_read"
             | "pktmon_inventory"
+            | "capture_parse"
             | "firewall_inventory"
             | "firewall_plan"
             | "adapt_inventory"
