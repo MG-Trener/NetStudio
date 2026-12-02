@@ -16,6 +16,7 @@ import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
 import {TracePanel,useTrace,traceActive} from './trace-panel';
 import {RemoteWorkspace} from './remote-workspace';
+import {FtpPanel} from './ftp-panel';
 import {profileApi,type SshProfile} from './ssh-profiles';
 import {LogPanel} from './log-panel';
 import {reportFrontend} from './logged-invoke';
@@ -119,6 +120,7 @@ function App(){
   const selected=layout.selected;
   function renderPanel(id:PanelId){
     switch(id){
+      case 'ftp':return <FtpPanel ready={ready} tr={tr}/>;
       case 'remote':return <RemoteWorkspace visible={selected==='remote'} ready={ready} tr={tr} profiles={profiles} refreshProfiles={refreshProfiles}/>;
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
