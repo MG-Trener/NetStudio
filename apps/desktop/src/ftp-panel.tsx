@@ -7,8 +7,10 @@ import {enqueueTransfer,transferMetrics,MAX_FTP_QUEUE,type TransferPlan,type Tra
 type Entry={name:string;kind:'file'|'directory'|'other';size:number|null};
 type Reply={state:string;connected:boolean;directory:string|null;entries:Entry[];rawListing:string|null;limited:boolean;transferred:number|null;uniqueName:string|null};
 type SecurityMode='plain'|'explicit'|'implicit';
-type Request={action:'connect';mode:SecurityMode;host:string;port:number;username:string;password:string;authorized:boolean;cleartext:boolean}|{action:'list'|'disconnect'}|{action:'cwd';path:string}|TransferPlan;
-type FtpProfile={securityMode:SecurityMode;id:string;name:string;host:string;port:number;username:string;rememberPassword:boolean};
+type Mutation={operation:'mkdir';name:string}|{operation:'rename';source:string;destination:string;confirmation:string}|{operation:'delete';name:string;confirmation:string};
+type MutationDraft={operation:'mkdir'|'rename'|'delete';source:string;name:string;confirmation:string;directory:string};
+type Request={action:'connect';initialRemote?:string|null;mode:SecurityMode;host:string;port:number;username:string;password:string;authorized:boolean;cleartext:boolean}|{action:'list'|'disconnect'}|{action:'cwd';path:string}|{action:'mutate';expectedDirectory:string;mutation:Mutation}|TransferPlan;
+type FtpProfile={localDirectory:string;remoteDirectory:string;securityMode:SecurityMode;id:string;name:string;host:string;port:number;username:string;rememberPassword:boolean};
 type PasswordMode='keep'|'replace'|'remove';
 type SavedRequest={action:'connect_saved';id:string;authorized:boolean;cleartext:boolean;password:string|null};
 type Props={visible:boolean;ready:boolean;tr:(ru:string,en:string)=>string};
@@ -16,6 +18,10 @@ export function FtpPanel({visible,ready,tr}:Props){
   const [profiles,setProfiles]=useState<FtpProfile[]>([]);
   const [profileId,setProfileId]=useState('');
   const [siteName,setSiteName]=useState('');
+  const [initialLocal,setInitialLocal]=useState('');
+  const [initialRemote,setInitialRemote]=useState('');
+  const [remoteSelected,setRemoteSelected]=useState<Entry|null>(null);
+  const [mutation,setMutation]=useState<MutationDraft|null>(null);
   const [remember,setRemember]=useState(false);
   const [passwordMode,setPasswordMode]=useState<PasswordMode>('keep');
   const [deleteConfirmed,setDeleteConfirmed]=useState(false);
@@ -59,6 +65,21 @@ export function FtpPanel({visible,ready,tr}:Props){
   const portValid=/^\d+$/.test(port)&&Number(port)>=1&&Number(port)<=65535;
   const blocked=pending||localPending||sitesPending||batchRunning;
   const remoteNavBlocked=blocked||queue.length>0;
+  const mutationReady=!!listing?.directory?.startsWith('/')&&!listing.limited&&listing.rawListing==null&&!remoteNavBlocked;
+  const fullRemote=(directory:string,name:string)=>directory.replace(/\/+$/,'')+'/'+name;
+  const validLeaf=(name:string)=>!!name&&new TextEncoder().encode(name).length<=255&&!/^[ -]| $|[\\/\x00-\x1f\x7f]/.test(name)&&name!=='.'&&name!=='..';
+  function prepareMutation(operation:MutationDraft['operation']){
+    if(!mutationReady||!listing?.directory||(operation!=='mkdir'&&!remoteSelected))return;
+    setMutation({operation,source:remoteSelected?.name??'',name:operation==='mkdir'?'':remoteSelected?.name??'',confirmation:'',directory:listing.directory});
+  }
+  async function executeMutation(){
+    const m=mutation;
+    if(!m||!mutationReady||m.directory!==listing?.directory||!validLeaf(m.name))return;
+    if(m.operation!=='mkdir'&&m.confirmation!==fullRemote(m.directory,m.name))return;
+    if(m.operation==='rename'&&m.source.toLowerCase()===m.name.toLowerCase())return;
+    const request:Mutation=m.operation==='mkdir'?{operation:'mkdir',name:m.name}:m.operation==='rename'?{operation:'rename',source:m.source,destination:m.name,confirmation:m.confirmation}:{operation:'delete',name:m.name,confirmation:m.confirmation};
+    setMutation(null);await run(()=>({action:'mutate',expectedDirectory:m.directory,mutation:request}));
+  }
   const metrics=progress?transferMetrics(progress):null;
   function replaceQueue(value:TransferPlan[]){queueRef.current=value;setQueue(value);}
   function plan(direction:'upload'|'download'):TransferPlan|null{
@@ -126,7 +147,9 @@ export function FtpPanel({visible,ready,tr}:Props){
     finally{localGate.current=false;setLocalPending(false);}
   }
   function selectRemote(row:Entry){
-    if(blocked||row.kind!=='file')return;
+    if(blocked||row.kind==='other')return;
+    setRemoteSelected(row);setMutation(null);
+    if(row.kind==='directory'){setPath('');setDestination('');return;}
     setPath(row.name);
     const target=local?downloadPath(local.path,row.name):null;
     setDestination(target??'');
@@ -159,7 +182,7 @@ export function FtpPanel({visible,ready,tr}:Props){
   useEffect(()=>{if(!visible){setPassword('');setConsent(false);}},[visible]);
   function chooseSite(id:string){
     const p=profiles.find(v=>v.id===id);
-    setProfileId(p?.id??'');setSiteName(p?.name??'');setHost(p?.host??'');setMode(p?.securityMode??'plain');setPort(String(p?.port??21));setUsername(p?.username??'');setPassword('');setRemember(p?.rememberPassword??false);setPasswordMode('keep');setConsent(false);setDeleteConfirmed(false);setSitesError('');setNotice('');
+    setProfileId(p?.id??'');setSiteName(p?.name??'');setInitialLocal(p?.localDirectory??'');setInitialRemote(p?.remoteDirectory??'');setHost(p?.host??'');setMode(p?.securityMode??'plain');setPort(String(p?.port??21));setUsername(p?.username??'');setPassword('');setRemember(p?.rememberPassword??false);setPasswordMode('keep');setConsent(false);setDeleteConfirmed(false);setSitesError('');setNotice('');
   }
   function changedEndpoint(){
     setProfileId('');setRemember(false);setPasswordMode('keep');setPassword('');setConsent(false);setDeleteConfirmed(false);
@@ -170,9 +193,9 @@ export function FtpPanel({visible,ready,tr}:Props){
     sitesGate.current=true;setSitesPending(true);setSitesError('');setNotice('');
     try{
       const saved=selectedProfile
-        ?await invoke<FtpProfile>('ftp_profile_update',{id:selectedProfile.id,name:siteName,mode:passwordMode,password:passwordMode==='replace'?password:null})
-        :await invoke<FtpProfile>('ftp_profile_create',{request:{name:siteName,host:host.trim(),securityMode:mode,port:Number(port),username,rememberPassword:remember,password:remember?password:null}});
-      setProfileId(saved.id);setSiteName(saved.name);setHost(saved.host);setMode(saved.securityMode);setPort(String(saved.port));setUsername(saved.username);setRemember(saved.rememberPassword);setPasswordMode('keep');setDeleteConfirmed(false);
+        ?await invoke<FtpProfile>('ftp_profile_update',{id:selectedProfile.id,name:siteName,localDirectory:initialLocal,remoteDirectory:initialRemote,mode:passwordMode,password:passwordMode==='replace'?password:null})
+        :await invoke<FtpProfile>('ftp_profile_create',{request:{name:siteName,localDirectory:initialLocal,remoteDirectory:initialRemote,host:host.trim(),securityMode:mode,port:Number(port),username,rememberPassword:remember,password:remember?password:null}});
+      setProfileId(saved.id);setSiteName(saved.name);setInitialLocal(saved.localDirectory);setInitialRemote(saved.remoteDirectory);setHost(saved.host);setMode(saved.securityMode);setPort(String(saved.port));setUsername(saved.username);setRemember(saved.rememberPassword);setPasswordMode('keep');setDeleteConfirmed(false);
       setNotice(tr('Подключение сохранено.','Site saved.'));
     }catch(e){setSitesError(errorText(e));}
     finally{
@@ -200,10 +223,16 @@ export function FtpPanel({visible,ready,tr}:Props){
       sent=true;sentToBackend.current=true;
       const result=request.action==='connect_saved'?await invoke<Reply>('ftp_connect_saved',{id:request.id,authorized:request.authorized,cleartext:request.cleartext,password:request.password}):await invoke<Reply>('ftp_action',{request});
       setConnected(result.connected);
-      if(request.action==='connect'||request.action==='connect_saved'||request.action==='list'||request.action==='cwd'){
-        setListing(result);setPath('');setDestination('');setQuery('');
+      if(request.action==='connect'||request.action==='connect_saved'||request.action==='list'||request.action==='cwd'||request.action==='mutate'){
+        setListing(result);setPath('');setDestination('');setQuery('');setRemoteSelected(null);setMutation(null);
+        if(request.action==='mutate')setNotice(tr('Операция подтверждена сервером.','Operation acknowledged by server.'));
+        if(request.action==='connect'||request.action==='connect_saved'){
+          const start=request.action==='connect_saved'?selectedProfile?.localDirectory:initialLocal;
+          setLocal(null);setLocalPath(start??'');setLocalSelected(null);setLocalQuery('');setLocalError('');
+          if(start){try{const value=await invoke<LocalListing>('local_list',{path:start});setLocal(value);setLocalPath(value.path);}catch(e){setLocalError(errorText(e));}}
+        }
       }else if(request.action==='disconnect'){
-        setListing(null);setPath('');setLocalSelected(null);setDestination('');setConsent(false);drag.current=null;replaceQueue([]);
+        setListing(null);setRemoteSelected(null);setMutation(null);setPath('');setLocalSelected(null);setDestination('');setConsent(false);drag.current=null;replaceQueue([]);
       }else if(request.action==='download'){
         setNotice(tr('Файл сохранён без перезаписи. Байт: ','File saved without replacement. Bytes: ')+(result.transferred??0));
       }else{
@@ -213,7 +242,7 @@ export function FtpPanel({visible,ready,tr}:Props){
       return result.connected;
     }catch(e){
       setError(errorText(e));
-      if(sent){setConnected(false);setListing(null);setConsent(false);if(!inBatch)replaceQueue([]);}
+      if(sent){setConnected(false);setListing(null);setRemoteSelected(null);setMutation(null);setConsent(false);if(!inBatch)replaceQueue([]);}
       return false;
     }finally{
       if(activeId){try{const value=await invoke<TransferProgress|null>('ftp_transfer_progress');if(value?.id===activeId){setProgress(value);setProgressError('');}}catch(e){setProgressError(errorText(e));}}
@@ -232,7 +261,7 @@ export function FtpPanel({visible,ready,tr}:Props){
     {mode==='plain'?<p className="error">{tr('Обычный FTP: пароль, команды и файлы передаются без шифрования. Используйте только в доверенной изолированной сети. Для защищённого соединения используйте SSH/SFTP.','Plain FTP sends passwords, commands and files without encryption. Use only on a trusted isolated network. For encrypted connections use SSH/SFTP.')}</p>:<p className="muted">{tr('FTPS шифрует управляющее соединение и файлы. Сертификат проверяется по доверенным публичным центрам и имени сервера. При ошибке TLS подключение прекращается; перехода на FTP нет.','FTPS encrypts control and data channels. Certificates are checked against trusted public roots and server identity. TLS failure closes the connection; no FTP fallback.')}</p>}
     <h3>{tr('Менеджер сайтов','Site Manager')}</h3>
     <div className="form-row"><label>{tr('Сохранённые подключения','Saved sites')}<select value={profileId} disabled={connected||pending||sitesPending} onChange={e=>chooseSite(e.target.value)}><option value="">{tr('Новое подключение','New site')}</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.securityMode==='plain'?'FTP':p.securityMode==='explicit'?'FTPS explicit':'FTPS implicit'} · {p.username}@{p.host}:{p.port}</option>)}</select></label><button disabled={connected||pending||sitesPending} onClick={()=>chooseSite('')}>+ {tr('Новое','New')}</button></div>
-    <form onSubmit={e=>{e.preventDefault();if(connected||pending||sitesPending||!host.trim()||!portValid||!username||!consent)return;void run(()=>selectedProfile?{action:'connect_saved',id:selectedProfile.id,authorized:consent,cleartext:mode==='plain'&&consent,password:password||(!selectedProfile.rememberPassword?'':null)}:{action:'connect',mode,host:host.trim(),port:Number(port),username,password,authorized:consent,cleartext:mode==='plain'&&consent});}}>
+    <form onSubmit={e=>{e.preventDefault();if(connected||pending||sitesPending||!host.trim()||!portValid||!username||!consent)return;void run(()=>selectedProfile?{action:'connect_saved',id:selectedProfile.id,authorized:consent,cleartext:mode==='plain'&&consent,password:password||(!selectedProfile.rememberPassword?'':null)}:{action:'connect',initialRemote:initialRemote||null,mode,host:host.trim(),port:Number(port),username,password,authorized:consent,cleartext:mode==='plain'&&consent});}}>
       <div className="form-row">
         <label>{tr('Протокол','Protocol')}<select value={mode} disabled={blocked||connected} onChange={e=>{const next=e.target.value as SecurityMode;setMode(next);setPort(next==='implicit'?'990':'21');changedEndpoint();}}><option value="plain">FTP</option><option value="explicit">FTPS · Explicit TLS</option><option value="implicit">FTPS · Implicit TLS</option></select></label>
         <label>{tr('IP или имя сервера','Server IP or hostname')}<input value={host} maxLength={253} disabled={pending||connected||sitesPending} onChange={e=>{setHost(e.target.value);changedEndpoint();}} placeholder="192.0.2.10"/></label>
@@ -242,6 +271,8 @@ export function FtpPanel({visible,ready,tr}:Props){
       </div>
       <div className="transfer-plan"><label>{tr('Название подключения','Site name')}<input value={siteName} maxLength={128} disabled={connected||pending||sitesPending} onChange={e=>setSiteName(e.target.value)} placeholder={tr('Например: FTP лаборатории','For example: Laboratory FTP')}/></label>
       {selectedProfile?<label>{tr('Сохранённый пароль','Saved password')}<select value={passwordMode} disabled={connected||pending||sitesPending} onChange={e=>setPasswordMode(e.target.value as PasswordMode)}><option value="keep">{tr('Оставить как есть','Keep unchanged')}</option><option value="replace">{tr('Сохранить введённый пароль','Save entered password')}</option><option value="remove">{tr('Удалить сохранённый пароль','Remove saved password')}</option></select></label>:<label className="check"><input type="checkbox" checked={remember} disabled={connected||pending||sitesPending} onChange={e=>setRemember(e.target.checked)}/>{tr('Сохранить пароль в диспетчере учётных данных Windows','Save password in Windows Credential Manager')}</label>}
+      <div className="form-row"><label>{tr('Начальный локальный каталог','Initial local directory')}<input title={tr('Абсолютный путь Windows; пусто — выбрать вручную','Absolute Windows path; blank means choose manually')} value={initialLocal} maxLength={4096} disabled={connected||blocked} onChange={e=>setInitialLocal(e.target.value)} placeholder="C:\\Lab"/></label><label>{tr('Начальный каталог FTP','Initial FTP directory')}<input title={tr('Абсолютный путь на сервере; пусто — каталог входа','Absolute server path; blank means login directory')} value={initialRemote} maxLength={2048} disabled={connected||blocked} onChange={e=>setInitialRemote(e.target.value)} placeholder="/incoming"/></label></div>
+      <p className="muted">{tr('Для сохранённого сайта используются сохранённые начальные каталоги; сохраните изменения перед входом.','Saved sites use their stored initial directories; save changes before connecting.')}</p>
       <p className="muted">{tr('Настройки сохраняются локально. Сохранение профиля не подключается к серверу. Изменение адреса, порта, протокола или пользователя создаёт новый профиль.','Settings are stored locally. Saving does not connect to the server. Changing host, port, protocol or username creates a new profile.')}</p>
       <div className="actions"><button type="button" disabled={!ready||connected||pending||sitesPending||!siteName.trim()||!host.trim()||!portValid||!username||(selectedProfile?passwordMode==='replace'&&!password:remember&&!password)} onClick={()=>void saveSite()}>{tr('Сохранить подключение','Save site')}</button>{selectedProfile&&<button type="button" disabled={connected||pending||sitesPending||!deleteConfirmed} onClick={()=>void deleteSite()}>{tr('Удалить профиль','Delete site')}</button>}</div>
       {selectedProfile&&<label className="check"><input type="checkbox" checked={deleteConfirmed} disabled={connected||pending||sitesPending} onChange={e=>setDeleteConfirmed(e.target.checked)}/>{tr('Подтверждаю удаление выбранного профиля и его пароля','Confirm deleting selected profile and its password')}</label>}
@@ -281,7 +312,12 @@ export function FtpPanel({visible,ready,tr}:Props){
           <div className="actions"><button disabled={remoteNavBlocked} onClick={()=>void run(()=>({action:'cwd',path:'..'}))}>↑ {tr('Вверх','Up')}</button><button disabled={blocked} onClick={()=>void run(()=>({action:'list'}))}>{tr('Обновить','Refresh')}</button></div>
           <label>{tr('Поиск в каталоге','Filter directory')}<input value={query} maxLength={128} onChange={e=>setQuery(e.target.value)}/></label>
           {listing?.limited&&<p className="muted">{tr('Список ограничен или содержит неподдерживаемые имена.','Listing is limited or contains unsupported names.')}</p>}
-          {listing?.rawListing!=null?<><p className="muted">{tr('Сервер не поддерживает MLSD. Показан исходный LIST; введите путь вручную.','Server does not support MLSD. Raw LIST is shown; enter path manually.')}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{listing.rawListing}</pre></>:<div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i} className={path===row.name?'file-selected':''} draggable={!blocked&&row.kind==='file'} onDragStart={e=>{if(blocked||row.kind!=='file'){e.preventDefault();return;}drag.current={side:'remote',row};e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-netstudio-ftp','remote');}} onDragEnd={()=>{drag.current=null;}}><td><button className="remote-file" disabled={blocked||row.kind==='other'||(row.kind==='directory'&&remoteNavBlocked)} onClick={()=>row.kind==='directory'?void run(()=>({action:'cwd',path:row.name})):selectRemote(row)}>{row.kind==='directory'?'▱ ':'· '}{row.name}</button></td><td>{row.kind==='directory'?tr('Папка','Folder'):row.kind==='file'?tr('Файл','File'):tr('Другое','Other')}</td><td>{fileSize(row.size)}</td></tr>)}</tbody></table></div>}
+          {listing?.rawListing!=null?<><p className="muted">{tr('Сервер не поддерживает MLSD. Показан исходный LIST; введите путь вручную.','Server does not support MLSD. Raw LIST is shown; enter path manually.')}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{listing.rawListing}</pre></>:<div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i} className={remoteSelected?.name===row.name?'file-selected':''} draggable={!blocked&&row.kind==='file'} onDragStart={e=>{if(blocked||row.kind!=='file'){e.preventDefault();return;}drag.current={side:'remote',row};e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-netstudio-ftp','remote');}} onDragEnd={()=>{drag.current=null;}}><td><button className="remote-file" disabled={blocked||row.kind==='other'} title={row.kind==='directory'?tr('Выбрать каталог; двойной щелчок открывает','Select directory; double-click to open'):tr('Выбрать файл','Select file')} onClick={()=>selectRemote(row)} onDoubleClick={()=>{if(row.kind==='directory'&&!remoteNavBlocked)void run(()=>({action:'cwd',path:row.name}));}} onKeyDown={e=>{if(e.key==='Enter'&&row.kind==='directory'&&!remoteNavBlocked){e.preventDefault();void run(()=>({action:'cwd',path:row.name}));}}}>{row.kind==='directory'?'▱ ':'· '}{row.name}</button></td><td>{row.kind==='directory'?tr('Папка','Folder'):row.kind==='file'?tr('Файл','File'):tr('Другое','Other')}</td><td>{fileSize(row.size)}</td></tr>)}</tbody></table></div>}
+          {remoteSelected?.kind==='directory'&&<button title={tr('Открыть выбранную папку','Open selected folder')} disabled={remoteNavBlocked} onClick={()=>void run(()=>({action:'cwd',path:remoteSelected.name}))}>{tr('Открыть выбранную папку','Open selected folder')}</button>}
+          <div className="actions file-mutation-actions"><button title={tr('Создать один новый каталог в текущей папке','Create one folder in the current directory')} disabled={!mutationReady} onClick={()=>prepareMutation('mkdir')}>{tr('Новая папка','New folder')}</button><button title={tr('Переименовать выбранный файл или каталог','Rename selected file or directory')} disabled={!mutationReady||!remoteSelected} onClick={()=>prepareMutation('rename')}>{tr('Переименовать','Rename')}</button><button title={tr('Удалить один файл или пустой каталог','Delete one file or empty directory')} disabled={!mutationReady||!remoteSelected} onClick={()=>prepareMutation('delete')}>{tr('Удалить','Delete')}</button></div>
+          {!mutationReady&&!blocked&&<p className="muted">{tr('Для изменений требуется полный MLSD, абсолютный PWD и пустая очередь.','Mutations require complete MLSD, absolute PWD and an empty queue.')}</p>}
+          {mutation&&<div className="transfer-plan"><h4>{mutation.operation==='mkdir'?tr('Новая папка','New folder'):mutation.operation==='rename'?tr('Переименование','Rename'):tr('Удаление','Delete')}</h4><p className="mono">{mutation.directory}</p>{mutation.operation!=='mkdir'&&<p>{mutation.source}</p>}{mutation.operation!=='delete'&&<label>{tr('Новое имя','New name')}<input value={mutation.name} maxLength={255} disabled={blocked} onChange={e=>setMutation({...mutation,name:e.target.value,confirmation:''})}/></label>}{mutation.operation!=='mkdir'&&<><p className="error">{mutation.operation==='rename'?tr('FTP не гарантирует атомарную защиту от перезаписи при переименовании. Если другой клиент создаст такое имя после проверки, сервер может заменить объект.','FTP cannot guarantee atomic no-replace rename. If another client creates the name after the check, the server may replace it.'):tr('Удаление окончательное. Для каталога используется RMD без обхода содержимого.','Deletion is permanent. For a directory, RMD is used without traversing contents.')}</p><label>{tr('Для подтверждения введите точно: ','To confirm, type exactly: ')}{fullRemote(mutation.directory,mutation.name)}<input value={mutation.confirmation} maxLength={2304} disabled={blocked} onChange={e=>setMutation({...mutation,confirmation:e.target.value})}/></label></>}
+          <div className="actions"><button className="primary" disabled={!mutationReady||!validLeaf(mutation.name)||(mutation.operation!=='mkdir'&&mutation.confirmation!==fullRemote(mutation.directory,mutation.name))||(mutation.operation==='rename'&&mutation.source.toLowerCase()===mutation.name.toLowerCase())} onClick={()=>void executeMutation()}>{tr('Выполнить','Execute')}</button><button onClick={()=>setMutation(null)} disabled={blocked}>{tr('Отмена','Cancel')}</button></div></div>}
           <div className="form-row"><label>{tr('Удалённый путь','Remote path')}<input value={path} maxLength={2048} disabled={blocked} onChange={e=>{setPath(e.target.value);setDestination('');}}/></label><button disabled={!path||remoteNavBlocked} onClick={()=>void run(()=>({action:'cwd',path}))}>{tr('Открыть каталог','Open directory')}</button></div>
         </section>
       </div>
