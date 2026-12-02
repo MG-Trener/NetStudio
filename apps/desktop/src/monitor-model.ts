@@ -24,3 +24,12 @@ export function uptime(seconds:number|null):string{
   const minutes=Math.floor(seconds/60);
   return Math.floor(minutes/1440)+'d '+Math.floor(minutes%1440/60)+'h '+minutes%60+'m';
 }
+
+export type DiskRow={device:string;sizeKib:number;usedKib:number;availableKib:number;percent:number;mount:string};
+export function diskRow(line:string):DiskRow|null{
+  const match=line.match(/^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+)$/);
+  if(!match)return null;
+  const [sizeKib,usedKib,availableKib,percent]=match.slice(2,6).map(Number);
+  if(![sizeKib,usedKib,availableKib,percent].every(Number.isSafeInteger)||sizeKib<=0||percent<0)return null;
+  return {device:match[1],sizeKib,usedKib,availableKib,percent,mount:match[6]};
+}
