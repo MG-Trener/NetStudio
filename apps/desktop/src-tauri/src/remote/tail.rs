@@ -129,13 +129,17 @@ pub async fn remote_tail_read(
     {
         return Err(ErrorDto::validation("Invalid log cursor"));
     }
-    with_remote(state.inner().clone(), request.connection_id.clone(), move |connection| {
-        let connection = connection
-            .as_ref()
-            .filter(|c| c.info.id == request.connection_id)
-            .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
-        read_chunk(&connection.sftp, &request)
-    })
+    with_remote(
+        state.inner().clone(),
+        request.connection_id.clone(),
+        move |connection| {
+            let connection = connection
+                .as_ref()
+                .filter(|c| c.info.id == request.connection_id)
+                .ok_or_else(|| error("disconnected", "SSH connection changed or disconnected"))?;
+            read_chunk(&connection.sftp, &request)
+        },
+    )
     .await
 }
 
