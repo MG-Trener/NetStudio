@@ -17,6 +17,14 @@ use windows_sys::{
     },
 };
 
+/// Distinguish refusal before a create attempt from an uncertain outcome
+/// after invoking the OS mutation. Never automatically retry the latter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreateError {
+    NotAttempted(u32),
+    OutcomeUnknown(u32),
+}
+
 pub struct Receipt {
     row: MIB_UNICASTIPADDRESS_ROW,
     creation: i64,
@@ -68,30 +76,32 @@ fn row_for(trial: &Trial) -> Result<MIB_UNICASTIPADDRESS_ROW, u32> {
 /// policy/preflight and serialize mutations; this primitive alone is not safe
 /// to expose to IPC. Successful create without read-back may leave a temporary
 /// lease until OS expiry; caller must report unknown outcome, not retry.
-pub unsafe fn create_trial(trial: &Trial) -> Result<Receipt, u32> {
-    let row = row_for(trial)?;
+pub unsafe fn create_trial(trial: &Trial) -> Result<Receipt, CreateError> {
+    let row = row_for(trial).map_err(CreateError::NotAttempted)?;
     let mut existing = row;
     let status = unsafe { GetUnicastIpAddressEntry(&mut existing) };
     if status == 0 {
-        return Err(5010);
+        return Err(CreateError::NotAttempted(5010));
     }
     if status != 1168 {
-        return Err(status);
+        return Err(CreateError::NotAttempted(status));
     }
     let status = unsafe { CreateUnicastIpAddressEntry(&row) };
     if status != 0 {
-        return Err(status);
+        return Err(CreateError::OutcomeUnknown(status));
     }
     let mut actual = row;
     let status = unsafe { GetUnicastIpAddressEntry(&mut actual) };
     if status != 0 {
-        return Err(status);
+        return Err(CreateError::OutcomeUnknown(status));
     }
     if actual.CreationTimeStamp == 0
         || actual.ValidLifetime > LEASE_SECONDS
+        || actual.PreferredLifetime > actual.ValidLifetime
+        || actual.SkipAsSource != row.SkipAsSource
         || actual.OnLinkPrefixLength != trial.prefix
     {
-        return Err(13);
+        return Err(CreateError::OutcomeUnknown(13));
     }
     Ok(Receipt {
         creation: actual.CreationTimeStamp,
@@ -106,10 +116,16 @@ impl Receipt {
         if status != 0 {
             return Err(status);
         }
-        if actual.CreationTimeStamp != self.creation {
+        if actual.CreationTimeStamp != self.creation
+            || actual.OnLinkPrefixLength != self.row.OnLinkPrefixLength
+            || actual.ValidLifetime > LEASE_SECONDS
+            || actual.PreferredLifetime > actual.ValidLifetime
+            || actual.SkipAsSource != self.row.SkipAsSource
+        {
             return Err(13);
         }
-        Ok(actual.DadState == IpDadStatePreferred)
+        Ok(actual.ValidLifetime > 0 && actual.PreferredLifetime > 0
+            && actual.DadState == IpDadStatePreferred)
     }
 
     /// Best-effort identity check; Windows does not offer atomic conditional delete.
