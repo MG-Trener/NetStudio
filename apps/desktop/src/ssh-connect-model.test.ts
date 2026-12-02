@@ -3,6 +3,11 @@ import {observedKey,validEndpoint,knownKey,sshError} from './ssh-connect-model';
 import type {SshProfile} from './ssh-profiles';
 const profile:SshProfile={id:'fixture',name:'Debian',host:'192.168.50.3',port:2222,username:'tester',fingerprint:'SHA256:fixture',rememberPassword:false};
 describe('SSH connection form',()=>{
+  it('uses fixed diagnostic messages for invalid key and rejected key authentication',()=>{
+    const tr=(_ru:string,en:string)=>en;
+    expect(sshError({code:'private_key',message:'synthetic secret'},tr,()=> 'fallback')).toContain('OpenSSH or PEM');
+    expect(sshError({code:'key_authentication',message:'synthetic secret'},tr,()=> 'fallback')).not.toContain('synthetic secret');
+  });
   it('reports a failed second transport without claiming a successful connection',()=>{
     const tr=(_ru:string,en:string)=>en;
     expect(sshError({code:'terminal_connect'},tr,()=> 'fallback')).toContain('No connection was created');
