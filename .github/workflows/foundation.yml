@@ -1,6 +1,11 @@
 name: Foundation CI (Windows)
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - development/e0-foundation
+    paths:
+      - 'docs/preview-build-20261203-ci-fix.md'
 permissions:
   contents: read
 jobs:
