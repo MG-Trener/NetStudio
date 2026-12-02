@@ -1,6 +1,6 @@
 export type LocalEntry={name:string;path:string;kind:string;size:number|null;modified:number|null};
 export type LocalListing={path:string;parent:string|null;rows:LocalEntry[];truncated:boolean;skipped:number};
-export const FTP_FILE_LIMIT=8*1024*1024;
+export const FTP_FILE_LIMIT=1024*1024*1024;
 export function safeDownloadName(name:string):boolean{
   if(!name||name==='.'||name==='..'||/[<>:"/\\|?*\x00-\x1f\x7f]/.test(name)||/[. ]$/.test(name))return false;
   const stem=name.split('.')[0].trimEnd().toUpperCase();
