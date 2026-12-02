@@ -221,7 +221,7 @@ fn classic(bytes: &[u8], order: Order, units: u64, result: &mut Capture) -> Pars
     if order.u16(&bytes[4..]) != 2 || order.u16(&bytes[6..]) != 4 { return Err("Unsupported PCAP version"); }
     let snap = order.u32(&bytes[16..]);
     if snap == 0 { return Err("Invalid PCAP snapshot length"); }
-    let iface = Interface { link: order.u16(&match order { Order::Little => [bytes[20], bytes[21]], Order::Big => [bytes[22], bytes[23]] }), snap, units: Some(units), offset: 0 };
+    let iface = Interface { link: order.u32(&bytes[20..]) as u16, snap, units: Some(units), offset: 0 };
     let mut pos = 24;
     while pos < bytes.len() {
         if result.packets.len() == MAX_PACKETS { result.limited = true; break; }
@@ -393,6 +393,37 @@ mod tests {
         assert_eq!(c.packets[0].timestamp.as_deref(),Some("1.500000000"));
         assert_eq!(c.packets[0].captured_length,42);
         *b.last_mut().unwrap() = 1;
+        assert!(parse(&b).is_err());
+    }
+    #[test]
+    fn big_endian_nanosecond_capture_and_packet_limit() {
+        let frame = udp();
+        let mut b = vec![0xa1,0xb2,0x3c,0x4d,0,2,0,4,0,0,0,0,0,0,0,0];
+        for v in [65535u32,1,10,123,42,42] { b.extend_from_slice(&v.to_be_bytes()); }
+        b.extend_from_slice(&frame);
+        let c = parse(&b).unwrap();
+        assert_eq!(c.packets[0].timestamp.as_deref(),Some("10.000000123"));
+        assert_eq!(c.packets[0].link_type,1);
+        let mut many = pcap(&[]);
+        let record = many[24..].to_vec();
+        for _ in 0..MAX_PACKETS { many.extend_from_slice(&record); }
+        let c = parse(&many).unwrap();
+        assert!(c.limited);
+        assert_eq!(c.packets.len(),MAX_PACKETS);
+        assert!(c.parsed_bytes < c.file_bytes);
+    }
+    #[test]
+    fn invalid_interface_and_fragment_do_not_produce_ports() {
+        let mut frame = udp();
+        frame[20..22].copy_from_slice(&0x2000u16.to_be_bytes());
+        let c = parse(&pcap(&frame)).unwrap();
+        assert_eq!(c.packets[0].decode_state,"fragment");
+        assert_eq!(c.packets[0].destination_port,None);
+        let mut b = Vec::new();
+        let mut shb = vec![0x4d,0x3c,0x2b,0x1a,1,0,0,0];
+        shb.extend_from_slice(&[255;8]);
+        block(&mut b, 0x0a0d0d0a, &shb);
+        block(&mut b,6,&[0;20]);
         assert!(parse(&b).is_err());
     }
     #[test]
