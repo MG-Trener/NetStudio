@@ -78,3 +78,5 @@ Windows UX follow-up: new bounded private IPv4 ICMP discovery uses existing OS p
 TCP scanner full-range source follow-up: same Tokio TCP-connect implementation, 65535 endpoint cap with 32 concurrent sockets; page-size 100 IPC, not repeated transfer of entire result list. Native resource usage, long-run cancellation and Windows socket behavior remain unverified.
 
 Combined local discovery reuses Windows SendARP and existing OS Ping adapter, sequentially within the existing 120 s soft job budget. ICMP is only a fallback and uses OS routing, not source-bound sockets; cached/known addresses do not get ICMP measurements. Native SendARP can wait past cancellation or deadline; no new dependencies or adapter mutations. Large/unresponsive scopes may return partial results.
+
+Windows temporary address prototype retains a fixed 90-second OS lifetime and SkipAsSource. New read-only baseline checks and native-lab typed create outcomes are source only; no live address creation/removal, helper launch or elevation performed. Actual lifetime/DAD/route behavior and crash recovery unverified.
