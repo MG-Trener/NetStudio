@@ -22,3 +22,5 @@ Windows 10, Debian 12 and Ubuntu 24.04 remain secondary targets. Debian 11 is a 
 CI evidence (foundation run 46800836097): native binary compilation, Rust and frontend tests passed on Windows Server 2022 and Ubuntu 24.04; formatting failed. These runners do not prove runtime smoke on Windows 11 or Debian 13. UI-01 native visual check pending.
 
 UI-01 CI run 46804457486: Ubuntu all checks passed; Windows Rust and frontend unit tests passed but TypeScript TS6231 prevented native build. Explicit project and copy import remediation pending verification.
+
+Development preview checklist: preview-acceptance.md. Target Windows 11/Debian 13 runtime not tested. CI trace loopback passed on Windows Server 2022 and Ubuntu 24.04; executable upload requires all checks to pass.

@@ -127,6 +127,40 @@ mod tests {
         assert!(!result.failed);
     }
     #[tokio::test]
+    async fn loopback_closed_port_refused() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = listener.local_addr().unwrap();
+        drop(listener);
+        let result = scan(
+            vec![endpoint],
+            Duration::from_secs(1),
+            CancellationToken::new(),
+            |_| {},
+        )
+        .await;
+        assert!(!result.failed);
+        assert_eq!(result.results[0].state, ProbeState::Refused);
+    }
+
+    #[tokio::test]
+    async fn cancellation_during_scan_stops_scheduling() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = listener.local_addr().unwrap();
+        let token = CancellationToken::new();
+        let result = scan(
+            vec![endpoint; 64],
+            Duration::from_secs(1),
+            token.clone(),
+            |_| token.cancel(),
+        )
+        .await;
+        assert!(result.cancelled);
+        assert!(!result.failed);
+        assert!(!result.results.is_empty());
+        assert!(result.results.len() <= 32);
+    }
+
+    #[tokio::test]
     async fn cancellation_prevents_connects() {
         let token = CancellationToken::new();
         token.cancel();

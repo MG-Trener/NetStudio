@@ -63,19 +63,41 @@ jobs:
       - name: Native build (not installer)
         if: always()
         run: pnpm build:native
+      - name: Windows preview integrity manifest
+        if: runner.os == 'Windows' && success()
+        shell: pwsh
+        run: |
+          $binary = 'target/release/netstudio-desktop.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 $binary).Hash.ToLowerInvariant()
+          "$hash  netstudio-desktop.exe" | Set-Content -Encoding ascii target/release/SHA256SUMS.txt
+          "source_commit=$(git rev-parse HEAD)" | Set-Content -Encoding ascii target/release/BUILD.txt
+      - name: Linux preview integrity manifest
+        if: runner.os == 'Linux' && success()
+        run: |
+          cd target/release
+          sha256sum netstudio-desktop > SHA256SUMS.txt
+          echo "source_commit=$(git rev-parse HEAD)" > BUILD.txt
       - name: Windows development executable
         if: runner.os == 'Windows' && success()
         uses: actions/upload-artifact@v4
         with:
           name: netstudio-windows-x64-dev
-          path: target/release/netstudio-desktop.exe
+          path: |
+            target/release/netstudio-desktop.exe
+            target/release/SHA256SUMS.txt
+            target/release/BUILD.txt
+          retention-days: 30
           if-no-files-found: error
       - name: Linux development executable
         if: runner.os == 'Linux' && success()
         uses: actions/upload-artifact@v4
         with:
           name: netstudio-linux-x64-dev
-          path: target/release/netstudio-desktop
+          path: |
+            target/release/netstudio-desktop
+            target/release/SHA256SUMS.txt
+            target/release/BUILD.txt
+          retention-days: 30
           if-no-files-found: error
       - name: Resolved dependency locks for review
         if: always()

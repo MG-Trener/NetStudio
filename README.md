@@ -5,7 +5,7 @@ Local network engineering desktop toolkit (Windows/Linux). **Development preview
 Source of truth: [technical specification](NetStudio_CODEX_SPEC.md). [Roadmap](docs/roadmap.md) · [Requirements](docs/requirements.md) · [Platform matrix](docs/platform-matrix.md) · [Testing](docs/testing.md).
 
 ## Current slice
-Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and theme settings, IPv4/IPv6 calculation, authorized bounded TCP connect probes, cancellation, recent scan history, multi-panel workspace and native ICMP Ping (new source, pending CI). Other modules are explicitly planned. No Npcap or cloud services are intentionally added. Native builds, lockfiles and offline installers are not yet verified.
+Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and theme settings, IPv4/IPv6 calculation, authorized bounded TCP connect probes, cancellation, recent scan history, multi-panel workspace and native ICMP Ping, diagnostics, DNS, RDAP and traceroute. Other modules are explicitly planned. No Npcap or cloud services are intentionally added. CI binary compilation and local native tool smoke tests are documented separately from actual target desktop acceptance. Lockfiles and offline installers remain pending.
 
 ## Development
 Prerequisites: Rust stable (rustup), Node 22 (at least 22.12), pnpm 10.15.1, Git.
@@ -40,3 +40,7 @@ Extended IP Calculator: compare networks, check membership and split CIDR (exact
 WHOIS/RDAP (new source): local-only by default; optional one-shot HTTPS lookup via IANA bootstrap and selected registration service, cached summary in SQLite for 24 h (stale marked). No classic port-43 WHOIS or manual import yet. No automatic refresh; no external queries for classified private/special targets.
 
 Traceroute: Windows tracert (ICMP), Linux traceroute (UDP), authorized literal IP, max 20 hops, 75 s process deadline, Stop supported. Results shown on completion. CI uploads unsigned development executables only after successful checks. Windows requires WebView2, Linux requires compatible system libraries and utilities. Not an installer or a release.
+
+## Test the development preview
+
+See [preview download and acceptance checklist](docs/preview-acceptance.md). Successful CI jobs publish unsigned binaries, SHA-256 manifests and the checked-out source commit; no preview is published for failed jobs.

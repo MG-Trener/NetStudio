@@ -24,3 +24,5 @@ ND-01/ND-02 slice: explicit DNS A/AAAA/PTR and CIDR comparison/membership/split 
 ND-06 RDAP first slice: local special-use classification, offline cache and explicit HTTPS query via IANA bootstrap, minimized summary and 24 h TTL. Manual import and classic port-43 WHOIS are not implemented. CI and live registry acceptance pending. Traceroute remains planned.
 
 Traceroute first slice: authorized unicast IP, native numeric output, 1–20 hops, cancellation, bounded child process. CI development binaries uploaded only on successful jobs. E0/E1 acceptance remains open.
+
+First-slice preview acceptance: see preview-acceptance.md. No E2 work started. Closed-port and active-cancellation tests added; artifact integrity manifests added; target OS acceptance remains open.
