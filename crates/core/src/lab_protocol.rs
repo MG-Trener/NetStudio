@@ -42,6 +42,7 @@ pub struct Event {
     pub terminator: Option<&'static str>,
     pub checksum_expected: Option<String>,
     pub checksum_observed: Option<String>,
+    pub astm_payload_preview: Option<String>,
     pub segments: Vec<Segment>,
     pub detail_limited: bool,
 }
@@ -49,7 +50,7 @@ impl Event {
     fn new(protocol: &'static str, kind: &'static str, offset: usize, length: usize, state: &'static str) -> Self {
         Self { protocol, kind, offset, length, state, message_type: None, control_id: None,
             ack_code: None, ack_id: None, frame_number: None, terminator: None,
-            checksum_expected: None, checksum_observed: None, segments: Vec::new(), detail_limited: false }
+            checksum_expected: None, checksum_observed: None, astm_payload_preview: None, segments: Vec::new(), detail_limited: false }
     }
 }
 
@@ -176,6 +177,11 @@ fn scan(range: &Range, result: &mut Analysis, budget: &mut usize) {
                 e.terminator = Some(if bytes[end] == 3 { "ETX" } else { "ETB" });
                 if end > start+1 && matches!(bytes[start+1], b'0'..=b'7') {
                     e.frame_number = Some(bytes[start+1]-b'0');
+                }
+                if e.frame_number.is_some() {
+                    let (text, limited) = visible(&bytes[start+2..end]);
+                    e.astm_payload_preview = Some(text);
+                    e.detail_limited = limited;
                 }
                 let sum = bytes[start+1..=end].iter().fold(0u8, |a,&b| a.wrapping_add(b));
                 e.checksum_expected = Some(format!("{sum:02X}"));
