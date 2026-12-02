@@ -5,7 +5,8 @@ import {errorText} from './ipc';
 type Profile={name:string;enabled:string;defaultInbound:string;defaultOutbound:string;allowLocalRules:string;allowInboundRules:string};
 type Rule={id:string;name:string;enabled:string;direction:string;action:string;profile:string;sourceType:string;policySource:string;protocol:string;localPorts:string[];remotePorts:string[];localAddresses:string[];remoteAddresses:string[];filtersKnown:boolean};
 type Inventory={profiles:Profile[];rules:Rule[];total:number;truncated:boolean;filtersIncomplete:boolean};
-type Plan={id:string;protocol:string;port:number;profile:string;remoteAddress:string;description:string;direction:string;action:string;blockers:string[];possibleBlocks:number;inventoryPartial:boolean;applyAvailable:boolean};
+type RelatedRule={id:string;name:string;action:string;profile:string;protocol:string;localPorts:string[];evidence:'possible'|'unknown'};
+type Plan={id:string;protocol:string;port:number;profile:string;remoteAddress:string;description:string;direction:string;action:string;blockers:string[];possibleBlocks:number;possibleAllows:number;unknownConditions:number;relatedRules:RelatedRule[];relatedTruncated:boolean;inventoryPartial:boolean;applyAvailable:boolean};
 type Props={ready:boolean;tr:(ru:string,en:string)=>string};
 
 function portMatches(values:string[],port:number){
@@ -51,7 +52,7 @@ export function FirewallPanel({ready,tr}:Props){
   }
   function clearPlan(){setPlan(null);setError('');}
   async function prepare(){
-    if(!port||!description.trim()||!scope.trim())return;
+    if(!port||!Number.isInteger(Number(port))||Number(port)<1||Number(port)>65535||!description.trim()||!scope.trim())return;
     clearPlan();
     await run(async()=>{
       const result=await invoke<Plan>('firewall_plan',{request:{protocol,port:Number(port),profile,remoteAddress:scope.trim(),description:description.trim()}});
@@ -73,7 +74,8 @@ export function FirewallPanel({ready,tr}:Props){
     profile_disabled_or_unknown:tr('Профиль отключён или состояние неизвестно.','Profile disabled or unknown.'),
     local_rules_disallowed:tr('Политика не разрешает локальные правила.','Policy disallows local rules.'),
     inbound_rules_disallowed:tr('Политика не разрешает входящие правила.','Policy disallows inbound rules.'),
-    review_block_rules:tr('В активной политике есть блокирующие входящие правила; требуется проверка условий.','Active policy contains inbound block rules; conditions need review.')
+    review_block_rules:tr('Есть потенциально применимые блокирующие правила. Проверьте их условия.','Potentially applicable block rules require review.'),
+    review_unknown_rules:tr('Часть условий потенциально применимых правил неизвестна.','Some potentially applicable rule conditions are unknown.')
   };
   const translate=(value:string)=>value.split(',').map(part=>{const key=part.trim().toLowerCase();const words:Record<string,string>={domain:tr('Доменная','Domain'),private:tr('Частная','Private'),public:tr('Общедоступная','Public'),inbound:tr('Входящие','Inbound'),outbound:tr('Исходящие','Outbound'),allow:tr('Разрешить','Allow'),block:tr('Блокировать','Block'),true:tr('Да','Yes'),false:tr('Нет','No'),any:tr('Любой','Any'),local:tr('Локальный','Local'),unknown:tr('Неизвестно','Unknown'),notconfigured:tr('Не задано','Not configured')};return words[key]??part.trim();}).join(', ');
   const portLabel=(r:Rule,values:string[])=>r.filtersKnown?values.join(', ')||'—':tr('Неизвестно','Unknown');
@@ -92,7 +94,12 @@ export function FirewallPanel({ready,tr}:Props){
     {plan&&<div className="adapt-section"><h3>{tr('Предлагаемое правило (не применено)','Proposed rule (not applied)')}</h3><p className="muted">{planTime} · {plan.id}</p>
       <div className="adapt-facts"><div><small>{tr('Действие','Action')}</small><strong>{tr('Разрешить · Входящие','Allow · Inbound')}</strong></div><div><small>{tr('Протокол / порт','Protocol / port')}</small><strong>{plan.protocol.toUpperCase()} / {plan.port}</strong></div><div><small>{tr('Профиль','Profile')}</small><strong>{translate(plan.profile)}</strong></div><div><small>{tr('Источник','Source')}</small><strong>{plan.remoteAddress}</strong></div></div>
       <p>{plan.description}</p>
-      <p className="muted">{tr('В снимке включённых входящих Block-правил (все порты и профили)','Enabled inbound Block rules in snapshot (all ports and profiles)')}: {plan.possibleBlocks}</p>
+      <h3>{tr('Проверка существующих правил для выбранного порта','Existing rules for selected port')}</h3>
+      <div className="adapt-facts"><div><small>{tr('Возможные разрешения','Possible allows')}</small><strong>{plan.possibleAllows}</strong></div><div><small>{tr('Возможные блокировки','Possible blocks')}</small><strong>{plan.possibleBlocks}</strong></div><div><small>{tr('Неизвестные условия','Unknown conditions')}</small><strong>{plan.unknownConditions}</strong></div></div>
+      <p className="muted">{tr('Сравниваются направление, профиль, протокол и локальный порт. Адреса, программы, сервисы и приоритет политики могут изменить результат. Счётчики не доказывают доступность порта и могут пересекаться.','Compares direction, profile, protocol and local port. Addresses, applications, services and policy precedence may affect the outcome. Counts are not reachability evidence and may overlap.')}</p>
+      {plan.relatedRules.length>0&&<div className="table-scroll"><table><thead><tr><th>{tr('Правило','Rule')}</th><th>{tr('Действие','Action')}</th><th>{tr('Профиль','Profile')}</th><th>{tr('Протокол / порт','Protocol / port')}</th><th>{tr('Совпадение','Match')}</th></tr></thead><tbody>{plan.relatedRules.map((r,i)=><tr key={i}><td title={r.id}>{r.name||r.id}</td><td>{translate(r.action)}</td><td>{translate(r.profile)}</td><td>{r.protocol||'—'} / {r.localPorts.join(', ')||'—'}</td><td>{r.evidence==='unknown'?tr('Неизвестно','Unknown'):tr('Возможно','Possible')}</td></tr>)}</tbody></table></div>}
+      {plan.relatedTruncated&&<p className="muted">{tr('Показаны первые 100 потенциально применимых правил.','Showing first 100 potentially applicable rules.')}</p>}
+      {!plan.relatedRules.length&&<p>{tr('В полученном снимке подходящих правил не найдено.','No matching rules found in the retrieved snapshot.')}</p>}
       {plan.blockers.length>0&&<div className="adapt-warnings">{plan.blockers.map(b=><p key={b}>{blockers[b]??b}</p>)}</div>}
       <p className="error">{tr('Применение и отключение Firewall недоступны до проверки привилегированного helper и отката.','Apply and Firewall disabling unavailable until privileged helper and rollback are verified.')}</p><button disabled>{tr('Применить — недоступно','Apply — unavailable')}</button>
     </div>}
