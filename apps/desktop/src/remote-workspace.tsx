@@ -1,6 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
 import {RemotePanel,type Info} from './remote-panel';
-import {FtpPanel} from './ftp-panel';
 import type {SshProfile} from './ssh-profiles';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
@@ -15,7 +14,6 @@ function SessionTab({tab,visible,ready,tr,profiles,manageProfiles,refreshProfile
   return <RemotePanel visible={visible} ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={manageProfiles} refreshProfiles={refreshProfiles} closeTab={close} onConnectionChange={onConnectionChange} terminalSettings={terminalSettings}/>;
 }
 export function RemoteWorkspace({visible,ready,tr,profiles,refreshProfiles}:Props){
-  const [mode,setMode]=useState<'ssh'|'ftp'>('ssh');
   const [tabs,setTabs]=useState<Tab[]>([{id:1,initialProfile:'',info:null}]);
   const [selected,setSelected]=useState(1);
   const next=useRef(2);
@@ -64,9 +62,6 @@ export function RemoteWorkspace({visible,ready,tr,profiles,refreshProfiles}:Prop
     tabsRef.current=value;setTabs(value);
   }
   return <div className="remote-workspace">
-    <div className="actions"><button className={mode==='ssh'?'primary':''} onClick={()=>setMode('ssh')}>SSH / SFTP</button><button className={mode==='ftp'?'primary':''} onClick={()=>setMode('ftp')}>FTP</button></div>
-    <div hidden={mode!=='ftp'}><FtpPanel ready={ready} tr={tr}/></div>
-    <div hidden={mode!=='ssh'}>
     <div className="remote-tab-tools"><div className="remote-session-tabs" role="tablist" aria-label={tr('SSH-сеансы','SSH sessions')}>
       {tabs.map(tab=><button key={tab.id} role="tab" aria-selected={selected===tab.id} className={selected===tab.id?'selected':''} onClick={()=>{setProfilesOpen(false);setSelected(tab.id);}} title={tab.info?tab.info.username+'@'+tab.info.host+':'+tab.info.port:undefined}><span className={'session-indicator'+(tab.info?' connected':'')}/>{tab.info?tab.info.username+'@'+tab.info.host+':'+tab.info.port:profiles.find(p=>p.id===tab.initialProfile)?.name??tr('Новое подключение','New connection')}</button>)}
     </div><div className="actions"><button className="primary" disabled={tabs.length>=MAX_TABS} onClick={()=>{setProfilesOpen(false);add();}}>+ {tr('Подключение','Connection')}</button><button onClick={manageProfiles}>⚙ {tr('Настройки подключений','Connection settings')}</button><button disabled={!preferencesReady||preferencesPending} onClick={()=>setPreferencesOpen(v=>!v)}>⚙ {tr('Терминал','Terminal')}</button></div></div>
@@ -74,8 +69,7 @@ export function RemoteWorkspace({visible,ready,tr,profiles,refreshProfiles}:Prop
     {preferencesError&&<p className="error" role="alert">{preferencesError}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {!tabs.length&&<p className="muted">{tr('Создайте подключение или выберите сохранённый профиль.','Create a connection or select a saved profile.')}</p>}
-    <div hidden={!profilesOpen}><ProfilePanel visible={visible&&mode==='ssh'&&profilesOpen} ready={ready} tr={tr} profiles={profiles} refresh={refreshProfiles} launch={id=>{setProfilesOpen(false);add(id);}}/></div>
-    {tabs.map(tab=><div key={tab.id} hidden={profilesOpen||selected!==tab.id} className="remote-tab-content"><SessionTab tab={tab} visible={visible&&mode==='ssh'&&!profilesOpen&&selected===tab.id} ready={ready} tr={tr} profiles={profiles} manageProfiles={manageProfiles} refreshProfiles={refreshProfiles} close={()=>close(tab.id)} onConnectionChange={info=>connectionChanged(tab.id,info)} terminalSettings={terminalSettings}/></div>)}
-    </div>
+    <div hidden={!profilesOpen}><ProfilePanel visible={visible&&profilesOpen} ready={ready} tr={tr} profiles={profiles} refresh={refreshProfiles} launch={id=>{setProfilesOpen(false);add(id);}}/></div>
+    {tabs.map(tab=><div key={tab.id} hidden={profilesOpen||selected!==tab.id} className="remote-tab-content"><SessionTab tab={tab} visible={visible&&!profilesOpen&&selected===tab.id} ready={ready} tr={tr} profiles={profiles} manageProfiles={manageProfiles} refreshProfiles={refreshProfiles} close={()=>close(tab.id)} onConnectionChange={info=>connectionChanged(tab.id,info)} terminalSettings={terminalSettings}/></div>)}
   </div>;
 }
