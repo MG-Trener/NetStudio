@@ -148,6 +148,61 @@ fn job_page(job: &Job, requested_page: usize, only_open: bool) -> JobPage {
     }
 }
 
+#[cfg(test)]
+mod scan_page_tests {
+    use super::*;
+    use netstudio_application::ProbeState;
+
+    #[test]
+    fn pages_keep_global_counts_and_clamp_requested_page() {
+        let job = Job {
+            id: "fixture".into(),
+            state: "completed",
+            total: 250,
+            results: (1..=250)
+                .map(|port| Probe {
+                    endpoint: format!("127.0.0.1:{port}"),
+                    state: if port % 2 == 0 {
+                        ProbeState::Open
+                    } else {
+                        ProbeState::Refused
+                    },
+                    elapsed_ms: 1,
+                })
+                .collect(),
+            history_saved: true,
+        };
+        let all = job_page(&job, usize::MAX, false);
+        assert_eq!(all.completed, 250);
+        assert_eq!(all.page_count, 3);
+        assert_eq!(all.page, 2);
+        assert_eq!(all.results.len(), 50);
+        assert_eq!(all.counts.open, 125);
+        let open = job_page(&job, 1, true);
+        assert_eq!(open.page_count, 2);
+        assert_eq!(open.results.len(), 25);
+        assert_eq!(open.counts.refused, 125);
+        assert!(open.results.iter().all(|p| p.state == ProbeState::Open));
+        assert_eq!(open.results[0].endpoint, "127.0.0.1:202");
+    }
+
+    #[test]
+    fn empty_open_filter_keeps_valid_page() {
+        let job = Job {
+            id: "fixture".into(),
+            state: "running",
+            total: 1,
+            results: Vec::new(),
+            history_saved: false,
+        };
+        let page = job_page(&job, 8, true);
+        assert_eq!(page.page, 0);
+        assert_eq!(page.page_count, 1);
+        assert_eq!(page.completed, 0);
+        assert!(page.results.is_empty());
+    }
+}
+
 #[tauri::command]
 fn job_get(
     page: usize,
