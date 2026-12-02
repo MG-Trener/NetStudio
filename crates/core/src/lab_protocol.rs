@@ -1,11 +1,15 @@
 //! Offline laboratory framing evidence, not a clinical message validator.
 use crate::tcp_stream::{Direction, Range};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use crate::ErrorDto;
 
 const MAX_EVENTS: usize = 128;
 const MAX_SEGMENTS: usize = 64;
 const MAX_FIELDS: usize = 64;
 const MAX_FIELD_BYTES: usize = 256;
+const MAX_DETAIL_FIELDS: usize = 2048;
+const MAX_SPAN: usize = 32 * 1024;
+const MAX_RANGES: usize = 128;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,7 +80,7 @@ fn field(number: usize, bytes: &[u8]) -> Field {
     Field { number, value, limited }
 }
 
-fn hl7(event: &mut Event, bytes: &[u8]) {
+fn hl7(event: &mut Event, bytes: &[u8], budget: &mut usize) {
     if bytes.len() < 8 || !bytes.starts_with(b"MSH") {
         event.state = "invalid_header";
         return;
@@ -95,9 +99,10 @@ fn hl7(event: &mut Event, bytes: &[u8]) {
         let name = String::from_utf8_lossy(&row[..3]).into_owned();
         let msh = name == "MSH";
         let mut segment = Segment { name, fields: Vec::new(), limited: false };
-        if msh { segment.fields.push(field(1, &[sep])); }
+        if *budget == 0 { event.detail_limited = true; break; }
+        if msh { segment.fields.push(field(1, &[sep])); *budget -= 1; }
         let mut parts = row[4..].split(|&v| v == sep);
-        for (i, value) in parts.by_ref().take(MAX_FIELDS - usize::from(msh)).enumerate() {
+        for (i, value) in parts.by_ref().take((MAX_FIELDS - if msh { 1 } else { 0 }).min(*budget)).enumerate() {
             let number = i + if msh { 2 } else { 1 };
             // MSH-2 must be present; header summaries are bounded too.
             if index == 0 && msh && number == 2 && !(4..=5).contains(&value.len()) {
@@ -115,6 +120,7 @@ fn hl7(event: &mut Event, bytes: &[u8]) {
                 }
             }
             segment.fields.push(f);
+            *budget -= 1;
         }
         if parts.next().is_some() { segment.limited = true; }
         event.detail_limited |= segment.limited;
@@ -130,7 +136,7 @@ fn hex_digit(v: u8) -> Option<u8> {
     match v { b'0'..=b'9' => Some(v-b'0'), b'A'..=b'F' => Some(v-b'A'+10), b'a'..=b'f' => Some(v-b'a'+10), _ => None }
 }
 
-fn scan(range: &Range, result: &mut Analysis) {
+fn scan(range: &Range, result: &mut Analysis, budget: &mut usize) {
     let bytes = &range.bytes;
     let mut i = 0;
     while i < bytes.len() {
@@ -143,7 +149,7 @@ fn scan(range: &Range, result: &mut Analysis) {
                 while i < bytes.len() && !matches!(bytes[i], 0x0b | 0x1c) { i += 1; }
                 if bytes.get(i) == Some(&0x1c) && bytes.get(i+1) == Some(&0x0d) {
                     let mut e = Event::new("HL7", "mllp", range.offset+start, i+2-start, "complete");
-                    hl7(&mut e, &bytes[start+1..i]);
+                    hl7(&mut e, &bytes[start+1..i], budget);
                     result.events.push(e);
                     i += 2;
                 } else {
@@ -196,14 +202,106 @@ fn scan(range: &Range, result: &mut Analysis) {
 }
 
 pub fn analyze(direction: &Direction) -> Analysis {
-    let mut result = Analysis::default();
-    result.limited = direction.limited;
+    let mut result = Analysis { limited: direction.limited, ..Analysis::default() };
+    let mut budget = MAX_DETAIL_FIELDS;
     for range in &direction.ranges {
         if range.kind != "data" { result.discontinuities += 1; continue; }
-        scan(range, &mut result);
+        scan(range, &mut result, &mut budget);
         if result.events.len() == MAX_EVENTS { result.limited = true; break; }
     }
     result
+}
+
+// Only the selected reconstructed stream is analyzed on explicit request.
+// Validate even though the normal UI obtains ranges from the trusted parser.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RangeKind { Data, Gap, Conflict }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InputRange {
+    offset: usize,
+    length: usize,
+    kind: RangeKind,
+    bytes: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InputDirection {
+    limited: bool,
+    ranges: Vec<InputRange>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Request {
+    a_to_b: InputDirection,
+    b_to_a: InputDirection,
+}
+
+fn validated(input: InputDirection) -> Result<Direction, ErrorDto> {
+    if input.ranges.len() > MAX_RANGES {
+        return Err(ErrorDto::validation("Too many protocol analysis ranges"));
+    }
+    let mut ranges = Vec::with_capacity(input.ranges.len());
+    let mut previous_end = 0usize;
+    for r in input.ranges {
+        let end = r.offset.checked_add(r.length).ok_or(ErrorDto::validation("Invalid range offset"))?;
+        if r.offset != previous_end || r.length == 0 || end > MAX_SPAN {
+            return Err(ErrorDto::validation("Protocol ranges must be contiguous and within 32 KiB"));
+        }
+        let kind = match r.kind {
+            RangeKind::Data if r.bytes.len() == r.length => "data",
+            RangeKind::Gap if r.bytes.is_empty() => "gap",
+            RangeKind::Conflict if r.bytes.is_empty() => "conflict",
+            _ => return Err(ErrorDto::validation("Invalid protocol range bytes")),
+        };
+        ranges.push(Range { offset: r.offset, length: r.length, kind, bytes: r.bytes });
+        previous_end = end;
+    }
+    Ok(Direction { packets: 0, syn_seen: false, observed_bytes: 0, duplicate_bytes: 0,
+        conflict_bytes: 0, gap_bytes: 0, limited: input.limited, ranges })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AckCandidate {
+    pub direction: &'static str,
+    pub ack_offset: usize,
+    pub ack_id: String,
+    pub ack_code: Option<String>,
+    pub candidate_offsets: Vec<usize>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairAnalysis {
+    pub a_to_b: Analysis,
+    pub b_to_a: Analysis,
+    pub acknowledgements: Vec<AckCandidate>,
+}
+
+fn candidates(acks: &Analysis, opposite: &Analysis, direction: &'static str) -> Vec<AckCandidate> {
+    acks.events.iter().filter(|e| e.protocol == "HL7" && e.state == "complete")
+        .filter_map(|e| {
+            let id = e.ack_id.as_ref()?;
+            let offsets = opposite.events.iter().filter(|other|
+                other.protocol == "HL7" && other.state == "complete" && other.ack_id.is_none()
+                    && other.control_id.as_ref() == Some(id))
+                .map(|other| other.offset).collect();
+            Some(AckCandidate { direction, ack_offset: e.offset, ack_id: id.clone(),
+                ack_code: e.ack_code.clone(), candidate_offsets: offsets })
+        }).collect()
+}
+
+pub fn analyze_request(request: Request) -> Result<PairAnalysis, ErrorDto> {
+    let a = analyze(&validated(request.a_to_b)?);
+    let b = analyze(&validated(request.b_to_a)?);
+    let mut acknowledgements = candidates(&a, &b, "a_to_b");
+    acknowledgements.extend(candidates(&b, &a, "b_to_a"));
+    Ok(PairAnalysis { a_to_b: a, b_to_a: b, acknowledgements })
 }
 
 #[cfg(test)]
@@ -253,6 +351,22 @@ mod tests {
         let r=analyze(&direction(vec![data(0,b"\x02broken\x021X\x0300\r\n")]));
         assert_eq!(r.events.len(),2);
         assert_eq!(r.events[0].state,"incomplete");
+    }
+    #[test]
+    fn request_range_validation_and_ack_candidates() {
+        let message = b"\x0bMSH|^~\\&|LAB||LIS||20260101||ORU^R01|ID1|P|2.5\r\x1c\r";
+        let ack = b"\x0bMSH|^~\\&|LIS||LAB||20260101||ACK|ACK1|P|2.5\rMSA|AA|ID1\r\x1c\r";
+        let a = analyze(&direction(vec![data(0,message),data(200,message)]));
+        let b = analyze(&direction(vec![data(0,ack)]));
+        let found = candidates(&b,&a,"b_to_a");
+        assert_eq!(found[0].candidate_offsets,vec![0,200]);
+        assert_eq!(found[0].ack_code.as_deref(),Some("AA"));
+        assert!(validated(InputDirection { limited: false, ranges: vec![
+            InputRange {offset:1,length:1,kind:RangeKind::Data,bytes:vec![5]}
+        ]}).is_err());
+        assert!(validated(InputDirection { limited: false, ranges: vec![
+            InputRange {offset:0,length:1,kind:RangeKind::Gap,bytes:vec![5]}
+        ]}).is_err());
     }
     #[test]
     fn event_count_is_bounded() {
