@@ -140,6 +140,7 @@ fn code(s: &str) -> &'static str {
         "sftp" => "sftp",
         "auth" => "auth",
         "authentication" => "authentication",
+        "terminal_connect" => "terminal_connect",
         "host_key" => "host_key",
         "host_key_mismatch" => "host_key_mismatch",
         "disconnected" => "disconnected",
