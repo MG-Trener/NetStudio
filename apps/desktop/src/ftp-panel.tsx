@@ -35,15 +35,18 @@ export function FtpPanel({ready,tr}:Props){
   const [notice,setNotice]=useState('');
   const [query,setQuery]=useState('');
   const running=useRef(false);
+  const cancelRequested=useRef(false);
+  const sentToBackend=useRef(false);
   const uploadInput=useRef<HTMLInputElement>(null);
   const portValid=/^\d+$/.test(port)&&Number(port)>=1&&Number(port)<=65535;
   async function run(make:()=>Request|Promise<Request>){
     if(!ready||running.current)return;
-    running.current=true;setPending(true);setError('');setNotice('');
+    running.current=true;cancelRequested.current=false;sentToBackend.current=false;setPending(true);setError('');setNotice('');
     let sent=false;
     try{
       const request=await make();
-      sent=true;
+      if(cancelRequested.current){setNotice(tr('Операция отменена до передачи данных.','Operation cancelled before transfer.'));return;}
+      sent=true;sentToBackend.current=true;
       const result=await invoke<Reply>('ftp_action',{request});
       setConnected(result.connected);
       if(request.action==='connect'||request.action==='list'||request.action==='cwd'){
@@ -62,14 +65,18 @@ export function FtpPanel({ready,tr}:Props){
       setError(errorText(e));
       if(sent){setConnected(false);setListing(null);setConsent(false);}
     }finally{
-      setPassword('');setPending(false);running.current=false;
+      setPassword('');setPending(false);running.current=false;sentToBackend.current=false;
     }
+  }
+  function cancel(){
+    cancelRequested.current=true;
+    if(sentToBackend.current)void invoke('ftp_cancel').catch(e=>setError(errorText(e)));
   }
   const rows=listing?.entries.filter(e=>e.name.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>(a.kind==='directory'?0:1)-(b.kind==='directory'?0:1)||a.name.localeCompare(b.name))??[];
   return <section className="panel">
     <h2>FTP Client</h2>
     <p className="error">{tr('Обычный FTP: пароль, команды и файлы передаются без шифрования. Используйте только в доверенной изолированной сети. Для защищённого соединения используйте SSH/SFTP.','Plain FTP sends passwords, commands and files without encryption. Use only on a trusted isolated network. For encrypted connections use SSH/SFTP.')}</p>
-    <form onSubmit={e=>{e.preventDefault();void run(()=>({action:'connect',host:host.trim(),port:Number(port),username,password,authorized:consent,cleartext:consent}));}}>
+    <form onSubmit={e=>{e.preventDefault();if(connected||pending||!host.trim()||!portValid||!username||!consent)return;void run(()=>({action:'connect',host:host.trim(),port:Number(port),username,password,authorized:consent,cleartext:consent}));}}>
       <div className="form-row">
         <label>{tr('IP сервера','Server IP')}<input value={host} maxLength={64} disabled={pending||connected} onChange={e=>{setHost(e.target.value);setConsent(false);}} placeholder="192.0.2.10"/></label>
         <label>{tr('Порт','Port')}<input value={port} maxLength={5} inputMode="numeric" disabled={pending||connected} onChange={e=>{setPort(e.target.value);setConsent(false);}}/></label>
@@ -80,7 +87,7 @@ export function FtpPanel({ready,tr}:Props){
       <div className="actions">
         <button className="primary" disabled={!ready||pending||connected||!host.trim()||!portValid||!username||!consent}>{tr('Подключиться','Connect')}</button>
         <button type="button" disabled={!connected||pending} onClick={()=>void run(()=>({action:'disconnect'}))}>{tr('Отключиться','Disconnect')}</button>
-        <button type="button" disabled={!pending} onClick={()=>void invoke('ftp_cancel').catch(e=>setError(errorText(e)))}>{tr('Отменить операцию','Cancel operation')}</button>
+        <button type="button" disabled={!pending} onClick={cancel}>{tr('Отменить операцию','Cancel operation')}</button>
       </div>
     </form>
     <p role="status">{pending?tr('Операция выполняется…','Working…'):connected?tr('FTP подключён · пассивный режим','FTP connected · passive mode'):tr('Нет подключения','Disconnected')}</p>
