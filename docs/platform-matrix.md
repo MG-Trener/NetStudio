@@ -56,3 +56,5 @@ Windows native lease experiment (feature native-lab): IP Helper Create/Get/Delet
 Windows Firewall profiles/rules via fixed NetSecurity read-only PowerShell ActiveStore, no elevation; native verification pending. Debian firewall backend not yet implemented.
 
 Windows WebView2 SSH PTY: binary mouse forwarding, explicit clipboard controls and adaptive polling added in source. Clipboard permission/support, Shift selection override and MC mouse reporting require Windows-to-Debian acceptance; no Linux desktop delivery change.
+
+Windows-to-Debian SSH/SFTP: independent authenticated PTY and file transports added; server must allow two parallel TCP/SSH connections per logical tab. Native concurrency, server limits and idle behavior unverified.
