@@ -86,7 +86,10 @@ mod etl {
         }
     }
 
+    const TERMINATION_UNKNOWN: &str = "conversion_termination_unknown";
+
     async fn run(dir: &Path, args: &[String]) -> Result<Capture, ErrorDto> {
+        if !local_files::existing(dir)?.is_dir() { return Err(fail("Invalid conversion directory")); }
         let root = std::env::var_os("SystemRoot").map(PathBuf::from)
             .filter(|p| p.is_absolute()).ok_or_else(|| fail("Windows system directory unavailable"))?;
         let exe = root.join("System32").join("pktmon.exe");
@@ -117,7 +120,7 @@ mod etl {
             // Stop only the child process we spawned, never the global capture.
             let _ = child.start_kill();
             if !matches!(tokio::time::timeout(Duration::from_secs(5), child.wait()).await, Ok(Ok(_))) {
-                return Err(fail("Converter termination not confirmed; temporary files may remain"));
+                return Err(ErrorDto { code: TERMINATION_UNKNOWN, message: "Converter termination not confirmed; temporary files may remain", retryable: false });
             }
             return Err(e);
         }
@@ -152,10 +155,11 @@ mod etl {
             file.sync_all().map_err(|_| fail("Cannot sync ETL staging file"))?;
             drop(file);
             drop(bytes);
+            local_files::existing(&input)?;
             run(&dir, &args).await
         }.await;
         // Do not attempt cleanup when process termination is uncertain.
-        if result.as_ref().err().is_some_and(|e| e.message == "Converter termination not confirmed; temporary files may remain") {
+        if result.as_ref().err().is_some_and(|e| e.code == TERMINATION_UNKNOWN) {
             return result.map(|capture| Converted { capture, cleanup_warning: true });
         }
         let mut cleanup_warning = false;
@@ -207,8 +211,8 @@ mod conversion_tests {
     use super::*;
     #[test]
     fn only_fixed_paths_and_typed_options() {
-        assert_eq!(converter_args(EtlMode::Packets, None).unwrap(), ["etl2pcap", "input.etl", "--out", "output.pcapng"]);
-        assert_eq!(converter_args(EtlMode::Drops, Some(42)).unwrap(), ["etl2pcap", "input.etl", "--out", "output.pcapng", "--drop-only", "--component-id", "42"]);
+        assert_eq!(converter_args(EtlMode::Packets, None).unwrap().join(" "), "etl2pcap input.etl --out output.pcapng");
+        assert_eq!(converter_args(EtlMode::Drops, Some(42)).unwrap().join(" "), "etl2pcap input.etl --out output.pcapng --drop-only --component-id 42");
         assert!(converter_args(EtlMode::Packets, Some(0)).is_err());
     }
 }
