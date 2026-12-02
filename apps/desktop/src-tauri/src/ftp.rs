@@ -446,6 +446,27 @@ mod tests{
         };
         tokio::time::timeout(Duration::from_secs(5),client).await.unwrap();
     }
+    #[tokio::test]
+    async fn explicit_tls_refusal_never_sends_credentials() {
+        use tokio::net::TcpListener;
+        let server=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port=server.local_addr().unwrap().port();
+        let task=tokio::spawn(async move {
+            let (socket,_)=server.accept().await.unwrap();
+            let mut io=BufReader::new(socket);
+            io.get_mut().write_all(b"220 Ready\r\n").await.unwrap();
+            let mut line=String::new();
+            io.read_line(&mut line).await.unwrap();
+            assert_eq!(line,"AUTH TLS\r\n");
+            io.get_mut().write_all(b"502 Not implemented\r\n").await.unwrap();
+            line.clear();
+            assert_eq!(io.read_line(&mut line).await.unwrap(),0);
+        });
+        tokio::time::timeout(Duration::from_secs(5),async {
+            assert!(login("127.0.0.1".into(),port,"fixture".into(),Zeroizing::new("synthetic".into()),true,false,Mode::Explicit).await.is_err());
+            task.await.unwrap();
+        }).await.unwrap();
+    }
     #[test]
     fn listing_and_injection(){
         let (rows,limited)=mlsd(b"type=cdir; .\r\ntype=dir; folder\r\ntype=file;size=42; file name.txt\r\ntype=file; ../bad\r\n").unwrap();
