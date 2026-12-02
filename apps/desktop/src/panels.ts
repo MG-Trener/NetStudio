@@ -1,5 +1,6 @@
 import type {PanelId} from './layout';
 export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:string;detail:string;detailRu:string}> = {
+  logs:{en:'Diagnostic report',ru:'Диагностический отчёт',symbol:'≡',stage:'DEV',detail:'Local diagnostic log',detailRu:'Локальный журнал диагностики'},
   firewall:{en:'Firewall Manager',ru:'Брандмауэр',symbol:'▣',stage:'E3',detail:'Active policy and rule proposals',detailRu:'Профили, правила и планы'},
   adapt:{en:'Network Auto-Adapt',ru:'Адаптация сети',symbol:'⇆',stage:'E3',detail:'Read-only adapter and subnet planning',detailRu:'Анализ адаптеров и подбор подсети'},
   scan:{en:'Network Discovery',ru:'Обнаружение сети',symbol:'◎',stage:'E1',detail:'TCP ports',detailRu:'TCP-порты'},
@@ -23,4 +24,4 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','scan','adapt','ip','dns','trace','whois','speed','netstat','firewall','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles','adapt','firewall'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles','adapt','firewall','logs'];

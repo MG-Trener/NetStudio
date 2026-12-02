@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod diagnostics;
+mod diagnostic_log;
 mod dns;
 mod ping;
 mod rdap;
@@ -247,8 +248,17 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let log = diagnostic_log::LogState::new(dir.join("logs"));
+            let crash = log.clone();
+            let previous = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                crash.event("application","error",0,"panic");
+                previous(info);
+            }));
+            app.manage(log.clone());
             let store = Store::initialize(&dir.join("netstudio.db"))
                 .map_err(|_| std::io::Error::other("Unable to initialize NetStudio storage"))?;
+            log.event("application","ok",0,"none");
             app.manage(AppState {
                 store,
                 current: Arc::new(Mutex::new(None)),
@@ -256,6 +266,11 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            diagnostic_log::diagnostic_event,
+            diagnostic_log::diagnostic_status,
+            diagnostic_log::diagnostic_enable,
+            diagnostic_log::diagnostic_report,
+            diagnostic_log::diagnostic_clear,
             ip_calculate,
             ip_compare,
             ip_contains,
@@ -322,6 +337,7 @@ fn main() {
         .expect("NetStudio startup failed")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+                app.state::<diagnostic_log::LogState>().event("application","closed",0,"none");
                 app.state::<ping::PingState>().stop_on_exit();
                 app.state::<trace::TraceState>().stop_on_exit();
                 app.state::<adapt::discovery::DiscoveryState>().stop_on_exit();

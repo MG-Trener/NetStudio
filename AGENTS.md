@@ -14,3 +14,5 @@ Source of truth: [NetStudio_CODEX_SPEC.md](NetStudio_CODEX_SPEC.md), especially 
 - Owner decision 2026-12-02: pause automatic CI and all build invocations until the owner requests a build after tool implementation. Manual workflow only. Continue source implementation of subsequent stages without claiming acceptance; E0/E1 runtime acceptance remains outstanding, final release gates unchanged. This supersedes the earlier prohibition on authoring E2 before the next build, not the verification requirements.
 
 - Owner 2026-12-02: WinSCP-like saved SSH profiles and optional saved passwords are explicitly approved; no plaintext secrets in DB, logs, frontend persistence or repository. Use Windows native credential vault only, not custom reversible encoding.
+
+- Owner 2026-12-02 explicitly authorizes Windows preview build with diagnostic report and CI fixes. No live network/firewall mutation or merge to main.

@@ -16,7 +16,11 @@ import {TracePanel,useTrace,traceActive} from './trace-panel';
 import {RemotePanel} from './remote-panel';
 import {ProfilePanel} from './profile-panel';
 import {profileApi,type SshProfile} from './ssh-profiles';
+import {LogPanel} from './log-panel';
+import {reportFrontend} from './logged-invoke';
 import './style.css';
+window.addEventListener('error',()=>reportFrontend('ui_error'));
+window.addEventListener('unhandledrejection',()=>reportFrontend('unhandled_rejection'));
 
 const states:Record<string,string>={running:'Выполняется',cancelling:'Отмена',saving:'Сохранение',completed:'Завершено',failed:'Ошибка',cancelled:'Отменено',interrupted:'Прервано',open:'Открыт',refused:'Отказ',timeout:'Таймаут',unreachable:'Недоступен',unknown:'Неизвестно'};
 function App(){
@@ -115,6 +119,7 @@ function App(){
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
+      case 'logs':return <LogPanel ready={ready} tr={tr}/>;
       case 'firewall':return <FirewallPanel ready={ready} tr={tr}/>;
       case 'adapt':return <AdaptPanel ready={ready} tr={tr}/>;
       case 'diagnostics':return <DiagnosticsPanel key="diagnostics" ready={ready} tr={tr}/>;
@@ -141,6 +146,7 @@ function App(){
     <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={reset} title={tr('Очистить рабочую область','Clear workspace')}>{tr('На главную','Home')}</button></div><div className="top-controls">
       <label>{tr('Язык','Language')} <select disabled={!ready||settingsPending} value={settings.locale} onChange={e=>void changeSettings({...settings,locale:e.target.value as Settings['locale']})}><option value="ru">RU</option><option value="en">EN</option></select></label>
       <label>{tr('Тема','Theme')} <select disabled={!ready||settingsPending} value={settings.theme} onChange={e=>void changeSettings({...settings,theme:e.target.value as Settings['theme']})}><option value="system">{tr('Системная','System')}</option><option value="dark">{tr('Тёмная','Dark')}</option><option value="light">{tr('Светлая','Light')}</option></select></label>
+      <button onClick={()=>open('logs')}>{tr('Диагностический отчёт','Diagnostic report')}</button>
       <button onClick={()=>open('profiles')} className={selected==='profiles'?'selected':''} title={tr('Настройки SSH-подключений','SSH connection settings')}>⚙ {tr('Настройки','Settings')}</button>
     </div></header>
     <aside className="studio-sidebar"><button className="nav home" onClick={reset}>⌂ {tr('Рабочее пространство','Workspace')}</button>

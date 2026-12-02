@@ -87,3 +87,5 @@ Separate helper process integration tests authored for EOF cleanup (10 s test de
 Firewall planner scope/refusal tests authored, not run. Verify ActiveStore inventory permissions, InstanceID associations, localized values, policy source, missing/truncated filters and 20s/4MiB limits on Windows VM. No firewall modification, build or test invoked.
 
 Firewall UI source integrated; test filter numeric/range/Any/unknown, profile states, policy source, stale proposal and partial inventory on Windows VM. No compilation/test invocation or policy changes.
+
+Preview diagnostics: fixed IPC command/state/error allowlists, rotating two 2 MiB JSONL files, build ID and OS/architecture, startup/close/panic and frontend error category. No request/response content; no automatic upload. Export JSONL or attach files. Default enabled per session; ZIP and self-test suite deferred. Source only until CI.
