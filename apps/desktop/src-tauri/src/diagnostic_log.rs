@@ -85,6 +85,7 @@ fn allowed(s: &str) -> bool {
             | "remote_search_start"
             | "remote_search_get"
             | "remote_search_cancel"
+            | "remote_monitor_snapshot"
             | "remote_tail_read"
             | "remote_log_filter"
             | "local_home"
