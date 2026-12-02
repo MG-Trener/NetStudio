@@ -12,7 +12,6 @@ export function DiscoveryPanel({index,sources,candidateOptions,ready,tr,chooseTa
   const [cidr,setCidr]=useState('');
   const [mode,setMode]=useState<'scope'|'candidate'>('scope');
   const [candidate,setCandidate]=useState('');
-  const [authorized,setAuthorized]=useState(false);
   const [pending,setPending]=useState(false);
   const [job,setJob]=useState<Snapshot|null>(null);
   const [error,setError]=useState('');
@@ -21,7 +20,6 @@ export function DiscoveryPanel({index,sources,candidateOptions,ready,tr,chooseTa
   const jobId=useRef('');
   const selectedSource=sources.includes(source)?source:sources[0]??'';
   const busy=pending||active(job);
-  useEffect(()=>{setAuthorized(false);},[index,selectedSource]);
   useEffect(()=>{
     let stopped=false;
     let timer:number|undefined;
@@ -41,10 +39,10 @@ export function DiscoveryPanel({index,sources,candidateOptions,ready,tr,chooseTa
     return()=>{stopped=true;if(timer!==undefined)window.clearTimeout(timer);};
   },[]);
   async function start(){
-    if(gate.current||busy||index===null||!selectedSource||!authorized)return;
-    gate.current=true;setPending(true);setError('');setAuthorized(false);
+    if(gate.current||busy||index===null||!selectedSource)return;
+    gate.current=true;setPending(true);setError('');
     try{
-      const id=await invoke<string>('discovery_start',{request:{index,source:selectedSource,cidr:cidr.trim(),candidate:mode==='candidate'?candidate.trim():null,authorized}});
+      const id=await invoke<string>('discovery_start',{request:{index,source:selectedSource,cidr:cidr.trim(),candidate:mode==='candidate'?candidate.trim():null,authorized:true}});
       jobId.current=id;
       setJob({id,state:'running',source:selectedSource,index,cidr:cidr.trim(),total:0,rows:[],message:null});
     }catch(e){setError(errorText(e));}finally{gate.current=false;setPending(false);}
@@ -57,10 +55,9 @@ export function DiscoveryPanel({index,sources,candidateOptions,ready,tr,chooseTa
     <h3>{tr('Активное обнаружение IPv4 / проверка кандидата','Active IPv4 discovery / candidate check')}</h3>
     <p className="muted">{tr('SendARP использует настроенный исходный IP. Только разрешённая частная сеть /24–/30 внутри существующей локальной подсети, до 254 адресов, одна операция за раз. Кэш может обновляться; отрицательный результат не означает свободный IP. Нативный вызов нельзя прервать в середине.','SendARP uses a configured source IP. Authorized private /24–/30 only within the existing on-link subnet, up to 254 addresses, one operation at a time. Cache may change; a negative result does not mean vacancy. Native calls cannot be interrupted mid-call.')}</p>
     <form className="scan-form" onSubmit={e=>{e.preventDefault();void start();}}>
-      <div className="remote-fields"><label>{tr('Исходный IPv4','Source IPv4')}<select value={selectedSource} disabled={busy} onChange={e=>{setSource(e.target.value);setAuthorized(false);}}><option value="" disabled>{tr('Нет подходящего адреса','No eligible address')}</option>{sources.map(s=><option key={s} value={s}>{s}</option>)}</select></label><label>{tr('Сеть CIDR','Network CIDR')}<input value={cidr} disabled={busy} maxLength={24} required placeholder="192.168.50.0/24" onChange={e=>{setCidr(e.target.value);setAuthorized(false);}}/></label><label>{tr('Режим','Mode')}<select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as 'scope'|'candidate');setAuthorized(false);}}><option value="scope">{tr('Поиск устройств','Discover devices')}</option><option value="candidate">{tr('Один IP','One IP')}</option></select></label></div>
-      {mode==='candidate'&&<><label>{tr('Проверяемый адрес','Candidate IP')}<input value={candidate} disabled={busy} required maxLength={15} onChange={e=>{setCandidate(e.target.value);setAuthorized(false);}}/></label>{candidateOptions.length>0&&<div className="actions">{candidateOptions.map(ip=><button type="button" key={ip} disabled={busy} onClick={()=>{setCandidate(ip);setAuthorized(false);}}>{ip}</button>)}</div>}</>}
-      <label className="check"><input type="checkbox" checked={authorized} disabled={busy||index===null||!selectedSource} onChange={e=>setAuthorized(e.target.checked)}/>{tr('Подтверждаю право проверки указанной сети с выбранного адаптера.','I am authorized to probe this scope from the selected adapter.')}</label>
-      <div className="actions"><button className="primary" disabled={!ready||busy||!authorized||!selectedSource||!cidr.trim()||(mode==='candidate'&&!candidate.trim())}>{tr('Начать проверку','Start discovery')}</button><button type="button" disabled={job?.state!=='running'} onClick={()=>void cancel()}>{tr('Остановить','Stop')}</button></div>
+      <div className="remote-fields"><label>{tr('Исходный IPv4','Source IPv4')}<select value={selectedSource} disabled={busy} onChange={e=>{setSource(e.target.value);}}><option value="" disabled>{tr('Нет подходящего адреса','No eligible address')}</option>{sources.map(s=><option key={s} value={s}>{s}</option>)}</select></label><label>{tr('Сеть CIDR','Network CIDR')}<input value={cidr} disabled={busy} maxLength={24} required placeholder="192.168.50.0/24" onChange={e=>{setCidr(e.target.value);}}/></label><label>{tr('Режим','Mode')}<select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as 'scope'|'candidate');}}><option value="scope">{tr('Поиск устройств','Discover devices')}</option><option value="candidate">{tr('Один IP','One IP')}</option></select></label></div>
+      {mode==='candidate'&&<><label>{tr('Проверяемый адрес','Candidate IP')}<input value={candidate} disabled={busy} required maxLength={15} onChange={e=>{setCandidate(e.target.value);}}/></label>{candidateOptions.length>0&&<div className="actions">{candidateOptions.map(ip=><button type="button" key={ip} disabled={busy} onClick={()=>{setCandidate(ip);}}>{ip}</button>)}</div>}</>}
+      <div className="actions"><button className="primary" disabled={!ready||busy||!selectedSource||!cidr.trim()||(mode==='candidate'&&!candidate.trim())}>{tr('Начать проверку','Start discovery')}</button><button type="button" disabled={job?.state!=='running'} onClick={()=>void cancel()}>{tr('Остановить','Stop')}</button></div>
     </form>
     {job&&<><div className="job-line"><strong>{states[job.state]??job.state}</strong><span>{job.rows.length}/{job.total||'—'}</span></div><p className="muted">#{job.index} · {job.source} · {job.cidr}</p><progress max={Math.max(1,job.total)} value={job.rows.length}/>{job.message&&<p role="status">{job.message}</p>}
       <label className="check"><input type="checkbox" checked={observedOnly} onChange={e=>setObservedOnly(e.target.checked)}/>{tr('Только известные адреса и MAC','Known addresses and MAC only')}</label>
