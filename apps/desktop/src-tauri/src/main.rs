@@ -7,6 +7,7 @@ mod dns;
 mod firewall;
 mod local_files;
 mod ping;
+mod pktmon;
 mod subnet_ping;
 mod profiles;
 mod rdap;
@@ -384,6 +385,7 @@ async fn terminal_settings_update(
 fn main() {
     tauri::Builder::default()
         .manage(ping::PingState::default())
+        .manage(pktmon::PktmonState::default())
         .manage(subnet_ping::SubnetPingState::default())
         .manage(diagnostics::DiagnosticsState::default())
         .manage(dns::DnsState::default())
@@ -441,6 +443,7 @@ fn main() {
             subnet_ping::subnet_ping_get,
             subnet_ping::subnet_ping_cancel,
             diagnostics::diagnostics_read,
+            pktmon::pktmon_inventory,
             firewall::firewall_inventory,
             firewall::firewall_plan,
             adapt::adapt_inventory,
