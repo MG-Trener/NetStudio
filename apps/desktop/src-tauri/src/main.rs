@@ -6,6 +6,7 @@ mod diagnostic_log;
 mod diagnostics;
 mod dns;
 mod firewall;
+mod ftp;
 mod local_files;
 mod ping;
 mod pktmon;
@@ -394,6 +395,7 @@ fn main() {
         .manage(rdap::RdapState::default())
         .manage(trace::TraceState::default())
         .manage(remote::RemoteState::default())
+        .manage(ftp::FtpState::default())
         .manage(profiles::ProfileState::default())
         .manage(adapt::AdaptState::default())
         .manage(firewall::FirewallState::default())
@@ -467,6 +469,8 @@ fn main() {
             trace::trace_get,
             trace::trace_start,
             trace::trace_cancel,
+            ftp::ftp_action,
+            ftp::ftp_cancel,
             remote::ssh_fingerprint,
             remote::ssh_connect,
             remote::ssh_disconnect,
