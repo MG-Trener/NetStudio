@@ -90,3 +90,5 @@
 .editor-code-host .tok-propertyName,.editor-code-host .tok-tagName,.editor-code-host .tok-attributeName,.editor-code-host .tok-variableName{color:var(--syntax-name)}
 .editor-code-host .tok-operator,.editor-code-host .tok-meta{color:var(--syntax-operator)}
 .editor-code-host .tok-invalid{color:var(--syntax-invalid)}
+/* Terminal preferences and in-window maximize. Keep Esc for remote programs. */
+.terminal-preferences{margin:8px 0 12px}.terminal-preferences h3{margin:0}.terminal-preference-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.terminal-preference-grid label{display:grid;gap:5px}.terminal-preview{margin:8px 0;padding:12px;white-space:pre-wrap;border:1px solid var(--line);border-radius:6px;min-height:85px}.ssh-terminal.terminal-expanded{position:fixed;inset:0;z-index:1000;margin:0;padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--panel);min-height:0}.terminal-expanded .terminal-host{height:auto;flex:1;min-height:0}.terminal-expanded>.muted{margin:0}.terminal-expanded .actions,.terminal-expanded .terminal-keys{flex-shrink:0}.terminal-host .xterm{font-family:inherit}
