@@ -437,6 +437,27 @@ mod tests {
         assert!(parse(&b).is_err());
     }
     #[test]
+    fn tcp_payload_is_reconstructed_from_capture_not_packet_preview() {
+        let mut frame = vec![0u8; 14 + 20 + 20 + 300];
+        frame[12..14].copy_from_slice(&[8, 0]);
+        frame[14] = 0x45;
+        frame[16..18].copy_from_slice(&340u16.to_be_bytes());
+        frame[23] = 6;
+        frame[26..30].copy_from_slice(&[192, 0, 2, 1]);
+        frame[30..34].copy_from_slice(&[192, 0, 2, 2]);
+        frame[34..36].copy_from_slice(&1234u16.to_be_bytes());
+        frame[36..38].copy_from_slice(&9507u16.to_be_bytes());
+        frame[38..42].copy_from_slice(&100u32.to_be_bytes());
+        frame[46] = 0x50;
+        frame[47] = 0x18;
+        frame[54..].fill(b'A');
+        let c = parse(&pcap(&frame)).unwrap();
+        assert_eq!(c.packets[0].preview.len(), 256);
+        assert_eq!(c.packets[0].stream_id, Some(1));
+        assert!(c.packets[0].tcp_segment.is_none());
+        assert_eq!(c.tcp_streams.streams[0].a_to_b.ranges[0].bytes, vec![b'A'; 300]);
+    }
+    #[test]
     fn every_short_header_is_safe() {
         for n in 0..42 {
             let f = udp();
