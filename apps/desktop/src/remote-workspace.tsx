@@ -54,7 +54,6 @@ export function RemoteWorkspace({visible,ready,tr,profiles,launch,manageProfiles
       add(launch.profileId);
     }
   // The launch sequence is the explicit event; profile list refresh must not open tabs.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   },[launch?.sequence]);
   function close(id:number){
     const current=tabsRef.current;
