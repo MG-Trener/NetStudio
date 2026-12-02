@@ -447,6 +447,23 @@ mod tests{
         };
         tokio::time::timeout(Duration::from_secs(5),client).await.unwrap();
     }
+    #[cfg(windows)]
+    #[test]
+    fn selected_local_upload_is_bounded_and_revalidated() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("netstudio-ftp-fixture-{}",uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("sample.txt");
+        fs::write(&path,b"abc").unwrap();
+        let raw=path.to_str().unwrap();
+        let modified=local_files::modified_ms(&fs::metadata(&path).unwrap()).unwrap();
+        assert_eq!(read_selected_local(raw,3,modified).unwrap(),b"abc");
+        assert!(read_selected_local(raw,4,modified).is_err());
+        assert!(read_selected_local(raw,FILE_LIMIT as u64+1,modified).is_err());
+        assert!(read_selected_local(raw,3,modified.wrapping_add(1)).is_err());
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(&dir).unwrap();
+    }
     #[test]
     fn listing_and_injection(){
         let (rows,limited)=mlsd(b"type=cdir; .\r\ntype=dir; folder\r\ntype=file;size=42; file name.txt\r\ntype=file; ../bad\r\n").unwrap();
