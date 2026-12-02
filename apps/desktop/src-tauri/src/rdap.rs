@@ -29,6 +29,11 @@ struct Summary {
     end_address: Option<String>,
     domain: Option<String>,
     status: Vec<String>,
+    registration: Option<String>,
+    expiration: Option<String>,
+    last_changed: Option<String>,
+    #[serde(default)]
+    nameservers: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -102,6 +107,17 @@ fn endpoint(bootstrap: &Bootstrap, target: &Target) -> Option<Url> {
     base.join(&format!("{kind}/{}", target.key())).ok()
 }
 
+// KazNIC publishes this HTTPS service independently of the IANA bootstrap.
+// https://www.nic.kz/ru/news/announc-20-01-2026
+fn registry_fallback(target: &Target) -> Option<Url> {
+    match target {
+        Target::Domain(name) if name.ends_with(".kz") => {
+            safe_base("https://rdap.nic.kz/")?.join(&format!("domain/{name}")).ok()
+        }
+        _ => None,
+    }
+}
+
 async fn fetch(client: &Client, url: Url) -> Result<Vec<u8>, ErrorDto> {
     let mut response = client
         .get(url)
@@ -137,6 +153,14 @@ fn safe_text(value: &Value) -> Option<String> {
     Some(text.chars().filter(|c| !c.is_control()).take(512).collect())
 }
 
+fn event_date(value: &Value, action: &str) -> Option<String> {
+    value["events"]
+        .as_array()?
+        .iter()
+        .find(|event| event["eventAction"].as_str() == Some(action))
+        .and_then(|event| safe_text(&event["eventDate"]))
+}
+
 fn summary(value: &Value) -> Result<Summary, ErrorDto> {
     let object_class = safe_text(&value["objectClassName"]);
     if !matches!(object_class.as_deref(), Some("ip network" | "domain")) {
@@ -155,6 +179,16 @@ fn summary(value: &Value) -> Result<Summary, ErrorDto> {
             .into_iter()
             .flatten()
             .filter_map(safe_text)
+            .take(32)
+            .collect(),
+        registration: event_date(value, "registration"),
+        expiration: event_date(value, "expiration"),
+        last_changed: event_date(value, "last changed"),
+        nameservers: value["nameservers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|server| safe_text(&server["ldhName"]))
             .take(32)
             .collect(),
     })
@@ -223,11 +257,11 @@ pub async fn rdap_lookup(
         .build()
         .map_err(|_| failure("network", "Unable to initialize HTTPS client"))?;
     let bootstrap_url = Url::parse(&bootstrap_url_text(&target))
-    .map_err(|_| failure("internal", "Invalid registry URL"))?;
+        .map_err(|_| failure("internal", "Invalid registry URL"))?;
     let bytes = fetch(&client, bootstrap_url).await?;
     let bootstrap: Bootstrap = serde_json::from_slice(&bytes)
         .map_err(|_| failure("invalid_output", "Invalid IANA registry"))?;
-    let Some(url) = endpoint(&bootstrap, &target) else {
+    let Some(url) = endpoint(&bootstrap, &target).or_else(|| registry_fallback(&target)) else {
         result.status = "no_rdap_service";
         result.source = Some(bootstrap_url_text(&target));
         return Ok(result);
@@ -278,6 +312,38 @@ mod tests {
         ] {
             assert!(safe_base(url).is_none());
         }
+    }
+
+    #[test]
+    fn kaznic_fallback_is_limited_to_kz() {
+        let target = Target::parse("sample.kz").unwrap();
+        assert_eq!(
+            registry_fallback(&target).unwrap().as_str(),
+            "https://rdap.nic.kz/domain/sample.kz"
+        );
+        for target in ["sample.com", "sample.kz.com", "8.8.8.8"] {
+            assert!(registry_fallback(&Target::parse(target).unwrap()).is_none());
+        }
+    }
+
+    #[test]
+    fn domain_dates_and_nameservers_are_optional_and_old_cache_is_readable() {
+        let value = serde_json::json!({
+            "objectClassName": "domain",
+            "ldhName": "SAMPLE.KZ",
+            "events": [
+                {"eventAction": "registration", "eventDate": "2025-01-01T00:00:00Z"},
+                {"eventAction": "expiration", "eventDate": "2027-01-01T00:00:00Z"}
+            ],
+            "nameservers": [{"ldhName": "NS1.EXAMPLE.NET"}]
+        });
+        let result = summary(&value).unwrap();
+        assert_eq!(result.registration.as_deref(), Some("2025-01-01T00:00:00Z"));
+        assert_eq!(result.expiration.as_deref(), Some("2027-01-01T00:00:00Z"));
+        assert_eq!(result.nameservers, ["NS1.EXAMPLE.NET"]);
+        let old: Summary = serde_json::from_str(r#"{"handle":null,"name":null,"objectClass":"domain","country":null,"startAddress":null,"endAddress":null,"domain":"SAMPLE.KZ","status":[]}"#).unwrap();
+        assert!(old.registration.is_none());
+        assert!(old.nameservers.is_empty());
     }
 
     #[test]

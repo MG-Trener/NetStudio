@@ -44,3 +44,5 @@ Traceroute: Windows tracert (ICMP), Linux traceroute (UDP), authorized literal I
 ## Test the development preview
 
 See [preview download and acceptance checklist](docs/preview-acceptance.md). Successful Windows CI jobs publish unsigned binaries, SHA-256 manifests and the checked-out source commit; no preview is published for failed jobs.
+
+Windows UI-02: maximized startup, fixed left task/history context, active tool occupies right half, styled scrollbars and no visible console for fixed native adapters. RDAP .kz has an official KazNIC HTTPS fallback when the IANA bootstrap has no eligible service. User retest pending.

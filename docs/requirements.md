@@ -25,3 +25,5 @@ UI-01 (R15, in_progress): four-panel workspace, session tabs, quick launch, loca
 ND-01 trace first slice: source added, pending native smoke; no automatic DNS or escalation. Target observed is not proof of full path or application availability.
 
 UI-02 supersedes four-pane docking: persistent context left, one full-height selected tool right, sidebar launcher, retained visited tool state, theme scrollbars, maximized startup. Source committed; Windows user retest pending.
+
+R09: added official KazNIC .kz HTTPS fallback when IANA has no suitable service; domain-specific registration/expiry/change dates and nameservers when supplied; pending CI and actual .kz request. Classic WHOIS/manual import still pending.
