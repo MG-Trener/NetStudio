@@ -19,3 +19,5 @@ Network Auto-Adapt planning only: no automatic address or DHCP changes. Microsof
 Unprivileged SQLite v4 preparation is a single replaceable read-only proposal, never trusted for future privileged changes. No rollback commands from DB, no automatic apply, no secrets. Snapshot includes network inventory; explicit user storage, discard supported. Future helper must independently read/validate live state, use protected recovery journal and prove rollback armed before mutation.
 
 Pure network transaction model is not a security boundary, watchdog or IPC permission. Only a future trusted helper may originate arm/commit/rollback evidence and monotonic timestamps. No exposed apply endpoint. Runtime implementation and protected helper distribution remain mandatory.
+
+Helper prototype has no privileged IPC or live CLI. Optional experimental native primitive is unsafe to call without independent live preflight and trusted installed helper; no elevated PowerShell, no arbitrary command, no persistent settings. Identity read-before-delete not atomic. OS lifetime is a fallback hypothesis requiring crash/sleep/reboot tests, not proof of rollback. Default simulation only.

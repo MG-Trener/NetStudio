@@ -79,3 +79,5 @@ E3 preparation tests authored for v3→v4 migration, reopen, compare-and-delete,
 Preparation UI source added. Need native test for restart, stale plans, concurrent preparation, expired state, SQLite migration and protected helper integration. No build or test invoked.
 
 Pure future-helper transaction protocol and fixtures authored: arm-before-apply, 60–120s monotonic deadline, verified DAD/route/target/critical SSH, separate user confirmation and watchdog commit acknowledgment, timeout/UI-loss/failure rollback and explicit verified/failed recovery. Tests not run. No process, OS changes or rollback implemented.
+
+Helper supervisor mock fixtures authored: fixed deadline, idempotent stop, identity mismatch and private scope. Simulation executable has fixed fixture and stdin EOF/stop behavior; no execution. Optional native-lab feature not compiled; verify Windows bindings, finite lifetime, DAD, permissions, interface/route/DHCP invariants and process-kill expiry in dedicated VM before wiring. No CI/build/test dispatched.

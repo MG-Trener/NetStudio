@@ -50,3 +50,5 @@ E3 read-only Windows adapter inventory via fixed hidden PowerShell NetAdapter/Ne
 Windows IPv4 discovery uses IP Helper SendARP, no packet driver. Restricted on-link scope and explicit source; cache may be updated by OS. Native API untested.
 
 Windows adapter GUID and persisted preparation added in source; independent elevated helper and watchdog not implemented.
+
+Windows native lease experiment (feature native-lab): IP Helper Create/Get/DeleteUnicastIpAddressEntry, GUID→LUID, 90-second lifetime, nonpersistent. Default helper only simulation, no real change or elevation. Not compiled/tested.

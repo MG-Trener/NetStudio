@@ -72,3 +72,5 @@ E3 preparation: SQLite v4 stores one explicitly reviewed, unexecuted network pro
 E3 preparation UI: choose exact extra IP, consent to storing baseline, replace/discard proposal explicitly, restore saved proposal after app restart and recheck current configuration, show old addresses/DHCP/DNS/routes and GUID. No apply/watchdog.
 
 E3 transaction model: pure state machine for future helper, no apply IPC. Requires watchdog arm before apply, successful verification, separate confirmation/commit acknowledgment, rollback on deadline/UI loss and explicit recovery failure. Independent runtime remains pending.
+
+E3 separate helper prototype: netstudio-net-helper workspace crate, simulation-only executable, fixed 90-second lease supervisor with monotonic expiry and stdin disconnect/stop cleanup. Optional native-lab Windows primitive uses finite nonpersistent IP Helper address lifetime, DAD polling and identity-checked removal; not wired to executable/UI. Trusted distribution, UAC, independent live rollback and preflight remain gates.

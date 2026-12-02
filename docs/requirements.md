@@ -65,3 +65,5 @@ ND-05: persisted network preparation and stale-plan review IPC implemented; no m
 ND-05 UI: explicit snapshot/proposal storage and recheck/discard; no executable restore or actual address assignment.
 
 ND-05: transaction protocol modeled in core; actual independent watchdog, UAC, DAD and network apply not implemented. Tests authored, not run.
+
+ND-05 helper: isolated simulation process and optional experimental native lease primitive source. No real apply/confirm IPC, no permanent address change, no live watchdog guarantee. Production gating remains.
