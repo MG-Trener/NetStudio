@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {observedKey,validEndpoint,knownKey,sshError} from './ssh-connect-model';
 import type {SshProfile} from './ssh-profiles';
-const profile:SshProfile={id:'fixture',name:'Debian',host:'192.168.50.3',port:2222,username:'tester',fingerprint:'SHA256:fixture',rememberPassword:false};
+const profile:SshProfile={id:'fixture',name:'Debian',host:'192.168.50.3',port:2222,username:'tester',fingerprint:'SHA256:fixture',rememberPassword:false,authMethod:'password'};
 describe('SSH connection form',()=>{
   it('uses fixed diagnostic messages for invalid key and rejected key authentication',()=>{
     const tr=(_ru:string,en:string)=>en;
