@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {LabProtocolPanel} from './lab-protocol-panel';
 import {hexRows,streamText,type TcpStreams} from './capture-model';
 type Props={data:TcpStreams;selectedId:number|null;onSelect:(id:number|null)=>void;tr:(ru:string,en:string)=>string};
 const PAGE=256;
@@ -41,6 +42,7 @@ export function TcpStreamPanel({data,selectedId,onSelect,tr}:Props){
         <div className="actions"><button disabled={current===0} onClick={()=>setPage(current-1)}>←</button><span>{current+1} / {pages}</span><button disabled={current+1>=pages} onClick={()=>setPage(current+1)}>→</button></div>
       </>:<p className="error">{tr('Данные отсутствуют или противоречат друг другу. Диапазон не заполнен искусственными байтами.','Data is missing or conflicting. No artificial bytes are inserted.')}</p>}
       </>:<p className="muted">{tr('Нет доступных данных этого направления.','No available data in this direction.')}</p>}
+      <LabProtocolPanel key={stream.id} stream={stream} tr={tr}/>
     </>}
   </section>;
 }
