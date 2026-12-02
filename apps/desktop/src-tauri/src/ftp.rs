@@ -1,5 +1,6 @@
 //! Explicit, bounded plain FTP client. No active mode, TLS or arbitrary commands.
-use crate::local_files;
+#[path = "ftp_transfer.rs"]
+mod transfer;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use netstudio_core::ErrorDto;
 use serde::{Deserialize, Serialize};
@@ -33,9 +34,9 @@ pub enum Request {
     Connect { host: IpAddr, port: u16, username: String, password: String, authorized: bool, cleartext: bool },
     List,
     Cwd { path: String },
-    Download { path: String, destination: String },
+    Download { path: String, destination: String, #[serde(rename = "expectedDirectory")] expected_directory: String, #[serde(rename = "transferId")] transfer_id: String },
     Upload { data: String },
-    UploadLocal { source: String, #[serde(rename = "expectedSize")] expected_size: u64, #[serde(rename = "expectedModified")] expected_modified: u64 },
+    UploadLocal { source: String, #[serde(rename = "expectedSize")] expected_size: u64, #[serde(rename = "expectedModified")] expected_modified: u64, #[serde(rename = "expectedDirectory")] expected_directory: String, #[serde(rename = "transferId")] transfer_id: String },
     Disconnect,
 }
 #[derive(Serialize)]
@@ -247,58 +248,18 @@ async fn login(host: IpAddr, port: u16, username: String, password: Zeroizing<St
     Ok(control)
 }
 
-fn read_selected_local(source: &str, size: u64, modified: u64) -> Result<Vec<u8>,ErrorDto> {
-    use std::{fs, io::Read};
-    if size > FILE_LIMIT as u64 { return Err(ErrorDto::validation("FTP upload exceeds 8 MiB")); }
-    let path = local_files::checked_path(source)?;
-    let matches = |meta: &fs::Metadata| meta.is_file() && !local_files::is_link(meta)
-        && meta.len() == size && local_files::modified_ms(meta) == Some(modified);
-    if !matches(&local_files::existing(&path)?) { return Err(fail("Local selection changed; refresh directory")); }
-    let file = fs::File::open(&path).map_err(|_|fail("Cannot open selected local file"))?;
-    if !matches(&file.metadata().map_err(|_|fail("Cannot inspect selected local file"))?) {
-        return Err(fail("Local selection changed; refresh directory"));
-    }
-    let mut bytes = Vec::new();
-    (&file).take(FILE_LIMIT as u64 + 1).read_to_end(&mut bytes).map_err(|_|fail("Cannot read selected local file"))?;
-    if bytes.len() as u64 != size || !matches(&file.metadata().map_err(|_|fail("Cannot inspect selected local file"))?)
-        || !matches(&local_files::existing(&path)?) {
-        return Err(fail("Local file changed during read; refresh directory"));
-    }
-    Ok(bytes)
-}
-
-fn save_download(destination: &str, bytes: &[u8]) -> Result<(),ErrorDto> {
-    use std::{fs,io::Write};
-    let path=local_files::checked_path(destination)?;
-    let parent=path.parent().ok_or_else(||ErrorDto::validation("Select a local destination file"))?;
-    if path.file_name().is_none() || !local_files::existing(parent)?.is_dir() {return Err(ErrorDto::validation("Select an existing local destination directory"));}
-    match fs::symlink_metadata(&path) {
-        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
-        _=>return Err(fail("Local destination exists or cannot be verified")),
-    }
-    let staged=parent.join(format!(".netstudio-ftp-{}.part",uuid::Uuid::new_v4()));
-    let mut file=fs::OpenOptions::new().write(true).create_new(true).open(&staged).map_err(|_|fail("Cannot create download staging file"))?;
-    let result=file.write_all(bytes).and_then(|_|file.sync_all());
-    drop(file);
-    let result=result.and_then(|_|local_files::move_no_replace(&staged,&path));
-    if result.is_err(){
-        if fs::remove_file(&staged).is_err(){return Err(fail("Download failed; staging cleanup not confirmed"));}
-        return Err(fail("Cannot publish download without overwrite"));
-    }
-    Ok(())
-}
-
 #[derive(Default)]
 pub struct FtpState {
     session: tokio::sync::Mutex<Option<Control>>,
     active: Mutex<Option<CancellationToken>>,
+    progress: transfer::Progress,
 }
 struct Active<'a>(&'a Mutex<Option<CancellationToken>>);
 impl Drop for Active<'_> {
     fn drop(&mut self){if let Ok(mut slot)=self.0.lock(){*slot=None;}}
 }
 
-async fn execute(slot: &mut Option<Control>, request: Request) -> Result<Reply,ErrorDto> {
+async fn execute(slot: &mut Option<Control>, request: Request, progress: &transfer::Progress, token: &CancellationToken) -> Result<Reply,ErrorDto> {
     match request {
         Request::Connect {host,port,username,password,authorized,cleartext} => {
             let password=Zeroizing::new(password);
@@ -322,22 +283,8 @@ async fn execute(slot: &mut Option<Control>, request: Request) -> Result<Reply,E
                     control.require("CWD",Some(&path),&[250]).await?;
                     control.listing().await
                 }
-                Request::Download{path,destination}=>{
-                    remote_path(&path)?;
-                    // Validate destination before contacting server.
-                    let target=local_files::checked_path(&destination)?;
-                    let parent=target.parent().ok_or_else(||ErrorDto::validation("Local destination required"))?;
-                    if !local_files::existing(parent)?.is_dir() || target.file_name().is_none(){return Err(ErrorDto::validation("Invalid local destination"));}
-                    match std::fs::symlink_metadata(&target){
-                        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
-                        _=>return Err(fail("Local destination exists or cannot be verified")),
-                    }
-                    let data=control.receive("RETR",Some(&path),FILE_LIMIT).await?.ok_or_else(||fail("FTP download failed"))?;
-                    let n=data.len();
-                    // Bounded synchronous publication after the network phase;
-                    // no await/cancellation between staging creation and cleanup.
-                    save_download(&destination,&data)?;
-                    let mut reply=Reply::new("completed",true);reply.transferred=Some(n);Ok(reply)
+                Request::Download{path,destination,expected_directory,..}=>{
+                    transfer::download(control,&path,&destination,&expected_directory,progress,token).await
                 }
                 Request::Upload{data}=>{
                     if data.len()>FILE_LIMIT.div_ceil(3)*4{return Err(ErrorDto::validation("FTP upload exceeds 8 MiB"));}
@@ -345,10 +292,8 @@ async fn execute(slot: &mut Option<Control>, request: Request) -> Result<Reply,E
                     if bytes.len()>FILE_LIMIT{return Err(ErrorDto::validation("FTP upload exceeds 8 MiB"));}
                     control.upload_unique(&bytes).await
                 }
-                Request::UploadLocal { source, expected_size, expected_modified } => {
-                    let bytes = tokio::task::spawn_blocking(move || read_selected_local(&source, expected_size, expected_modified))
-                        .await.map_err(|_|fail("Local file reader failed"))??;
-                    control.upload_unique(&bytes).await
+                Request::UploadLocal { source, expected_size, expected_modified, expected_directory,.. } => {
+                    transfer::upload(control,&source,expected_size,expected_modified,&expected_directory,progress,token).await
                 }
                 _=>Err(ErrorDto::validation("Invalid FTP operation")),
             }
@@ -369,18 +314,43 @@ pub(crate) async fn run_action(state:State<'_,FtpState>,request:impl std::future
         *active=Some(token.clone());
     }
     let _active=Active(&state.active);
+    // Own the control connection for this operation. Cancellation/drop cannot
+    // accidentally return a partially consumed control channel to the session.
+    let mut owned = session.take();
+    let request = tokio::select!{
+        biased;
+        _=token.cancelled()=>return Err(ErrorDto{code:"cancelled",message:"FTP operation cancelled",retryable:true}),
+        r=tokio::time::timeout(Duration::from_secs(60),request)=>r.map_err(|_|ErrorDto{code:"timeout",message:"FTP request timed out",retryable:true})??
+    };
+    let transfer_meta = match &request {
+        Request::Download{transfer_id,..}=>Some((transfer_id.clone(),None)),
+        Request::UploadLocal{transfer_id,expected_size,..}=>Some((transfer_id.clone(),Some(*expected_size))),
+        _=>None
+    };
+    let _finish = if let Some((id,total))=transfer_meta.as_ref(){
+        state.progress.begin(id.clone(),*total)?;
+        Some(transfer::Finish(&state.progress))
+    }else{None};
+    let seconds=if transfer_meta.is_some(){600}else{60};
     let outcome=tokio::select!{
         biased;
         _=token.cancelled()=>Err(ErrorDto{code:"cancelled",message:"FTP operation cancelled; transfer outcome may be uncertain",retryable:true}),
-        r=tokio::time::timeout(Duration::from_secs(60),async {let request=request.await?;execute(&mut session,request).await})=>match r{
+        r=tokio::time::timeout(Duration::from_secs(seconds),execute(&mut owned,request,&state.progress,&token))=>match r{
             Ok(result)=>result,
             Err(_)=>Err(ErrorDto{code:"timeout",message:"FTP operation timed out; transfer outcome may be uncertain",retryable:true})
         }
     };
-    // Any error can desynchronize the protocol; fail closed and reconnect.
-    if outcome.is_err(){*session=None;}
+    if transfer_meta.is_some(){
+        state.progress.finish(match &outcome{Ok(_)=>"completed",Err(e) if e.code=="cancelled"=>"cancelled",Err(_)=>"failed"});
+    }
+    if outcome.is_ok(){*session=owned;}
     outcome
 }
+#[tauri::command]
+pub fn ftp_transfer_progress(state:State<'_,FtpState>)->Result<Option<transfer::Snapshot>,ErrorDto>{
+    state.progress.snapshot()
+}
+
 #[tauri::command]
 pub fn ftp_cancel(state:State<'_,FtpState>)->Result<(),ErrorDto>{
     if let Some(token)=state.active.lock().map_err(|_|fail("FTP cancellation state unavailable"))?.as_ref(){token.cancel();}
@@ -446,23 +416,6 @@ mod tests{
             server_task.await.unwrap();
         };
         tokio::time::timeout(Duration::from_secs(5),client).await.unwrap();
-    }
-    #[cfg(windows)]
-    #[test]
-    fn selected_local_upload_is_bounded_and_revalidated() {
-        use std::fs;
-        let dir = std::env::temp_dir().join(format!("netstudio-ftp-fixture-{}",uuid::Uuid::new_v4()));
-        fs::create_dir(&dir).unwrap();
-        let path = dir.join("sample.txt");
-        fs::write(&path,b"abc").unwrap();
-        let raw=path.to_str().unwrap();
-        let modified=local_files::modified_ms(&fs::metadata(&path).unwrap()).unwrap();
-        assert_eq!(read_selected_local(raw,3,modified).unwrap(),b"abc");
-        assert!(read_selected_local(raw,4,modified).is_err());
-        assert!(read_selected_local(raw,FILE_LIMIT as u64+1,modified).is_err());
-        assert!(read_selected_local(raw,3,modified.wrapping_add(1)).is_err());
-        fs::remove_file(&path).unwrap();
-        fs::remove_dir(&dir).unwrap();
     }
     #[test]
     fn listing_and_injection(){
