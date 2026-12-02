@@ -47,6 +47,9 @@ jobs:
       - name: Native trace loopback smoke
         if: always()
         run: cargo test -p netstudio-platform native_trace_loopback -- --ignored
+      - name: Experimental Windows helper type check (no mutation)
+        if: always()
+        run: cargo check -p netstudio-net-helper --features native-lab
       - name: Rust lint
         if: always()
         run: cargo clippy --workspace --all-targets -- -D warnings
