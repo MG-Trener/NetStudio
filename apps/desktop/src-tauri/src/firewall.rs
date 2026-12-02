@@ -1,5 +1,5 @@
 use netstudio_core::ErrorDto;
-use netstudio_platform::firewall::{self, Inventory};
+use netstudio_platform::firewall::{self, Inventory, Rule};
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use tauri::State;
@@ -55,8 +55,97 @@ pub struct Plan {
     action: &'static str,
     blockers: Vec<&'static str>,
     possible_blocks: usize,
+    possible_allows: usize,
+    unknown_conditions: usize,
+    related_rules: Vec<RelatedRule>,
+    related_truncated: bool,
     inventory_partial: bool,
     apply_available: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RelatedRule {
+    id: String,
+    name: String,
+    action: String,
+    profile: String,
+    protocol: String,
+    local_ports: Vec<String>,
+    evidence: &'static str,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Match {
+    No,
+    Possible,
+    Unknown,
+}
+
+// Only an explicit contradiction excludes a rule. Dynamic tokens and
+// unavailable filters remain unknown; this is not effective policy analysis.
+fn profile_match(value: &str, profile: Profile) -> Match {
+    let mut unknown = false;
+    for part in value.split(',').map(str::trim) {
+        if part.eq_ignore_ascii_case("any") || part.eq_ignore_ascii_case(profile.name()) {
+            return Match::Possible;
+        }
+        if !["Domain", "Private", "Public"].iter().any(|p| part.eq_ignore_ascii_case(p)) {
+            unknown = true;
+        }
+    }
+    if unknown { Match::Unknown } else { Match::No }
+}
+fn protocol_match(value: &str, protocol: Protocol) -> Match {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("any") || value == "256" {
+        return Match::Possible;
+    }
+    match value.to_ascii_lowercase().as_str() {
+        "tcp" | "6" => if matches!(protocol, Protocol::Tcp) { Match::Possible } else { Match::No },
+        "udp" | "17" => if matches!(protocol, Protocol::Udp) { Match::Possible } else { Match::No },
+        "icmpv4" | "icmpv6" | "1" | "58" => Match::No,
+        _ => Match::Unknown,
+    }
+}
+fn ports_match(values: &[String], port: u16) -> Match {
+    let mut unknown = values.is_empty();
+    for value in values {
+        let value = value.trim();
+        if value.eq_ignore_ascii_case("any") { return Match::Possible; }
+        if let Ok(single) = value.parse::<u16>() {
+            if single == port { return Match::Possible; }
+        } else if let Some((from, to)) = value.split_once('-') {
+            match (from.parse::<u16>(), to.parse::<u16>()) {
+                (Ok(a), Ok(b)) if a <= b => {
+                    if (a..=b).contains(&port) { return Match::Possible; }
+                }
+                _ => unknown = true,
+            }
+        } else {
+            unknown = true;
+        }
+    }
+    if unknown { Match::Unknown } else { Match::No }
+}
+fn rule_match(rule: &Rule, request: &Request) -> Match {
+    if rule.enabled.eq_ignore_ascii_case("false")
+        || rule.direction.eq_ignore_ascii_case("outbound") {
+        return Match::No;
+    }
+    let p = profile_match(&rule.profile, request.profile);
+    if p == Match::No { return Match::No; }
+    if !rule.filters_known { return Match::Unknown; }
+    let proto = protocol_match(&rule.protocol, request.protocol);
+    let ports = ports_match(&rule.local_ports, request.port);
+    if proto == Match::No || ports == Match::No { return Match::No; }
+    if [p, proto, ports].contains(&Match::Unknown)
+        || !rule.enabled.eq_ignore_ascii_case("true")
+        || !rule.direction.eq_ignore_ascii_case("inbound") {
+        Match::Unknown
+    } else {
+        Match::Possible
+    }
 }
 
 fn scope(raw: &str) -> Result<String, ErrorDto> {
@@ -120,20 +209,33 @@ fn prepare(s: &Inventory, r: Request) -> Result<Plan, ErrorDto> {
             }
         }
     }
-    // Conservative count, not an effective-policy engine. Address, application,
-    // service, interface, IPsec and GPO conditions can affect precedence.
-    let possible_blocks = s
-        .rules
-        .iter()
-        .filter(|v| {
-            v.enabled.eq_ignore_ascii_case("true")
-                && v.direction.eq_ignore_ascii_case("inbound")
-                && v.action.eq_ignore_ascii_case("block")
-        })
-        .count();
-    if possible_blocks > 0 {
-        blockers.push("review_block_rules");
+    // Remote/local addresses, application, service, interface, IPsec and
+    // policy precedence are deliberately not used to declare reachability.
+    let mut possible_blocks = 0;
+    let mut possible_allows = 0;
+    let mut unknown_conditions = 0;
+    let mut related_rules = Vec::new();
+    for rule in &s.rules {
+        let evidence = rule_match(rule, &r);
+        if evidence == Match::No { continue; }
+        let block = rule.action.eq_ignore_ascii_case("block");
+        let allow = rule.action.eq_ignore_ascii_case("allow");
+        if block { possible_blocks += 1; }
+        if allow { possible_allows += 1; }
+        if evidence == Match::Unknown || (!block && !allow) { unknown_conditions += 1; }
+        related_rules.push(RelatedRule {
+            id: rule.id.clone(), name: rule.name.clone(), action: rule.action.clone(),
+            profile: rule.profile.clone(), protocol: rule.protocol.clone(),
+            local_ports: rule.local_ports.clone(),
+            evidence: if evidence == Match::Unknown { "unknown" } else { "possible" },
+        });
     }
+    // Put potentially blocking and uncertain rules before allow rules.
+    related_rules.sort_by_key(|rule| (!rule.action.eq_ignore_ascii_case("block"), rule.evidence != "unknown"));
+    let related_truncated = related_rules.len() > 100;
+    related_rules.truncate(100);
+    if possible_blocks > 0 { blockers.push("review_block_rules"); }
+    if unknown_conditions > 0 { blockers.push("review_unknown_rules"); }
     Ok(Plan {
         id: format!("NetStudio-{}", uuid::Uuid::new_v4()),
         protocol: r.protocol,
@@ -145,6 +247,10 @@ fn prepare(s: &Inventory, r: Request) -> Result<Plan, ErrorDto> {
         action: "allow",
         blockers,
         possible_blocks,
+        possible_allows,
+        unknown_conditions,
+        related_rules,
+        related_truncated,
         inventory_partial: s.truncated || s.filters_incomplete,
         apply_available: false,
     })
@@ -189,6 +295,34 @@ mod tests {
         }
         assert_eq!(scope("192.168.50.0/24").unwrap(), "192.168.50.0/24");
         assert_eq!(scope("LocalSubnet").unwrap(), "LocalSubnet");
+    }
+    #[test]
+    fn matching_excludes_only_known_contradictions() {
+        let mut request = Request {
+            protocol: Protocol::Tcp, port: 9507, profile: Profile::Private,
+            remote_address: "192.168.50.3".into(), description: "fixture".into(),
+        };
+        let mut rule = Rule {
+            id: "fixture".into(), name: "fixture".into(), enabled: "True".into(),
+            direction: "Inbound".into(), action: "Block".into(), profile: "Private".into(),
+            source_type: "Local".into(), policy_source: "PersistentStore".into(),
+            protocol: "6".into(), local_ports: vec!["9500-9510".into()],
+            remote_ports: vec![], local_addresses: vec![], remote_addresses: vec![],
+            filters_known: true,
+        };
+        assert_eq!(rule_match(&rule, &request), Match::Possible);
+        request.protocol = Protocol::Udp;
+        assert_eq!(rule_match(&rule, &request), Match::No);
+        request.protocol = Protocol::Tcp;
+        rule.local_ports = vec!["RPC".into()];
+        assert_eq!(rule_match(&rule, &request), Match::Unknown);
+        rule.filters_known = false;
+        assert_eq!(rule_match(&rule, &request), Match::Unknown);
+        rule.profile = "Public".into();
+        assert_eq!(rule_match(&rule, &request), Match::No);
+        rule.profile = "Any".into();
+        rule.direction = "Outbound".into();
+        assert_eq!(rule_match(&rule, &request), Match::No);
     }
     #[test]
     fn no_apply_even_for_valid_plan() {
