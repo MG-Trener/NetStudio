@@ -84,3 +84,5 @@ E3 Firewall UI: separate sidebar tool, profile settings, active rule list, searc
 Owner preview feedback addressed in source: terminal ANSI color/CSP and fit, MC F-key toolbar, compact SFTP rows/full-width browsing, independent SSH tabs with connection-scoped IPC and jobs, always-visible connection settings. CI manual only, no build.
 
 Owner SSH terminal follow-up: raw binary mouse input, explicit clipboard controls/shortcuts with session guard, and adaptive polling added. Same-session SFTP serialization, authentication by SSH key, persistent terminal settings and native acceptance remain open. No build/CI.
+
+E2 transport concurrency follow-up: per-logical-tab dedicated authenticated SSH transport for PTY, separate lock from SFTP; terminal tab accessible while file job runs, no frontend pause for file jobs. Atomic connection publication after two independently pinned auths, disconnect both, no retained reconnect credential. Native verification remains pending; no build. File operations remain serialized on their own SFTP transport.
