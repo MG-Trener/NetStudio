@@ -25,8 +25,12 @@ pub struct NewProfile {
     fingerprint: String,
     verified: bool,
     remember_password: bool,
+    #[serde(default = "default_auth_method")]
+    auth_method: String,
     password: Option<String>,
 }
+
+fn default_auth_method() -> String { "password".into() }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,7 +178,11 @@ pub async fn ssh_profile_create(
         username: request.username,
         fingerprint: request.fingerprint,
         remember_password: request.remember_password,
+        auth_method: request.auth_method,
     };
+    if !matches!(p.auth_method.as_str(), "password" | "key") || (p.auth_method == "key" && p.remember_password) {
+        return Err(ErrorDto::validation("Invalid profile authentication method"));
+    }
     if !request.verified
         || !remote::valid_fingerprint(&p.fingerprint)
         || !remote::valid_username(&p.username)
@@ -251,6 +259,7 @@ pub async fn ssh_profile_update(
                     .ok_or_else(|| ErrorDto::validation("Password required"))?;
                 save_secret(&p, secret.as_str())?;
                 p.remember_password = true;
+                p.auth_method = "password".into();
             }
             PasswordMode::Remove => {
                 remove_secret(&p)?;
@@ -339,6 +348,7 @@ mod tests {
             username: "tester".into(),
             fingerprint: "pin".into(),
             remember_password: false,
+            auth_method: "password".into(),
         };
         let original = credential_identity(&p).unwrap();
         let mut changed = p.clone();
