@@ -14,7 +14,8 @@ export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
   const [listen,setListen]=useState(false);
   const [page,setPage]=useState(0);
   const current=data[view];
-  const names:Record<DiagnosticView,string>={interfaces:tr('Интерфейсы','Interfaces'),connections:'Netstat',routes:tr('Маршруты','Routes'),neighbors:'ARP / NDP'};
+  const names:Record<DiagnosticView,string>={interfaces:tr('Интерфейсы','Interfaces'),connections:tr('Соединения (Netstat)','Connections (Netstat)'),routes:tr('Маршруты','Routes'),neighbors:tr('Соседи (ARP / NDP)','Neighbors (ARP / NDP)')};
+  const hints:Record<DiagnosticView,string>={interfaces:tr('IP, маски и шлюзы сетевых адаптеров','Adapter IPs, masks and gateways'),connections:tr('Какие порты слушает компьютер и какие соединения открыты','Local listeners and active connections'),routes:tr('Через какой шлюз и адаптер отправляется трафик','Gateway and interface used for traffic'),neighbors:tr('Известные IP и MAC устройств в локальном сегменте; помогает найти конфликт IP','Known IP and MAC addresses on local link; helps investigate IP conflicts')};
   const headers:Record<DiagnosticView,string[]>={
     interfaces:[tr('Адаптер','Adapter'),'Index',tr('Состояние','State'),'MAC','MTU',tr('IP / префикс','IP / prefix'),tr('Шлюзы','Gateways'),'DNS'],
     connections:[tr('Протокол','Protocol'),tr('Локальный адрес','Local address'),tr('Удалённый адрес','Remote address'),tr('Состояние','State'),'PID / Process'],
@@ -36,9 +37,10 @@ export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
   }
   return <section className="panel diagnostics-panel">
     <div className="diag-tabs" role="group" aria-label={tr('Диагностика','Diagnostics')}>
-      {views.map(v=><button key={v} aria-pressed={view===v} className={view===v?'selected':''} disabled={pending} onClick={()=>{setView(v);setQuery('');setPage(0);setError('');}}>{names[v]}</button>)}
+      {views.map(v=><button key={v} title={hints[v]} aria-pressed={view===v} className={view===v?'selected':''} disabled={pending} onClick={()=>{setView(v);setQuery('');setPage(0);setError('');}}>{names[v]}</button>)}
     </div>
     <p className="muted">{tr('Локальный снимок состояния. Настройки не изменяются, внешние запросы не выполняются.','Local read-only snapshot. No configuration changes or external queries.')}</p>
+    <p className="muted">{hints[view]}</p>
     <div className="diag-tools"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{pending?tr('Чтение…','Reading…'):tr('Обновить','Refresh')}</button>
       <input aria-label={tr('Поиск','Search')} placeholder={tr('Фильтр таблицы','Filter table')} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
       {view==='connections'&&<label className="check"><input type="checkbox" checked={listen} onChange={e=>{setListen(e.target.checked);setPage(0);}}/>{tr('Только TCP LISTEN','TCP LISTEN only')}</label>}
@@ -48,7 +50,7 @@ export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
       {view==='interfaces'&&<p className="muted">{tr('Пустые DNS и шлюзы означают отсутствие доступных данных. На Linux DNS по интерфейсам пока не определяется.','Empty DNS/gateway cells mean no available data. Linux per-interface DNS is not implemented yet.')}</p>}
       {view==='connections'&&<p className="muted">{tr('PID и процесс отображаются при доступных правах. UDP endpoint не равнозначен TCP LISTEN.','PID and process depend on permissions. A UDP endpoint is not a TCP listener.')}</p>}
       {view==='routes'&&<p className="muted">{tr('Linux: основные IPv4/IPv6 таблицы маршрутов (main). Политики маршрутизации не показаны.','Linux: main IPv4/IPv6 routing tables. Policy routing is not shown.')}</p>}
-      {view==='neighbors'&&<p className="muted">{tr('Только существующая таблица соседей. Отсутствие записи не означает отсутствие устройства.','Existing neighbor cache only. A missing entry does not imply that a device is absent.')}</p>}
+      {view==='neighbors'&&<p className="muted">{tr('ARP сопоставляет IPv4 с MAC-адресом, NDP выполняет аналогичную задачу для IPv6. Это существующий кэш соседей, не сканер. Отсутствие записи не означает отсутствие устройства.','Existing neighbor cache only. A missing entry does not imply that a device is absent.')}</p>}
       <div className="table-scroll"><table className="diag-table"><thead><tr>{headers[view].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.slice(displayedPage*pageSize,(displayedPage+1)*pageSize).map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value===null||value===''?'—':value}</td>)}</tr>)}</tbody></table>{!rows.length&&<p className="muted">{tr('Нет строк','No rows')}</p>}</div>
       {lastPage>0&&<div className="diag-pages"><button disabled={displayedPage===0} onClick={()=>setPage(displayedPage-1)}>‹</button><span>{displayedPage+1} / {lastPage+1}</span><button disabled={displayedPage===lastPage} onClick={()=>setPage(displayedPage+1)}>›</button></div>}
     </>:<p className="muted">{tr('Нажмите «Обновить» для получения фактических данных.','Click Refresh to read actual data.')}</p>}
