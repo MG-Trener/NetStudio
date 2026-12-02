@@ -153,7 +153,10 @@ pub async fn ftp_profile_delete(id:String,app:State<'_,AppState>,state:State<'_,
 pub async fn ftp_connect_saved(id:String,authorized:bool,cleartext:bool,password:Option<String>,app:State<'_,AppState>,profiles:State<'_,FtpProfileState>,state:State<'_,FtpState>)->Result<Reply,ErrorDto>{
     let password=password.map(Zeroizing::new);
     if !authorized||!cleartext{return Err(ErrorDto::validation("Explicit FTP access and cleartext consent required"));}
-    let (p,secret)=serialized(profiles.inner().clone(),app.store.clone(),move|store|{
+    let profiles=profiles.inner().clone();
+    let store=app.store.clone();
+    ftp::run_action(state,async move {
+    let (p,secret)=serialized(profiles,store,move|store|{
         let p=profile(&store,&id)?;
         let secret=match password{
             Some(secret)=>secret,
@@ -164,7 +167,8 @@ pub async fn ftp_connect_saved(id:String,authorized:bool,cleartext:bool,password
     }).await?;
     let host=p.host.parse().map_err(|_|ErrorDto::validation("Invalid saved FTP address"))?;
     endpoint(host,p.port,&p.username)?;
-    ftp::ftp_action(Request::Connect{host,port:p.port,username:p.username,password:secret.to_string(),authorized,cleartext},state).await
+    Ok(Request::Connect{host,port:p.port,username:p.username,password:secret.to_string(),authorized,cleartext})
+    }).await
 }
 #[cfg(test)]
 mod tests{
