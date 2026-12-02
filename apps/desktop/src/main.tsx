@@ -10,6 +10,7 @@ import {pingActive} from './ping-model';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {AdaptPanel} from './adapt-panel';
 import {FirewallPanel} from './firewall-panel';
+import {PktmonPanel} from './pktmon-panel';
 import {IpAdvanced} from './ip-advanced';
 import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
@@ -111,7 +112,7 @@ function App(){
     try{await api.saveSettings(next);setSettings(next);}catch(e){setError(errorText(e));}finally{setSettingsPending(false);}
   }
   const resultRows=(snapshot:Job)=>{const {results,page,page_count}=snapshot,last=page_count-1;return <div className="table-scroll"><table><thead><tr><th>{tr('Адрес и порт','Endpoint')}</th><th>{tr('Состояние','State')}</th><th>{tr('Время, мс','Elapsed, ms')}</th></tr></thead><tbody>{results.map(p=><tr key={p.endpoint}><td className="mono">{p.endpoint}</td><td className={'state '+p.state}>{stateLabel(p.state)}</td><td>{p.elapsed_ms}</td></tr>)}</tbody></table>{!results.length&&<p className="muted">{tr('Нет строк для выбранного фильтра','No rows match the filter')}</p>}{last>0&&<div className="actions"><button disabled={page===0} onClick={()=>setScanPage(page-1)}>←</button><span>{page+1}/{last+1}</span><button disabled={page===last} onClick={()=>setScanPage(page+1)}>→</button></div>}</div>;};
-  const open=(requested:PanelId)=>{const id=requested==='sftp'||requested==='profiles'?'remote':requested==='netstat'?'diagnostics':requested;setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
+  const open=(requested:PanelId)=>{const id=requested==='sftp'||requested==='profiles'?'remote':requested==='netstat'?'diagnostics':requested==='pktmon'?'packet':requested;setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
   const reset=()=>{setLayout(initialLayout());};
   const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
   const detail=(id:PanelId)=>settings.locale==='ru'?panels[id].detailRu:panels[id].detail;
@@ -123,6 +124,7 @@ function App(){
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
       case 'logs':return <LogPanel ready={ready} tr={tr}/>;
+      case 'packet':case 'pktmon':return <PktmonPanel ready={ready} tr={tr}/>;
       case 'firewall':return <FirewallPanel ready={ready} tr={tr}/>;
       case 'adapt':return <AdaptPanel ready={ready} tr={tr}/>;
       case 'diagnostics':return <DiagnosticsPanel key="diagnostics" ready={ready} tr={tr}/>;
