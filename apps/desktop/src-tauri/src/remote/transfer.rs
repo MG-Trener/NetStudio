@@ -91,7 +91,7 @@ struct Control<'a> {
     cancel: &'a CancellationToken,
     start: Instant,
     base_bytes: u64,
-    aggregate: bool,
+    expected_size: Option<u64>,
 }
 impl Control<'_> {
     fn check(&self) -> Result<(), ErrorDto> {
@@ -107,7 +107,9 @@ impl Control<'_> {
         if total > MAX_BYTES {
             return Err(ErrorDto::validation("File exceeds 1 GiB limit"));
         }
-        if !self.aggregate {
+        if let Some(expected) = self.expected_size {
+            if total != expected { return Err(error("source_changed", "Source size changed after directory scan")); }
+        } else {
             self.state.update(self.id, |s| s.total = Some(total));
         }
         Ok(())
@@ -639,7 +641,12 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
     ctl.total(total)?;
     ctl.state.update(ctl.id, |s| { s.files_total = Some(files_total); s.files_done = Some(0); });
     ctl.check()?;
-    create_tree_directory(sftp, request, "")?;
+    if let Err(e) = create_tree_directory(sftp, request, "") {
+        if e.code == "sftp" || e.code == "local_file" {
+            ctl.state.update(ctl.id, |s| s.partial_directory = true);
+        }
+        return Err(e);
+    }
     // Never recursively delete on failure: keep already published files, report partial root.
     ctl.state.update(ctl.id, |s| s.partial_directory = true);
     let mut bytes = 0;
@@ -677,7 +684,7 @@ fn transfer_tree(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<()
         if actual != entry.size { return Err(error("source_changed", "Source size changed after directory scan")); }
         let file_ctl = Control {
             state: ctl.state, id: ctl.id, cancel: ctl.cancel, start: ctl.start,
-            base_bytes: bytes, aggregate: true,
+            base_bytes: bytes, expected_size: Some(entry.size),
         };
         match child.direction {
             Direction::Upload => upload(sftp, &child, &file_ctl)?,
@@ -802,7 +809,7 @@ pub fn sftp_transfer_start(
                 cancel: &cancel,
                 start,
                 base_bytes: 0,
-                aggregate: false,
+                expected_size: None,
             };
             ctl.check()?;
             let guard = slot.connection.lock()
@@ -851,7 +858,7 @@ mod tests {
             cancel: &cancel,
             start: Instant::now(),
             base_bytes: 0,
-            aggregate: false,
+            expected_size: None,
         };
         let mut destination = Vec::new();
         assert!(copy_exact(&mut &b"abc"[..], &mut destination, 3, &ctl).is_ok());
