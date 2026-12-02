@@ -238,7 +238,7 @@ pub struct MutationReply {
     message: &'static str,
 }
 
-fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
+pub(crate) fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
     let millis = meta
         .modified()
         .ok()?
