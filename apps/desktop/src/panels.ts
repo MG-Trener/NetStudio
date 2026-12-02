@@ -1,5 +1,6 @@
 import type {PanelId} from './layout';
 export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:string;detail:string;detailRu:string}> = {
+  adapt:{en:'Network Auto-Adapt',ru:'Адаптация сети',symbol:'⇆',stage:'E3',detail:'Read-only adapter and subnet planning',detailRu:'Анализ адаптеров и подбор подсети'},
   scan:{en:'Network Discovery',ru:'Обнаружение сети',symbol:'◎',stage:'E1',detail:'TCP ports',detailRu:'TCP-порты'},
   ip:{en:'IP Calculator',ru:'IP-калькулятор',symbol:'▦',stage:'E1',detail:'IPv4 / IPv6',detailRu:'IPv4 / IPv6'},
   packet:{en:'Packet Analyzer',ru:'Анализ пакетов',symbol:'≋',stage:'E4',detail:'Native capture and packet inspection',detailRu:'Захват и анализ пакетов'},
@@ -20,5 +21,5 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
   sftp:{en:'SFTP',ru:'SFTP',symbol:'▱',stage:'E2',detail:'Remote file manager',detailRu:'Удалённый файловый менеджер'},
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','protocol','api','diagnostics','monitor','database'];
-export const quickOrder:PanelId[]=['ping','scan','ip','dns','trace','whois','speed','netstat','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles'];
+export const quickOrder:PanelId[]=['ping','scan','adapt','ip','dns','trace','whois','speed','netstat','pktmon'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','profiles','adapt'];

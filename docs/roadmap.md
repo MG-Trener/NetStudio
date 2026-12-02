@@ -60,3 +60,5 @@ E2 local Windows file operations (mkdir, no-overwrite move, single regular file/
 E2 UI local Windows actions and same-server SFTP copy integrated into dual-pane manager and 32-item transfer queue. Local mutation uses listing metadata and explicit confirmation; remote copy shows source/destination and SHA256 verification notice. No build.
 
 E3 first source slice: read-only physical/virtual adapter inventory, IPv4/IPv6 addresses, DHCP, DNS, routes and cached neighbors; manual private IPv4 target/prefix and bounded unobserved candidate planning, protects DHCP/default routes/other interface overlaps. No probe or network mutation. Apply/rollback deferred. No build.
+
+E3 UI: Network Auto-Adapt sidebar tool with manual read, physical adapter selection, addresses/DHCP/DNS/routes/neighbor cache, filter/paging, explicit device IP/prefix and fresh read-only plan with candidate list and warnings. No active scan or Apply. No build.

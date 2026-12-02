@@ -1,4 +1,4 @@
-export const panelIds = ['scan','ip','packet','remote','protocol','api','diagnostics','monitor','database','ping','whois','speed','netstat','pktmon','sftp','dns','trace','profiles'] as const;
+export const panelIds = ['scan','ip','packet','remote','protocol','api','diagnostics','monitor','database','ping','whois','speed','netstat','pktmon','sftp','dns','trace','profiles','adapt'] as const;
 export type PanelId = typeof panelIds[number];
 export type Layout={version:3;selected:PanelId|null};
 const isPanel=(value:unknown):value is PanelId=>typeof value==='string'&&(panelIds as readonly string[]).includes(value);
