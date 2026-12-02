@@ -70,3 +70,5 @@ Windows 11 WebView2 remote editor: bundled CodeMirror 6 and local language packa
 Windows WebView2 terminal preferences use existing xterm.js, local font fallbacks, existing SQLite schema (no migration), and CSS in-window maximize. Native font rendering, palette contrast, fit/resize, clipboard permission and MC mouse behavior still require Windows-to-Debian tests. No Linux desktop change.
 
 Debian monitor uses Linux /proc, /etc/os-release, POSIX sh and timeout/coreutils, procps, iproute2 on authorized Debian 11–13 hosts; tools may be absent or permission-limited. No package installation or remote configuration changes. Windows 11 WebView2 displays snapshots in memory; no third SSH connection or new dependency. Native verification pending.
+
+Debian 11–13 service manager requires systemd and journalctl, coreutils timeout, existing SSH permissions; no additional agent. Root or appropriately authorized account is necessary for lifecycle operations; no sudo or password prompting. Service inventory/journal may be limited by permissions and output limits. Native verification pending.
