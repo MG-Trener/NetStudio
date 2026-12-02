@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
+import {TcpStreamPanel} from './tcp-stream-panel';
 import {captureFilter,hexRows,tcpFlags,type CapturePacket,type Capture} from './capture-model';
 const MAX_BYTES=8*1024*1024;
 const PAGE_SIZE=100;
@@ -28,13 +29,14 @@ export function CapturePanel({ready,tr}:Props){
   const [cleanupWarning,setCleanupWarning]=useState(false);
   const [capture,setCapture]=useState<Capture|null>(null);
   const [selected,setSelected]=useState<CapturePacket|null>(null);
+  const [selectedStream,setSelectedStream]=useState<number|null>(null);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const [protocol,setProtocol]=useState('');
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
   function clear(){
-    setCapture(null);setSelected(null);setError('');setFile(null);setCleanupWarning(false);setEtlMode('packets');setComponent('');
+    setCapture(null);setSelected(null);setSelectedStream(null);setError('');setFile(null);setCleanupWarning(false);setEtlMode('packets');setComponent('');
     setProtocol('');setQuery('');setPage(0);
     if(input.current)input.current.value='';
   }
@@ -43,7 +45,7 @@ export function CapturePanel({ready,tr}:Props){
   async function parse(){
     if(!ready||!file||running.current||(isEtl&&!componentValid))return;
     if(file.size>MAX_BYTES){setError(tr('Файл больше 8 МиБ.','File exceeds 8 MiB.'));return;}
-    running.current=true;setPending(true);setError('');setCleanupWarning(false);setCapture(null);setSelected(null);setPage(0);setQuery('');setProtocol('');
+    running.current=true;setPending(true);setError('');setCleanupWarning(false);setCapture(null);setSelected(null);setSelectedStream(null);setPage(0);setQuery('');setProtocol('');
     try{const data=await readFile(file);if(isEtl){const result=await invoke<{capture:Capture;cleanupWarning:boolean}>('capture_convert_etl',{data,mode:etlMode,componentId:component?Number(component):null});setCapture(result.capture);setCleanupWarning(result.cleanupWarning);}else{setCapture(await invoke<Capture>('capture_parse',{data}));}}
     catch(e){setError(errorText(e));}
     finally{running.current=false;setPending(false);}
@@ -61,11 +63,11 @@ export function CapturePanel({ready,tr}:Props){
     <h3>{tr('Анализ сохранённого захвата','Offline capture analysis')}</h3>
     <p className="muted">{tr('Откройте локальный PCAP, PCAPNG или ETL Pktmon, на анализ которого у вас есть разрешение. Данные не отправляются в сеть и не сохраняются в журнале NetStudio.','Open a local PCAP, PCAPNG or Pktmon ETL that you are authorized to analyze. Data is not sent over the network or stored in the NetStudio log.')}</p>
     <div className="form-row">
-      <label>{tr('Файл захвата (до 8 МиБ)','Capture file (up to 8 MiB)')}<input ref={input} type="file" accept=".pcap,.pcapng,.cap,.etl" disabled={pending} onChange={e=>{setFile(e.target.files?.[0]??null);setCleanupWarning(false);setEtlMode('packets');setComponent('');setCapture(null);setSelected(null);setError('');setPage(0);setQuery('');setProtocol('');}}/></label>
+      <label>{tr('Файл захвата (до 8 МиБ)','Capture file (up to 8 MiB)')}<input ref={input} type="file" accept=".pcap,.pcapng,.cap,.etl" disabled={pending} onChange={e=>{setFile(e.target.files?.[0]??null);setCleanupWarning(false);setEtlMode('packets');setComponent('');setCapture(null);setSelected(null);setSelectedStream(null);setError('');setPage(0);setQuery('');setProtocol('');}}/></label>
       <button className="primary" disabled={!ready||!file||pending||(isEtl&&!componentValid)} onClick={()=>void parse()}>{pending?tr('Обработка…','Processing…'):isEtl?tr('Преобразовать и открыть','Convert and open'):tr('Открыть захват','Open capture')}</button>
       <button disabled={pending||(!file&&!capture)} onClick={clear}>{tr('Закрыть файл','Close file')}</button>
     </div>
-    {isEtl&&<><div className="form-row"><label>{tr('Режим конвертации','Conversion mode')}<select value={etlMode} disabled={pending} onChange={e=>{setEtlMode(e.target.value as 'packets'|'drops');setCapture(null);setSelected(null);}}><option value="packets">{tr('Обычные пакеты (без потерь)','Regular packets (excluding drops)')}</option><option value="drops">{tr('Только отброшенные пакеты','Dropped packets only')}</option></select></label><label>{tr('ID компонента (необязательно)','Component ID (optional)')}<input value={component} maxLength={10} inputMode="numeric" disabled={pending} onChange={e=>{setComponent(e.target.value);setCapture(null);setSelected(null);}}/></label></div><p className="muted">{tr('ETL и результат ограничены 8 МиБ. Исходный файл не меняется. PCAPNG не сохраняет все метаданные Pktmon о потерях и прохождении сетевого стека. Временные копии удаляются после обработки при возможности.','ETL and output are limited to 8 MiB. Original file is unchanged. PCAPNG does not preserve all Pktmon drop and network-stack metadata. Temporary copies are removed after processing when possible.')}</p></>}
+    {isEtl&&<><div className="form-row"><label>{tr('Режим конвертации','Conversion mode')}<select value={etlMode} disabled={pending} onChange={e=>{setEtlMode(e.target.value as 'packets'|'drops');setCapture(null);setSelected(null);setSelectedStream(null);}}><option value="packets">{tr('Обычные пакеты (без потерь)','Regular packets (excluding drops)')}</option><option value="drops">{tr('Только отброшенные пакеты','Dropped packets only')}</option></select></label><label>{tr('ID компонента (необязательно)','Component ID (optional)')}<input value={component} maxLength={10} inputMode="numeric" disabled={pending} onChange={e=>{setComponent(e.target.value);setCapture(null);setSelected(null);setSelectedStream(null);}}/></label></div><p className="muted">{tr('ETL и результат ограничены 8 МиБ. Исходный файл не меняется. PCAPNG не сохраняет все метаданные Pktmon о потерях и прохождении сетевого стека. Временные копии удаляются после обработки при возможности.','ETL and output are limited to 8 MiB. Original file is unchanged. PCAPNG does not preserve all Pktmon drop and network-stack metadata. Temporary copies are removed after processing when possible.')}</p></>}
     {cleanupWarning&&<p className="error" role="alert">{tr('Не удалось подтвердить удаление временных файлов capture-convert-* в каталоге данных NetStudio. Проверьте вручную.','Temporary capture-convert-* cleanup in NetStudio app data was not confirmed. Inspect manually.')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {capture&&<>
@@ -84,10 +86,12 @@ export function CapturePanel({ready,tr}:Props){
       {selected&&<div className="transfer-plan"><h3>{tr('Пакет','Packet')} №{selected.number} · {selected.protocol}</h3>
         <p>{tr('Секция / интерфейс','Section / interface')}: {selected.section} / {selected.interface} · LinkType: {selected.linkType} · {stateLabel(selected.decodeState)}</p>
         {selected.tcpFlags!==null&&<p>TCP flags: {tcpFlags(selected.tcpFlags)}</p>}
+        {selected.streamId!=null&&<button onClick={()=>setSelectedStream(selected.streamId??null)}>{tr('Просмотреть TCP-поток','Follow TCP stream')} #{selected.streamId}</button>
         <p className="muted">{tr('HEX / ASCII: первые','HEX / ASCII: first')} {selected.preview.length} / {selected.capturedLength} {tr('захваченных байт','captured bytes')}. {tr('Содержимое не выполняется.','Contents are not executed.')}</p>
         <pre style={{overflow:'auto',maxHeight:'24rem',whiteSpace:'pre'}}>{hexRows(selected.preview)}</pre>
         <button onClick={()=>setSelected(null)}>{tr('Закрыть пакет','Close packet')}</button>
       </div>}
+      <TcpStreamPanel key={selectedStream??0} data={capture.tcpStreams} selectedId={selectedStream} onSelect={setSelectedStream} tr={tr}/>
     </>}
   </section>;
 }
