@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
+import {CapturePanel} from './capture-panel';
 type QueryResult={state:string;output:string|null};
 type Inventory={availability:string;captureMode:string;help:QueryResult;status:QueryResult;filters:QueryResult;components:QueryResult;counters:QueryResult};
 type Props={ready:boolean;tr:(ru:string,en:string)=>string};
@@ -32,7 +33,7 @@ export function PktmonPanel({ready,tr}:Props){
   ]:[];
   return <section className="panel">
     <h2>{tr('Анализ пакетов — Pktmon','Packet Analyzer — Pktmon')}</h2>
-    <p className="muted">{tr('Штатный Packet Monitor Windows. Npcap не требуется. Текущий режим — только чтение системной информации.','Native Windows Packet Monitor. Npcap is not required. Current mode is read-only system inventory.')}</p>
+    <p className="muted">{tr('Штатный Packet Monitor Windows. Npcap не требуется. Доступен просмотр локальных файлов захвата и чтение системной информации.','Native Windows Packet Monitor. Npcap is not required. Local capture files and read-only system inventory are available.')}</p>
     <div className="actions"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{pending?tr('Проверка…','Checking…'):tr('Проверить Pktmon','Check Pktmon')}</button></div>
     {pending&&<p role="status">{tr('Чтение справки, состояния, фильтров, компонентов и счётчиков. Захват не запускается.','Reading help, status, filters, components and counters. No capture is started.')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
@@ -41,6 +42,7 @@ export function PktmonPanel({ready,tr}:Props){
       {rows.map((row,i)=><details key={i} open={i===0||undefined}><summary>{row.title} — {label(row.result.state)}</summary>{row.result.output!==null?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'24rem',overflow:'auto'}}>{row.result.output||tr('Пустой вывод','Empty output')}</pre>:<p className="muted">{label(row.result.state)}</p>}</details>)}
     </>}
     <h3>{tr('Захват и анализ','Capture and analysis')}</h3>
-    <p className="muted">{tr('Запись ETL, преобразование в PCAPNG и просмотр пакетов ещё не подключены. NetStudio не изменяет существующие фильтры, не останавливает чужой захват и не запрашивает повышение прав.','ETL recording, PCAPNG conversion and packet inspection are not connected yet. NetStudio does not change existing filters, stop another capture or request elevation.')}</p>
+    <p className="muted">{tr('Запись ETL и преобразование в PCAPNG ещё не подключены. NetStudio не изменяет существующие фильтры, не останавливает чужой захват и не запрашивает повышение прав.','ETL recording and PCAPNG conversion are not connected yet. NetStudio does not change existing filters, stop another capture or request elevation.')}</p>
+    <CapturePanel ready={ready} tr={tr}/>
   </section>;
 }
