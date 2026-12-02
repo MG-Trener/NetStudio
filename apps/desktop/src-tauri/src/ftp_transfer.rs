@@ -73,8 +73,9 @@ pub(super) async fn upload(control:&mut Control,source:&str,size:u64,modified:u6
     let mut file=fs::File::open(&path).map_err(|_|fail("Cannot open selected local file"))?;
     if !selected(&file.metadata().map_err(|_|fail("Cannot inspect local file"))?,size,modified){return Err(fail("Local selection changed"));}
     verify_directory(control,directory).await?;
-    let mut socket=control.passive().await?;
+    let socket=control.passive().await?;
     let response=control.require("STOU",None,&[125,150]).await?;
+    let mut socket=control.protect_data(socket).await?;
     let name=response.text.strip_prefix("FILE: ").filter(|v|safe(v,2048)).map(str::to_owned);
     let mut buffer=vec![0u8;CHUNK];
     let mut bytes=0;
@@ -139,8 +140,9 @@ pub(super) async fn download(control:&mut Control,remote:&str,destination:&str,d
     let stage_path=parent.join(format!(".netstudio-ftp-{}.part",uuid::Uuid::new_v4()));
     let file=fs::OpenOptions::new().write(true).create_new(true).open(&stage_path).map_err(|_|fail("Cannot create download staging file"))?;
     let mut stage=Stage{path:stage_path,file:Some(file),published:false,progress};
-    let mut socket=control.passive().await?;
+    let socket=control.passive().await?;
     control.require("RETR",Some(remote),&[125,150]).await?;
+    let mut socket=control.protect_data(socket).await?;
     let mut buffer=vec![0u8;CHUNK];
     let mut bytes=0u64;
     loop{
