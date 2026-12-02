@@ -1,9 +1,9 @@
 export type CapturePacket={
   number:number;timestamp:string|null;section:number;interface:number;linkType:number;
   capturedLength:number;originalLength:number;protocol:string;source:string|null;destination:string|null;
-  sourcePort:number|null;destinationPort:number|null;tcpFlags:number|null;decodeState:string;preview:number[];
+  sourcePort:number|null;destinationPort:number|null;tcpFlags:number|null;streamId?:number|null;decodeState:string;preview:number[];
 };
-export type Capture={format:string;fileBytes:number;parsedBytes:number;limited:boolean;skippedPacketBlocks:number;packets:CapturePacket[]};
+export type Capture={format:string;fileBytes:number;parsedBytes:number;limited:boolean;skippedPacketBlocks:number;packets:CapturePacket[];tcpStreams:TcpStreams};
 export function captureFilter(packets:CapturePacket[],protocol:string,query:string){
   const q=query.trim().toLowerCase();
   return packets.filter(p=>(!protocol||p.protocol===protocol)&&(!q||[p.number,p.source,p.destination,p.sourcePort,p.destinationPort,p.protocol].some(v=>v!==null&&String(v).toLowerCase().includes(q))));
@@ -22,4 +22,14 @@ export function hexRows(bytes:number[]){
 export function tcpFlags(flags:number){
   const names=['FIN','SYN','RST','PSH','ACK','URG','ECE','CWR'];
   return names.filter((_,i)=>(flags&(1<<i))!==0).join(' · ')||'—';
+}
+
+export type StreamRange={offset:number;length:number;kind:'data'|'gap'|'conflict';bytes:number[]};
+export type StreamDirection={packets:number;synSeen:boolean;observedBytes:number;duplicateBytes:number;conflictBytes:number;gapBytes:number;limited:boolean;ranges:StreamRange[]};
+export type TcpStream={id:number;section:number;interface:number;endpointA:string;endpointB:string;aToB:StreamDirection;bToA:StreamDirection;resetSeen:boolean;finBoth:boolean;ambiguous:boolean};
+export type TcpStreams={limited:boolean;skippedTcpPackets:number;streams:TcpStream[]};
+export function streamText(bytes:number[]){
+  // Explicit markers make MLLP/ASTM control characters visible.
+  const controls:Record<number,string>={2:'<STX>',3:'<ETX>',4:'<EOT>',5:'<ENQ>',6:'<ACK>',10:'<LF>\n',11:'<VT>',13:'<CR>\n',21:'<NAK>',23:'<ETB>',28:'<FS>'};
+  return bytes.map(v=>controls[v]??(v>=32&&v<=126?String.fromCharCode(v):'\\x'+v.toString(16).padStart(2,'0'))).join('');
 }
