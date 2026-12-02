@@ -82,3 +82,5 @@ Combined local discovery reuses Windows SendARP and existing OS Ping adapter, se
 Windows temporary address prototype retains a fixed 90-second OS lifetime and SkipAsSource. New read-only baseline checks and native-lab typed create outcomes are source only; no live address creation/removal, helper launch or elevation performed. Actual lifetime/DAD/route behavior and crash recovery unverified.
 
 Windows firewall analysis remains read-only ActiveStore inventory; related-rule classification conservatively handles Any, TCP/UDP names/numbers, numeric port ranges and unknown dynamic tokens. No new dependencies or actual Windows firewall writes. Isolated helper lifecycle policy is platform-independent pure Rust.
+
+E4 Pktmon inventory source: Windows 11 x64 only current desktop target. System32 executable, fixed CLI, six-second per-query timeout, 256 KiB accepted UTF-8 output per query (shared runner caps read at 4 MiB). Five sequential queries, partial successes retained, non-Windows unsupported. Actual permissions, Windows build syntax, codepage and component/counter JSON schema need native validation.
