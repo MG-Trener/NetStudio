@@ -27,3 +27,11 @@ describe('file operation plans',()=>{
     expect(first).toEqual([]);
   });
 });
+
+describe('recursive transfer queue',()=>{
+  it('preserves explicit recursive selection and rejects duplicate directory plans',()=>{
+    const plan={direction:'upload' as const,localPath:'C:\\test',remotePath:'/tmp/test',recursive:true};
+    expect(enqueue([],plan)).toEqual([plan]);
+    expect(enqueue([plan],{...plan})).toBeNull();
+  });
+});
