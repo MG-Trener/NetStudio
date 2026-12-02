@@ -42,18 +42,16 @@ type Props={trace:ReturnType<typeof useTrace>;ready:boolean;tr:(ru:string,en:str
 export function TracePanel({trace,ready,tr}:Props){
   const [target,setTarget]=useState('127.0.0.1');
   const [maxHops,setMaxHops]=useState(20);
-  const [authorized,setAuthorized]=useState(false);
   const active=traceActive(trace.job)||trace.pending;
   const result=trace.job?.result;
   const labels:Record<string,string>={running:tr('Выполняется','Running'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),cancelled:tr('Отменено','Cancelled'),failed:tr('Ошибка','Failed'),timeout:tr('Таймаут','Timeout'),unsupported:tr('Недоступно','Unavailable')};
-  return <section className="panel"><h2>Traceroute</h2>
-    <p className="muted">{tr('Только разрешённый IP. Windows: ICMP. DNS-имена не запрашиваются. Отсутствие ответа не доказывает обрыв маршрута. Результаты появляются после окончания задания.','Authorized IP only. Windows: ICMP. No DNS lookup. Missing replies do not prove a broken route. Results appear when the job finishes.')}</p>
+  return <section className="panel"><h2>{tr('Трассировка маршрута (Traceroute)','Traceroute')}</h2>
+    <p className="muted">{tr('Показывает промежуточные маршрутизаторы на пути к указанному IP. Полезно, когда пинг или SSH не работают: помогает найти участок маршрута с потерями. Только разрешённый IP. Windows: ICMP. DNS-имена не запрашиваются. Отсутствие ответа не доказывает обрыв маршрута. Результаты появляются после окончания задания.','Authorized IP only. Windows: ICMP. No DNS lookup. Missing replies do not prove a broken route. Results appear when the job finishes.')}</p>
     {trace.available===false&&<p className="error">{tr('Системная утилита не установлена.','System utility is not installed.')}</p>}
-    <form className="scan-form" onSubmit={e=>{e.preventDefault();void trace.start(target.trim(),maxHops,authorized).then(ok=>{if(ok)setAuthorized(false);});}}>
-      <label>IP (IPv4 / IPv6)<input value={target} required maxLength={64} disabled={active} onChange={e=>{setTarget(e.target.value);setAuthorized(false);}}/></label>
+    <form className="scan-form" onSubmit={e=>{e.preventDefault();void trace.start(target.trim(),maxHops,true);}}>
+      <label>IP (IPv4 / IPv6)<input value={target} required maxLength={64} disabled={active} onChange={e=>{setTarget(e.target.value);}}/></label>
       <label>{tr('Максимум переходов','Maximum hops')}<select value={maxHops} disabled={active} onChange={e=>setMaxHops(Number(e.target.value))}>{[5,10,15,20].map(n=><option key={n}>{n}</option>)}</select></label>
-      <label className="check"><input type="checkbox" checked={authorized} disabled={active} onChange={e=>setAuthorized(e.target.checked)}/>{tr('Подтверждаю право проверки цели.','I am authorized to probe this target.')}</label>
-      <div className="actions"><button className="primary" disabled={!ready||trace.available!==true||active||!authorized}>{tr('Запустить','Start')}</button><button type="button" disabled={trace.job?.state!=='running'} onClick={()=>void trace.stop()}>{tr('Остановить','Stop')}</button></div>
+      <div className="actions"><button className="primary" disabled={!ready||trace.available!==true||active}>{tr('Запустить','Start')}</button><button type="button" disabled={trace.job?.state!=='running'} onClick={()=>void trace.stop()}>{tr('Остановить','Stop')}</button></div>
     </form>
     {trace.error&&<p role="alert" className="error">{trace.error}</p>}
     {trace.job&&<p role="status">{trace.job.target} · {labels[trace.job.state]??trace.job.state}</p>}
