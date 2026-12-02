@@ -4,11 +4,12 @@ import {Terminal} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import {errorText} from './ipc';
+import {TERMINAL_FONTS,TERMINAL_THEMES,type TerminalSettings} from './terminal-settings';
 type Size={cols:number;rows:number};
 type Reply={accepted:number;output:number[];state:'running'|'closed'|'failed'};
-type Props={connectionId:string;visible:boolean;busy:boolean;tr:(ru:string,en:string)=>string};
+type Props={connectionId:string;visible:boolean;busy:boolean;settings:TerminalSettings;tr:(ru:string,en:string)=>string};
 const isBusy=(e:unknown)=>typeof e==='object'&&e!==null&&'code' in e&&e.code==='busy';
-export function SshTerminal({connectionId,visible,busy,tr}:Props){
+export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
   const host=useRef<HTMLDivElement>(null);
   const term=useRef<Terminal|null>(null);
   const fit=useRef<FitAddon|null>(null);
@@ -21,6 +22,9 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
   const busyRef=useRef(busy);
   const opening=useRef(false);
   const visibleRef=useRef(visible);
+  const settingsRef=useRef(settings);
+  settingsRef.current=settings;
+  const [expanded,setExpanded]=useState(false);
   const clipboardActions=useRef<{copy:()=>void;paste:()=>void}|null>(null);
   visibleRef.current=visible;
   busyRef.current=busy;
@@ -29,7 +33,8 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
   useEffect(()=>{
     if(!host.current)return;
     alive.current=true;
-    const terminal=new Terminal({cursorBlink:true,scrollback:3000,fontFamily:'Consolas, "Cascadia Mono", "Courier New", monospace',fontSize:13,lineHeight:1,letterSpacing:0,scrollOnUserInput:true,allowProposedApi:false,theme:{background:'#080d12',foreground:'#d6e1ed',cursor:'#e2edf8',selectionBackground:'#38516c',black:'#080d12',red:'#dc5959',green:'#4ec75b',yellow:'#d2bc54',blue:'#5089de',magenta:'#c778d9',cyan:'#4dcad4',white:'#d6e1ed',brightBlack:'#788899',brightRed:'#ff7979',brightGreen:'#78e586',brightYellow:'#f9de75',brightBlue:'#79adff',brightMagenta:'#e5a0f4',brightCyan:'#74e4ee',brightWhite:'#ffffff'}});
+    const p=settingsRef.current;
+    const terminal=new Terminal({cursorBlink:p.cursorBlink,cursorStyle:p.cursor,scrollback:p.scrollback,fontFamily:TERMINAL_FONTS[p.font],fontSize:p.fontSize,lineHeight:1,letterSpacing:0,scrollOnUserInput:p.scrollOnInput,allowProposedApi:false,theme:TERMINAL_THEMES[p.scheme]});
     const addon=new FitAddon();
     terminal.loadAddon(addon);terminal.open(host.current);term.current=terminal;fit.current=addon;
     const enqueue=(bytes:Uint8Array)=>{
@@ -54,6 +59,16 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
       }catch{if(alive.current)setError('Clipboard paste unavailable; try the system paste shortcut');}
     }
     clipboardActions.current={copy:()=>void copySelection(),paste:()=>void pasteClipboard()};
+    const surface=host.current;
+    const rightClick=(event:MouseEvent)=>{
+      // Preserve remote mouse protocols (including MC), unless Shift requests local selection.
+      if(settingsRef.current.rightClick!=='copy'||!visibleRef.current
+          ||(terminal.modes.mouseTrackingMode!=='none'&&!event.shiftKey)||!terminal.hasSelection())return;
+      event.preventDefault();
+      event.stopPropagation();
+      void copySelection();
+    };
+    surface.addEventListener('contextmenu',rightClick,true);
     // Preserve Ctrl+C and Ctrl+V for remote applications; use Ctrl+Shift+C/V for clipboard.
     terminal.attachCustomKeyEventHandler(event=>{
       const key=event.key.toLowerCase();
@@ -112,9 +127,23 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
       }}
     }
     void tick();
-    return()=>{stopped=true;alive.current=false;if(timer!==undefined)window.clearTimeout(timer);cancelAnimationFrame(raf);observer.disconnect();clipboardActions.current=null;input.dispose();binary.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;};
+    return()=>{stopped=true;alive.current=false;if(timer!==undefined)window.clearTimeout(timer);cancelAnimationFrame(raf);observer.disconnect();surface.removeEventListener('contextmenu',rightClick,true);clipboardActions.current=null;input.dispose();binary.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;};
   },[connectionId]);
-  useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fit.current?.fit();term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible]);
+  useEffect(()=>{
+    const terminal=term.current;
+    if(!terminal)return;
+    terminal.options.theme=TERMINAL_THEMES[settings.scheme];
+    terminal.options.fontFamily=TERMINAL_FONTS[settings.font];
+    terminal.options.fontSize=settings.fontSize;
+    terminal.options.cursorStyle=settings.cursor;
+    terminal.options.cursorBlink=settings.cursorBlink;
+    terminal.options.scrollback=settings.scrollback;
+    terminal.options.scrollOnUserInput=settings.scrollOnInput;
+    const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth&&host.current?.clientHeight)fit.current?.fit();});
+    return()=>cancelAnimationFrame(frame);
+  },[settings]);
+  useEffect(()=>{if(!visible)setExpanded(false);},[visible]);
+  useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fit.current?.fit();term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible,expanded]);
   async function open(){
     if(!term.current||id.current||opening.current)return;
     opening.current=true;
@@ -129,12 +158,12 @@ export function SshTerminal({connectionId,visible,busy,tr}:Props){
   }
   function escapeKey(sequence:string){if(!id.current||closing.current||paused.current)return;const data=new TextEncoder().encode(sequence);if(queue.current.length+data.length<=65536)queue.current.push(...data);term.current?.focus();}
   function close(){closing.current=true;queue.current=[];setStatus('closing');}
-  return <section className="ssh-terminal">
-    <div className="actions"><button className="primary" disabled={busy||status!=='idle'} onClick={()=>void open()}>{tr('Открыть SSH-терминал','Open SSH terminal')}</button><button disabled={status!=='running'&&status!=='paused'} onClick={close}>{tr('Закрыть терминал','Close terminal')}</button><button disabled={status!=='running'} onClick={()=>{if(queue.current.length<65536)queue.current.push(3);}} >Ctrl+C</button><button onClick={()=>clipboardActions.current?.copy()}>{tr('Копировать','Copy')} (Ctrl+Shift+C)</button><button disabled={status!=='running'} onClick={()=>clipboardActions.current?.paste()}>{tr('Вставить','Paste')} (Ctrl+Shift+V)</button><span className="muted" role="status">{status}</span></div>
-    <div className="terminal-keys" aria-label="Terminal function keys">{['\x1bOP','\x1bOQ','\x1bOR','\x1bOS','\x1b[15~','\x1b[17~','\x1b[18~','\x1b[19~','\x1b[20~','\x1b[21~'].map((sequence,i)=><button key={i} disabled={status!=='running'} onClick={()=>escapeKey(sequence)}>F{i+1}</button>)}<button disabled={status!=='running'} onClick={()=>escapeKey('\x1b')}>Esc</button></div>
+  return <section className={'ssh-terminal'+(expanded&&visible?' terminal-expanded':'')}>
+    <div className="actions"><button className="primary" disabled={busy||status!=='idle'} onClick={()=>void open()}>{tr('Открыть SSH-терминал','Open SSH terminal')}</button><button disabled={status!=='running'&&status!=='paused'} onClick={close}>{tr('Закрыть терминал','Close terminal')}</button><button disabled={status!=='running'} onClick={()=>{if(queue.current.length<65536)queue.current.push(3);}} >Ctrl+C</button><button onClick={()=>clipboardActions.current?.copy()}>{tr('Копировать','Copy')} (Ctrl+Shift+C)</button><button disabled={status!=='running'} onClick={()=>clipboardActions.current?.paste()}>{tr('Вставить','Paste')} (Ctrl+Shift+V)</button><button disabled={!visible} onClick={()=>setExpanded(v=>!v)}>{expanded?tr('Свернуть','Restore'):tr('Развернуть','Maximize')}</button><span className="muted" role="status">{status}</span></div>
+    {settings.showKeys&&<div className="terminal-keys" aria-label="Terminal function keys">{['\x1bOP','\x1bOQ','\x1bOR','\x1bOS','\x1b[15~','\x1b[17~','\x1b[18~','\x1b[19~','\x1b[20~','\x1b[21~'].map((sequence,i)=><button key={i} disabled={status!=='running'} onClick={()=>escapeKey(sequence)}>F{i+1}</button>)}<button disabled={status!=='running'} onClick={()=>escapeKey('\x1b')}>Esc</button></div>}
     <p className="muted">{tr('Интерактивная оболочка удалённого сервера. Команды выполняются только по вашему вводу; вывод не сохраняется в историю.','Interactive remote shell. Commands run only from your input; output is not persisted.')}</p>
     <p className="muted">{tr('В MC мышь передаётся удалённому приложению; Shift при выделении позволяет выбрать текст терминала. Вставляемый многострочный текст может выполнить команды.','In MC, mouse input goes to the remote application; hold Shift to select terminal text. Pasting multiline text may execute commands.')}</p>
     {error&&<p className="error" role="alert">{error}</p>}
-    <div className="terminal-host" ref={host}/>
+    <div className="terminal-host" style={{background:TERMINAL_THEMES[settings.scheme].background}} ref={host}/>
   </section>;
 }
