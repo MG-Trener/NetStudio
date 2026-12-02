@@ -131,6 +131,8 @@ pub fn calculate(input: &str) -> Result<IpCalculation, ErrorDto> {
     }
 }
 
+pub const MAX_SCAN_ENDPOINTS: usize = 8192;
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScanRequest {
@@ -149,13 +151,13 @@ impl ScanRequest {
         if self.hosts.is_empty()
             || self.hosts.len() > 256
             || self.ports.is_empty()
-            || self.ports.len() > 256
-            || self.hosts.len() * self.ports.len() > 256
+            || self.ports.len() > MAX_SCAN_ENDPOINTS
+            || self.hosts.len().saturating_mul(self.ports.len()) > MAX_SCAN_ENDPOINTS
             || self.ports.contains(&0)
             || !(1000..=3000).contains(&self.timeout_ms)
         {
             return Err(ErrorDto::validation(
-                "Expected 1–256 endpoints, nonzero ports and 1000–3000 ms timeout",
+                "Expected 1–8192 endpoints, nonzero ports and 1000–3000 ms timeout",
             ));
         }
         if self.hosts.iter().any(|ip| {
@@ -166,10 +168,11 @@ impl ScanRequest {
             return Err(ErrorDto::validation("Use unicast destination addresses"));
         }
         let mut endpoints = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for host in &self.hosts {
             for port in &self.ports {
                 let endpoint = std::net::SocketAddr::new(*host, *port);
-                if !endpoints.contains(&endpoint) {
+                if seen.insert(endpoint) {
                     endpoints.push(endpoint);
                 }
             }
@@ -229,6 +232,11 @@ mod tests {
         assert!(request.validate().is_err());
         request.authorized = true;
         assert_eq!(request.validate().unwrap().len(), 1);
+        request.ports = (1..=8192).collect();
+        assert_eq!(request.validate().unwrap().len(), MAX_SCAN_ENDPOINTS);
+        request.ports.push(8193);
+        assert!(request.validate().is_err());
+        request.ports = vec![22];
         request.ports.push(0);
         assert!(request.validate().is_err());
     }
