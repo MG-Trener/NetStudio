@@ -3,7 +3,7 @@ const help:Record<PanelId,[string,string]>={
  scan:['Поиск устройств в подсети и проверка доступности TCP-портов указанных IP.','Discover devices in a subnet and check reachable TCP ports on selected IPs.'],
  packet:['Открытие PCAP/PCAPNG/ETL, анализ TCP-потоков и сообщений HL7/ASTM. Запуск захвата пока недоступен.','Open PCAP/PCAPNG/ETL, inspect TCP streams and HL7/ASTM. Live capture is not enabled yet.'],
  remote:['SSH-терминал, сохранённые подключения, файловый менеджер SFTP и администрирование Debian.','SSH terminal, saved connections, SFTP file manager and Debian administration.'],
- ftp:['FTP: сохранённые сайты, просмотр файлов, загрузка и скачивание, очередь передачи.','FTP: saved sites, browse, upload and download files, transfer queue.'],
+ ftp:['FTP/FTPS: сохранённые сайты, просмотр файлов, загрузка и скачивание, очередь передачи.','FTP/FTPS: saved sites, browse, upload and download files, transfer queue.'],
  protocol:['Планируемая студия обмена TCP/UDP, COM, HL7 и ASTM.','Planned TCP/UDP, serial, HL7 and ASTM exchange studio.'],
  api:['Планируемый инструмент запросов HTTP/REST и коллекций API.','Planned HTTP/REST request and API collection tool.'],
  diagnostics:['Сетевые адаптеры, маршруты, соседние устройства, локальные сокеты и Netstat.','Network adapters, routes, neighbor cache, local sockets and Netstat.'],
