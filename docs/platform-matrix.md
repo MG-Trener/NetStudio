@@ -44,3 +44,5 @@ Remote recursive search and log polling use authenticated SFTP only; no remote g
 Remote SFTP mutation source for Debian: mkdir, rename/move and nonrecursive delete, server permissions apply; Windows client integration pending verification.
 
 Windows local mutations use unprivileged filesystem APIs and MoveFileExW with flags 0. Debian same-server copy via SFTP streaming through client memory; no remote shell and no local file staging. Native checks pending.
+
+E3 read-only Windows adapter inventory via fixed hidden PowerShell NetAdapter/NetTCPIP/DNS cmdlets, bounded JSON. Linux desktop deferred. No privileges or configuration changes.

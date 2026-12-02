@@ -58,3 +58,5 @@ E2 mutation UI and sequential transfer queue: remote file/directory create, move
 E2 local Windows file operations (mkdir, no-overwrite move, single regular file/empty directory delete) and Debian-to-Debian regular file copy via bounded SFTP streaming through client memory, no local disk staging, SHA256 temporary read-back, cancellation. No build.
 
 E2 UI local Windows actions and same-server SFTP copy integrated into dual-pane manager and 32-item transfer queue. Local mutation uses listing metadata and explicit confirmation; remote copy shows source/destination and SHA256 verification notice. No build.
+
+E3 first source slice: read-only physical/virtual adapter inventory, IPv4/IPv6 addresses, DHCP, DNS, routes and cached neighbors; manual private IPv4 target/prefix and bounded unobserved candidate planning, protects DHCP/default routes/other interface overlaps. No probe or network mutation. Apply/rollback deferred. No build.

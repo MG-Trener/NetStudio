@@ -1,4 +1,5 @@
 pub mod diagnostics;
+pub mod adapt;
 pub mod dns;
 pub mod ping;
 pub mod trace;

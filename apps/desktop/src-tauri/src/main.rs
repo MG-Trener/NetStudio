@@ -6,6 +6,7 @@ mod ping;
 mod rdap;
 mod remote;
 mod local_files;
+mod adapt;
 mod profiles;
 mod trace;
 
@@ -239,6 +240,7 @@ fn main() {
         .manage(remote::transfer::TransferState::default())
         .manage(remote::search::SearchState::default())
         .manage(profiles::ProfileState::default())
+        .manage(adapt::AdaptState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -267,6 +269,8 @@ fn main() {
             ping::ping_start,
             ping::ping_cancel,
             diagnostics::diagnostics_read,
+            adapt::adapt_inventory,
+            adapt::adapt_plan,
             dns::dns_lookup,
             rdap::rdap_lookup,
             trace::trace_available,

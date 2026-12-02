@@ -51,3 +51,5 @@ RM-03/R04: remote mutation UI, explicit confirmation, and bounded sequential tra
 RM-03/R04: Windows local mutation backend and same-server SFTP file copy added; explicit confirmation, local metadata checks, no overwrite or recursion, SHA256 copy read-back. Cross-volume local move, local copy, recursive copy and resume pending. Source only.
 
 RM-03/R04 UI: mkdir/move/delete in either pane, same-server file copy directly or queued. Remote bytes traverse client memory, no local disk staging. No recursive operations, resume or local file copy. Unbuilt.
+
+ND-04/05/R03: Windows inventory and passive neighbor evidence, manual private IPv4 /8–/30 planning, excludes local IPs, observed neighbors, gateways/DNS and target, flags route/DHCP hazards. Candidates not verified free, no active discovery or apply yet. Source only.

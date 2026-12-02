@@ -65,3 +65,5 @@ Static source follow-up: preserve polling of an already-started next queue item 
 Windows no-replace MoveFileExW fixture test authored (synthetic temp files only), not run. Remote copy SHA256 read-back and existing transfer limits; test same-server SFTP copy, no-overwrite rename, cancellation during verification, stale source, private mode, network interruption and partial cleanup in dedicated VM. No builds or tests invoked.
 
 UI helper fixtures authored for local mutation path construction and remote-copy queue identity; not run. Need Windows/Debian VM acceptance including local no-replace move, directory not empty, remote copy SHA256, queue copy direction and cancellation during verify. No build/test dispatch.
+
+E3 plan tests authored for private subnet bounds, reserved/observed exclusions, route overlap, DHCP/default route and truncated inventory. No builds/tests or actual network change. Native adapter inventory, route/DHCP state, stale neighbor behavior and planner must be validated in Windows VM. No active probe or apply.
