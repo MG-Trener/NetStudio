@@ -7,6 +7,7 @@ mod diagnostics;
 mod dns;
 mod firewall;
 mod ftp;
+mod ftp_profiles;
 mod local_files;
 mod ping;
 mod pktmon;
@@ -396,6 +397,7 @@ fn main() {
         .manage(trace::TraceState::default())
         .manage(remote::RemoteState::default())
         .manage(ftp::FtpState::default())
+        .manage(ftp_profiles::FtpProfileState::default())
         .manage(profiles::ProfileState::default())
         .manage(adapt::AdaptState::default())
         .manage(firewall::FirewallState::default())
@@ -471,6 +473,11 @@ fn main() {
             trace::trace_cancel,
             ftp::ftp_action,
             ftp::ftp_cancel,
+            ftp_profiles::ftp_profiles_list,
+            ftp_profiles::ftp_profile_create,
+            ftp_profiles::ftp_profile_update,
+            ftp_profiles::ftp_profile_delete,
+            ftp_profiles::ftp_connect_saved,
             remote::ssh_fingerprint,
             remote::ssh_connect,
             remote::ssh_disconnect,
