@@ -59,6 +59,7 @@ fn allowed(s: &str) -> bool {
             | "pktmon_inventory"
             | "pktmon_prepare"
             | "capture_parse"
+            | "capture_convert_etl"
             | "firewall_inventory"
             | "firewall_plan"
             | "adapt_inventory"
@@ -165,6 +166,7 @@ fn code(s: &str) -> &'static str {
         "diagnostics_failed" => "diagnostics_failed",
         "invalid_output" => "invalid_output",
         "output_limit" => "output_limit",
+        "conversion_failed" => "conversion_failed",
         "local_file" => "local_file",
         "transfer" => "transfer",
         "publish" => "publish",
