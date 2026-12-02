@@ -30,7 +30,7 @@ Record each item as PASS / FAIL / BLOCKED / NOT RUN, OS/version, artifact commit
 | P01 | Start, resize, restart as standard user | UI visible; no privilege prompt or Npcap requirement | NOT RUN | NOT RUN |
 | P02 | Open/close/reorder/maximize panels, RU/EN, themes | Layout and settings survive restart; planned panels labeled | NOT RUN | NOT RUN |
 | P03 | IP calculator 192.168.50.106/24, /31, ::/0; split /26 | Correct network, boundaries, exact counts; bounded output | NOT RUN | NOT RUN |
-| P04 | Local controlled TCP listener; then stop listener | Open then Refused where OS reports refusal | NOT RUN | NOT RUN |
+| P04 | Local controlled TCP listener; then stop listener | Open then Refused where OS reports refusal; use 3000 ms for closed-port check, preserve Timeout if deadline expires | NOT RUN | NOT RUN |
 | P05 | Stop an active bounded authorized scan | Stops scheduling; UI responsive; terminal history saved | NOT RUN | NOT RUN |
 | P06 | ICMP 127.0.0.1, continuous Stop and close pane | Replies/statistics; explicit stop, no automatic restart | NOT RUN | NOT RUN |
 | P07 | Refresh interfaces, Netstat, routes, neighbors | Real local data; unknown PID/MAC remains unknown | NOT RUN | NOT RUN |

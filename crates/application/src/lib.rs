@@ -24,6 +24,15 @@ pub struct Probe {
     pub elapsed_ms: u64,
 }
 
+fn classify_connect_error(kind: ErrorKind) -> ProbeState {
+    match kind {
+        ErrorKind::ConnectionRefused => ProbeState::Refused,
+        ErrorKind::TimedOut => ProbeState::Timeout,
+        ErrorKind::NetworkUnreachable | ErrorKind::HostUnreachable => ProbeState::Unreachable,
+        _ => ProbeState::Unknown,
+    }
+}
+
 async fn probe(
     endpoint: SocketAddr,
     timeout: Duration,
@@ -36,12 +45,7 @@ async fn probe(
         result = tokio::time::timeout(timeout, TcpStream::connect(endpoint)) => match result {
             Ok(Ok(stream)) => { drop(stream); ProbeState::Open }
             Err(_) => ProbeState::Timeout,
-            Ok(Err(error)) => match error.kind() {
-                ErrorKind::ConnectionRefused => ProbeState::Refused,
-                ErrorKind::TimedOut => ProbeState::Timeout,
-                ErrorKind::NetworkUnreachable | ErrorKind::HostUnreachable => ProbeState::Unreachable,
-                _ => ProbeState::Unknown,
-            }
+            Ok(Err(error)) => classify_connect_error(error.kind()),
         }
     };
     Some(Probe {
@@ -113,6 +117,30 @@ pub async fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connect_error_classification_preserves_distinct_states() {
+        assert_eq!(
+            classify_connect_error(ErrorKind::ConnectionRefused),
+            ProbeState::Refused
+        );
+        assert_eq!(
+            classify_connect_error(ErrorKind::TimedOut),
+            ProbeState::Timeout
+        );
+        assert_eq!(
+            classify_connect_error(ErrorKind::NetworkUnreachable),
+            ProbeState::Unreachable
+        );
+        assert_eq!(
+            classify_connect_error(ErrorKind::HostUnreachable),
+            ProbeState::Unreachable
+        );
+        assert_eq!(
+            classify_connect_error(ErrorKind::PermissionDenied),
+            ProbeState::Unknown
+        );
+    }
+
     #[tokio::test]
     async fn loopback_listener_open() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -131,15 +159,22 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = listener.local_addr().unwrap();
         drop(listener);
+        // Windows can report connection refusal after the one-second probe deadline.
+        // Use the maximum supported scanner timeout for this native integration test.
         let result = scan(
             vec![endpoint],
-            Duration::from_secs(1),
+            Duration::from_secs(3),
             CancellationToken::new(),
             |_| {},
         )
         .await;
         assert!(!result.failed);
-        assert_eq!(result.results[0].state, ProbeState::Refused);
+        assert_eq!(
+            result.results[0].state,
+            ProbeState::Refused,
+            "closed loopback port: {:?}",
+            result.results[0]
+        );
     }
 
     #[tokio::test]
