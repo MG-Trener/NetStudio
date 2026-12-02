@@ -1,0 +1,65 @@
+name: Foundation CI
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - name: Install frontend dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Frontend lint
+        if: always()
+        run: pnpm lint
+      - name: Frontend type check
+        if: always()
+        run: pnpm typecheck
+      - name: Frontend unit tests
+        if: always()
+        run: pnpm test
+      - name: Frontend build
+        if: always()
+        run: pnpm build
+      - name: Rust format check
+        if: always()
+        run: cargo fmt --all -- --check
+      - name: Rust tests
+        if: always()
+        run: cargo test --workspace
+      - name: Rust lint
+        if: always()
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Native build (not installer)
+        if: always()
+        run: pnpm build:native
+      - name: Resolved dependency locks for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lockfiles-${{ matrix.os }}
+          path: |
+            Cargo.lock
+            pnpm-lock.yaml
+          if-no-files-found: warn
