@@ -2,7 +2,7 @@ import React, {useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {active,api,errorText,type Calculation,type Capability,type History,type Job,type Settings} from './ipc';
 import {parseHosts,parsePorts} from './validation';
-import {closePanel,initialLayout,layoutKey,loadLayout,movePanel,openPanel,visiblePanels,type PanelId} from './layout';
+import {initialLayout,layoutKey,loadLayout,openPanel,type PanelId} from './layout';
 import {panels,moduleOrder,quickOrder} from './panels';
 import {PingPanel,usePing} from './ping-panel';
 import {pingActive} from './ping-model';
@@ -18,6 +18,7 @@ function App(){
   const [settings,setSettings]=useState<Settings>({locale:'ru',theme:'system'});
   const [cap,setCap]=useState<Capability|null>(null);
   const [layout,setLayout]=useState(loadLayout);
+  const [visited,setVisited]=useState<PanelId[]>(()=>[layout.selected]);
   const [layoutSaved,setLayoutSaved]=useState(true);
   const [input,setInput]=useState('192.168.50.106/24');
   const [calc,setCalc]=useState<Calculation|null>(null);
@@ -96,11 +97,12 @@ function App(){
     try{localStorage.setItem(layoutKey,JSON.stringify(layout));setLayoutSaved(true);}
     catch{setLayoutSaved(false);}
   },[layout]);
-  const open=(id:PanelId)=>{setLayout(current=>openPanel(current,id));};
+  const open=(id:PanelId)=>{setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
+  const reset=()=>{open(initialLayout().selected);};
   const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
   const detail=(id:PanelId)=>settings.locale==='ru'?panels[id].detailRu:panels[id].detail;
   const quickName=(id:PanelId)=>id==='scan'?tr('Сканер портов','Port scanner'):name(id);
-  const visible=visiblePanels(layout);
+  const selected=layout.selected;
   function renderPanel(id:PanelId){
     switch(id){
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
@@ -131,41 +133,45 @@ function App(){
     }
   }
   return <div className="shell studio-shell">
-    <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={()=>setLayout(initialLayout())} title={tr('Восстановить исходную раскладку','Reset layout')}>{tr('Сбросить раскладку','Reset layout')}</button></div><div className="top-controls">
+    <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={reset} title={tr('Вернуться к сканеру','Return to scanner')}>{tr('На главную','Home')}</button></div><div className="top-controls">
       <label>{tr('Язык','Language')} <select disabled={!ready||settingsPending} value={settings.locale} onChange={e=>void changeSettings({...settings,locale:e.target.value as Settings['locale']})}><option value="ru">RU</option><option value="en">EN</option></select></label>
       <label>{tr('Тема','Theme')} <select disabled={!ready||settingsPending} value={settings.theme} onChange={e=>void changeSettings({...settings,theme:e.target.value as Settings['theme']})}><option value="system">{tr('Системная','System')}</option><option value="dark">{tr('Тёмная','Dark')}</option><option value="light">{tr('Светлая','Light')}</option></select></label>
     </div></header>
-    <aside className="studio-sidebar"><button className="nav home" onClick={()=>setLayout(initialLayout())}>⌂ {tr('Рабочее пространство','Workspace')}</button>
+    <aside className="studio-sidebar"><button className="nav home" onClick={reset}>⌂ {tr('Рабочее пространство','Workspace')}</button>
       <div className="section-label">{tr('МОДУЛИ','MODULES')}</div>
       {moduleOrder.map(id=><button key={id} onClick={()=>open(id)} className={'nav module-nav module-'+id+(layout.selected===id?' selected':'')}><span className="module-symbol">{panels[id].symbol}</span><span><strong>{name(id)}</strong><small>{detail(id)}</small></span></button>)}
       <div className="section-label">{tr('БЫСТРЫЕ ИНСТРУМЕНТЫ','QUICK TOOLS')}</div>
-      {quickOrder.map(id=><button key={id} className="nav quick-nav" onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{quickName(id)}</button>)}
+      {quickOrder.map(id=><button key={id} className={'nav quick-nav'+(selected===id?' selected':'')} aria-current={selected===id?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{quickName(id)}</button>)}
+      <button className={'nav quick-nav'+(selected==='history'?' selected':'')} onClick={()=>open('history')}><span className="module-symbol">◷</span>{tr('История проверок','Scan history')}</button>
       <div className="section-label">{tr('ПОДКЛЮЧЕНИЯ','CONNECTIONS')}</div>
-      <div className="connections-empty"><p>{tr('Нет сохранённых подключений','No saved connections')}</p><small>{tr('Профили SSH/SFTP — этап E2','SSH/SFTP profiles — E2')}</small></div>
+      <div className="connections-empty"><p>{tr('Нет сохранённых подключений','No saved connections')}</p><small>{tr('Профили SSH/SFTP — этап E2','SSH/SFTP profiles — E2')}</small><button className="nav quick-nav" onClick={()=>open('sftp')}>SFTP</button></div>
     </aside>
     <main className="studio-main">
-      <nav className="workspace-tabs" aria-label={tr('Открытые инструменты','Open tools')}>
-        {layout.tabs.map(id=><div className={'workspace-tab '+(layout.selected===id?'selected':'')} key={id}><button onClick={()=>open(id)} aria-current={layout.selected===id?'page':undefined}><span>{panels[id].symbol}</span> {id==='scan'?tr('Сеть / TCP','Network / TCP'):name(id)}</button><button aria-label={tr('Закрыть: ','Close: ')+name(id)} onClick={()=>setLayout(current=>closePanel(current,id))}>×</button></div>)}
-        <select aria-label={tr('Открыть инструмент','Open tool')} value="" onChange={e=>{const id=e.target.value as PanelId;if(id)open(id);}}><option value="">{tr('+ Инструмент','+ Tool')}</option>{Object.keys(panels).map(id=><option key={id} value={id}>{name(id as PanelId)}</option>)}</select>
-      </nav>
+      <div className="work-context-bar"><strong>{tr('Рабочее пространство','Workspace')}</strong><span>{tr('Инструменты /','Tools /')} {name(selected)}</span></div>
       {error&&<div role="alert" className="error">{error}<button onClick={()=>setError('')} aria-label={tr('Закрыть','Dismiss')}>×</button></div>}
       {!ready&&<p className="muted ipc-notice">{tr('Ожидание локального IPC. Запустите desktop-приложение.','Waiting for local IPC. Run the desktop application.')}</p>}
-      <div className={'dock-area '+(visible.length===1?'single':'')}>
-        {visible.map(id=><article key={id} className={'dock-panel '+(layout.selected===id?'focused':'')}>
-          <div className="dock-heading"><button className="dock-title" onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span>{name(id)}</button><span className="dock-actions">
-          {id==='scan'&&<button onClick={()=>open('history')}>{tr('История','History')}</button>}
-          {id==='remote'&&<button onClick={()=>open('sftp')}>SFTP</button>}
-          {id==='diagnostics'&&<button onClick={()=>open('netstat')}>Netstat</button>}
-          <button aria-label={tr('Переместить назад','Move earlier')} disabled={layout.tabs.indexOf(id)===0} onClick={()=>setLayout(current=>movePanel(current,id,-1))}>‹</button>
-          <button aria-label={tr('Переместить вперёд','Move later')} disabled={layout.tabs.indexOf(id)===layout.tabs.length-1} onClick={()=>setLayout(current=>movePanel(current,id,1))}>›</button>
-          <button aria-label={tr('Развернуть или восстановить','Maximize or restore')} onClick={()=>setLayout(current=>({...openPanel(current,id),maximized:!(current.maximized&&current.selected===id)}))}>{layout.maximized?'▣':'□'}</button>
-          <button aria-label={tr('Закрыть панель','Close panel')} onClick={()=>setLayout(current=>closePanel(current,id))}>×</button></span></div>
-          <div className="dock-content">{renderPanel(id)}</div>
-        </article>)}
-        {!visible.length&&<div className="planned-panel"><p>{tr('Откройте инструмент из боковой панели.','Open a tool from the sidebar.')}</p><button onClick={()=>setLayout(initialLayout())}>{tr('Восстановить раскладку','Restore layout')}</button></div>}
+      <div className="workspace-split">
+        <div className="workspace-context">
+          <article className="dock-panel context-panel"><div className="dock-heading"><span className="dock-title">{tr('Состояние рабочего пространства','Workspace status')}</span></div>
+            <div className="dock-content context-content">
+              <p className="context-caption">{tr('Активные и последние задания','Active and latest jobs')}</p>
+              <div className="task-summary"><button onClick={()=>open('scan')}><span>TCP Scanner</span><strong>{job?stateLabel(job.state):'—'}</strong></button>{job&&<><progress max={job.total} value={job.results.length}/><small>{job.results.length} / {job.total}</small></>}</div>
+              <div className="task-summary"><button onClick={()=>open('ping')}><span>Ping</span><strong>{ping.job?stateLabel(ping.job.state):'—'}</strong></button>{ping.job&&<small>{ping.job.target} · {ping.job.completed}/{ping.job.count??'∞'}</small>}</div>
+              <div className="task-summary"><button onClick={()=>open('trace')}><span>Traceroute</span><strong>{trace.job?stateLabel(trace.job.state):'—'}</strong></button>{trace.job&&<small>{trace.job.target}</small>}</div>
+              <dl className="context-info"><dt>{tr('Платформа','Platform')}</dt><dd>{cap?cap.os+' / '+cap.arch:'—'}</dd><dt>{tr('Хранилище','Storage')}</dt><dd>{ready?'SQLite':'—'}</dd></dl>
+            </div>
+          </article>
+          <article className="dock-panel context-panel"><div className="dock-heading"><span className="dock-title">{tr('Последние проверки TCP','Recent TCP checks')}</span><button className="context-link" onClick={()=>open('history')}>{tr('История','History')}</button></div>
+            <div className="dock-content context-content">{history.length?<div className="history-list">{history.slice(0,10).map(h=><button key={h.id} onClick={()=>{setSelectedHistory(h.id);open('history');}}><span>{h.updatedAt} UTC</span><strong>{stateLabel(h.state)} · {h.snapshot.results?.length??0}/{h.snapshot.total}</strong></button>)}</div>:<p className="muted">{tr('История пока пуста.','No history yet.')}</p>}</div>
+          </article>
+        </div>
+        <article className="dock-panel focused active-tool">
+          <div className="dock-heading"><span className="dock-title"><span className={'module-symbol module-'+selected}>{panels[selected].symbol}</span>{name(selected)}</span><small>{tr('Активный инструмент','Active tool')}</small></div>
+          <div className="dock-content tool-content">{visited.map(id=><div key={id} hidden={id!==selected} className="tool-session">{renderPanel(id)}</div>)}</div>
+        </article>
       </div>
     </main>
-    <footer className="studio-footer"><div className="footer-tools">{quickOrder.map(id=><button key={id} onClick={()=>open(id)}><span className={'module-symbol module-'+id}>{panels[id].symbol}</span> {quickName(id)}</button>)}</div><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{layoutSaved?tr('Раскладка сохранена','Layout saved'):tr('Раскладка не сохранена','Layout not saved')}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):traceActive(trace.job)?'Trace: '+stateLabel(trace.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}{trace.job?.state==='running'&&<button onClick={()=>void trace.stop()}>{tr('Стоп Trace','Stop Trace')}</button>}</div></footer>
+    <footer className="studio-footer"><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{layoutSaved?tr('Раскладка сохранена','Layout saved'):tr('Раскладка не сохранена','Layout not saved')}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):traceActive(trace.job)?'Trace: '+stateLabel(trace.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}{trace.job?.state==='running'&&<button onClick={()=>void trace.stop()}>{tr('Стоп Trace','Stop Trace')}</button>}</div></footer>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

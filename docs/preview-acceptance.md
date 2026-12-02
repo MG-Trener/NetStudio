@@ -21,8 +21,8 @@ Record each item as PASS / FAIL / BLOCKED / NOT RUN, OS/version, artifact commit
 
 | ID | Check | Expected result | Windows 11 |
 |---|---|---|---|
-| P01 | Start, resize, restart as standard user | UI visible; no privilege prompt or Npcap requirement | NOT RUN |
-| P02 | Open/close/reorder/maximize panels, RU/EN, themes | Layout and settings survive restart; planned panels labeled | NOT RUN |
+| P01 | Start, resize, restart as standard user | Starts maximized, UI visible; no privilege prompt or Npcap requirement | NOT RUN |
+| P02 | Switch tools from sidebar, RU/EN, themes | Right half shows exactly one tool, left context stays fixed, styled scrollbars, selection and settings survive restart; planned panels labeled | NOT RUN |
 | P03 | IP calculator 192.168.50.106/24, /31, ::/0; split /26 | Correct network, boundaries, exact counts; bounded output | NOT RUN |
 | P04 | Local controlled TCP listener; then stop listener | Open then Refused where OS reports refusal; use 3000 ms for closed-port check, preserve Timeout if deadline expires | NOT RUN |
 | P05 | Stop an active bounded authorized scan | Stops scheduling; UI responsive; terminal history saved | NOT RUN |

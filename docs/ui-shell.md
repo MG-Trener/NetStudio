@@ -9,3 +9,7 @@ First implementation:
 - Only panel IDs, order, selection and maximize state are persisted in versioned local WebView storage. No target IPs, credentials, captures or task parameters. Layout recovery never starts networking. Storage failure is shown.
 - Fixed local workspace, connection profiles and actual SSH/SFTP, captures, diagnostics, ping etc explicitly planned. No fake connections or readiness claims. RU/EN and theme use existing settings.
 - Chosen dependency-free CSS grid + pure typed state rather than adding FlexLayout immediately. Full drag/drop docking, resizable splitters, multiple workspaces, separate simultaneous same-tool sessions, DB-backed per-workspace layout and visual/runtime acceptance remain pending. No new network functionality added.
+
+## UI-02 — owner feedback after first Windows launch
+
+Replace the four interchangeable panes with two stable left context zones (real task status and recent TCP history) plus one full-height right tool, approximately 50/50 of the workspace excluding sidebar. At narrow widths the right tool takes priority. Sidebar is the primary launcher; remove duplicate top tabs and footer tool buttons. Lazy-mount visited tool sessions and hide inactive ones to retain forms/results while switching; no automatic network requests. Migrate v1 local layout to v2 single selected ID. Theme-aware thin scrollbars. Start maximized (normal title bar/taskbar retained), not exclusive fullscreen. No drag/drop in this iteration. Native visual acceptance pending.

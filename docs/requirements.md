@@ -23,3 +23,5 @@ Statuses: planned / in_progress / implemented / verified / blocked. Partial impl
 UI-01 (R15, in_progress): four-panel workspace, session tabs, quick launch, local layout persistence and planned module states; full docking and workspace CRUD pending. Original E0/E1 CI compilation and unit tests passed on Windows/Ubuntu; formatting and visual verification remain gates.
 
 ND-01 trace first slice: source added, pending native smoke; no automatic DNS or escalation. Target observed is not proof of full path or application availability.
+
+UI-02 supersedes four-pane docking: persistent context left, one full-height selected tool right, sidebar launcher, retained visited tool state, theme scrollbars, maximized startup. Source committed; Windows user retest pending.
