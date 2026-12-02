@@ -1,6 +1,6 @@
 import {invoke} from './logged-invoke';
-export type SshProfile={id:string;name:string;host:string;port:number;username:string;fingerprint:string;rememberPassword:boolean};
-export type NewProfile={name:string;host:string;port:number;username:string;fingerprint:string;verified:boolean;rememberPassword:boolean;password:string|null};
+export type SshProfile={id:string;name:string;host:string;port:number;username:string;fingerprint:string;rememberPassword:boolean;authMethod:'password'|'key'};
+export type NewProfile={name:string;host:string;port:number;username:string;fingerprint:string;verified:boolean;rememberPassword:boolean;authMethod?:'password'|'key';password:string|null};
 export type PasswordMode='keep'|'replace'|'remove';
 export const profileApi={
   list:()=>invoke<SshProfile[]>('ssh_profiles_list'),
