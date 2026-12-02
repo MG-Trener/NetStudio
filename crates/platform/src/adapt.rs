@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct Adapter {
     pub index: u32,
     pub name: String,
+    pub guid: String,
     pub description: String,
     pub status: String,
     pub mac: String,
@@ -70,7 +71,7 @@ $dns=@(Get-DnsClientServerAddress)
 $a=@(Get-NetAdapter -IncludeHidden | ForEach-Object {
   $n=$_; $i=[uint32]$n.ifIndex
   $v4=$ipif | Where-Object {$_.InterfaceIndex -eq $i} | Select-Object -First 1
-  [pscustomobject]@{index=$i;name=[string]$n.Name;description=[string]$n.InterfaceDescription;status=[string]$n.Status;mac=[string]$n.MacAddress;physical=($physical -contains $i);dhcp=if($v4){[string]$v4.Dhcp}else{$null};dns=@($dns | Where-Object {$_.InterfaceIndex -eq $i} | ForEach-Object {$_.ServerAddresses} | Where-Object {$_} | ForEach-Object {[string]$_})}
+  [pscustomobject]@{index=$i;name=[string]$n.Name;guid=[string]$n.InterfaceGuid;description=[string]$n.InterfaceDescription;status=[string]$n.Status;mac=[string]$n.MacAddress;physical=($physical -contains $i);dhcp=if($v4){[string]$v4.Dhcp}else{$null};dns=@($dns | Where-Object {$_.InterfaceIndex -eq $i} | ForEach-Object {$_.ServerAddresses} | Where-Object {$_} | ForEach-Object {[string]$_})}
 })
 $b=@(Get-NetIPAddress | ForEach-Object {[pscustomobject]@{index=[uint32]$_.InterfaceIndex;ip=[string]$_.IPAddress;prefix=[uint8]$_.PrefixLength;state=[string]$_.AddressState}})
 $c=@(Get-NetNeighbor | ForEach-Object {[pscustomobject]@{index=[uint32]$_.InterfaceIndex;ip=[string]$_.IPAddress;mac=[string]$_.LinkLayerAddress;state=[string]$_.State}})

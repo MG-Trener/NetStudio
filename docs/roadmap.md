@@ -66,3 +66,5 @@ E3 UI: Network Auto-Adapt sidebar tool with manual read, physical adapter select
 E3 discovery backend: authorized canonical private IPv4 /24–/30 within selected existing on-link source subnet, fresh preflight, ambiguous route rejection, known addresses/cache evidence, sequential native SendARP with 250ms pacing, progress/cancel/partial time budget. No address changes; not a free-IP guarantee.
 
 E3 active discovery UI: configured IPv4 source, explicit CIDR/one-candidate mode, scope consent, polling/progress/cancel, MAC/cache/known/negative evidence and OS code, choose observed IP as planner target. No active off-subnet probing or IP apply. No build.
+
+E3 preparation: SQLite v4 stores one explicitly reviewed, unexecuted network proposal with fresh inventory, stable Windows adapter GUID, exact candidate, SHA256 stable configuration fingerprint and 5-minute review expiry. Recheck candidate, identity, DHCP/routes and config before next step. Apply remains unavailable; not a recovery journal or watchdog.

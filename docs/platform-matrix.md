@@ -48,3 +48,5 @@ Windows local mutations use unprivileged filesystem APIs and MoveFileExW with fl
 E3 read-only Windows adapter inventory via fixed hidden PowerShell NetAdapter/NetTCPIP/DNS cmdlets, bounded JSON. Linux desktop deferred. No privileges or configuration changes.
 
 Windows IPv4 discovery uses IP Helper SendARP, no packet driver. Restricted on-link scope and explicit source; cache may be updated by OS. Native API untested.
+
+Windows adapter GUID and persisted preparation added in source; independent elevated helper and watchdog not implemented.

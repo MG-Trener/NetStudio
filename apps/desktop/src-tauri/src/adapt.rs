@@ -1,4 +1,5 @@
 pub mod discovery;
+pub mod preparation;
 
 use netstudio_core::ErrorDto;
 use netstudio_platform::adapt::{inventory, Inventory};
@@ -145,7 +146,7 @@ mod tests {
     use netstudio_platform::adapt::{Adapter,Address,Neighbor,Route};
     fn fixture() -> Inventory {
         Inventory {
-            adapters: vec![Adapter {index:2,name:"Ethernet".into(),description:"fixture".into(),status:"Up".into(),mac:"00-11-22-33-44-55".into(),physical:true,dhcp:Some("Enabled".into()),dns:vec!["192.168.50.2".into()]}],
+            adapters: vec![Adapter {index:2,name:"Ethernet".into(),guid:"fixture-guid".into(),description:"fixture".into(),status:"Up".into(),mac:"00-11-22-33-44-55".into(),physical:true,dhcp:Some("Enabled".into()),dns:vec!["192.168.50.2".into()]}],
             addresses: vec![Address {index:2,ip:"192.168.50.3".into(),prefix:24,state:"Preferred".into()}],
             neighbors: vec![Neighbor {index:2,ip:"192.168.50.4".into(),mac:"00-11-22-33-44-66".into(),state:"Stale".into()}],
             routes: vec![Route {index:2,destination:"0.0.0.0/0".into(),gateway:"192.168.50.1".into(),metric:10}],

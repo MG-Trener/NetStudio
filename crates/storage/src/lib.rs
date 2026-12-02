@@ -73,7 +73,11 @@ impl Store {
         if version <= 2 {
             tx.execute_batch(include_str!("../migrations/0003.sql"))?;
             tx.pragma_update(None, "user_version", 3)?;
-        } else if version != 3 {
+        }
+        if version <= 3 {
+            tx.execute_batch(include_str!("../migrations/0004.sql"))?;
+            tx.pragma_update(None, "user_version", 4)?;
+        } else if version != 4 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         // Jobs do not restart after a crash. Preserve the persisted input snapshot.
@@ -128,6 +132,22 @@ impl Store {
         tx.execute("INSERT INTO whois_cache(key,response_safe,source,fetched_at,expires_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET response_safe=excluded.response_safe,source=excluded.source,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at", params![key,entry.response,entry.source,entry.fetched_at,entry.expires_at])?;
         tx.execute("DELETE FROM whois_cache WHERE key IN (SELECT key FROM whois_cache ORDER BY fetched_at DESC, key DESC LIMIT -1 OFFSET 256)", [])?;
         tx.commit()
+    }
+
+    /// Single current unexecuted network proposal, not a privileged recovery journal.
+    pub fn network_preparation_put(&self, id: &str, payload: &str, created_at: i64) -> Result<()> {
+        if payload.len() > 2 * 1024 * 1024 {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        self.connection()?.execute("INSERT INTO network_preparation(slot,id,payload,created_at) VALUES(1,?1,?2,?3) ON CONFLICT(slot) DO UPDATE SET id=excluded.id,payload=excluded.payload,created_at=excluded.created_at",params![id,payload,created_at])?;
+        Ok(())
+    }
+    pub fn network_preparation_get(&self) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        self.connection()?.query_row("SELECT payload FROM network_preparation WHERE slot=1",[],|r| r.get(0)).optional()
+    }
+    pub fn network_preparation_discard(&self,id:&str)->Result<bool> {
+        Ok(self.connection()?.execute("DELETE FROM network_preparation WHERE slot=1 AND id=?1",[id])? == 1)
     }
 
     pub fn ssh_profiles(&self) -> Result<Vec<SshProfile>> {
@@ -243,6 +263,30 @@ mod tests {
         assert_eq!(store.ssh_profiles().unwrap().len(), 1);
         store.ssh_profile_delete(&p.id).unwrap();
         assert!(store.ssh_profiles().unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn network_preparation_upgrade_reopen_and_compare_delete() {
+        let dir = std::env::temp_dir().join(format!("netstudio-network-{}",uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path=dir.join("test.db");
+        {
+            let c=Connection::open(&path).unwrap();
+            c.execute_batch(include_str!("../migrations/0001.sql")).unwrap();
+            c.execute_batch(include_str!("../migrations/0002.sql")).unwrap();
+            c.execute_batch(include_str!("../migrations/0003.sql")).unwrap();
+            c.pragma_update(None,"user_version",3).unwrap();
+        }
+        let store=Store::initialize(&path).unwrap();
+        assert!(store.network_preparation_get().unwrap().is_none());
+        store.network_preparation_put("old","{}",1).unwrap();
+        store.network_preparation_put("new","{\"prepared\":true}",2).unwrap();
+        let reopened=Store::initialize(&path).unwrap();
+        assert!(!reopened.network_preparation_discard("old").unwrap());
+        assert_eq!(reopened.network_preparation_get().unwrap().unwrap(),"{\"prepared\":true}");
+        assert!(reopened.network_preparation_discard("new").unwrap());
+        assert!(reopened.network_preparation_get().unwrap().is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

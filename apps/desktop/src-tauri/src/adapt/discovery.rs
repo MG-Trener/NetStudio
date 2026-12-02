@@ -162,7 +162,7 @@ pub async fn discovery_start(request:Request,state:State<'_,DiscoveryState>)->Re
 mod tests{
     use super::*;
     use netstudio_platform::adapt::{Adapter,Address,Route};
-    fn fixture()->Inventory{Inventory{adapters:vec![Adapter{index:2,name:"Ethernet".into(),description:"fixture".into(),status:"Up".into(),mac:"".into(),physical:true,dhcp:Some("Disabled".into()),dns:vec![]}],addresses:vec![Address{index:2,ip:"192.168.1.2".into(),prefix:24,state:"Preferred".into()}],neighbors:vec![],routes:vec![Route{index:2,destination:"192.168.1.0/24".into(),gateway:"0.0.0.0".into(),metric:10}],truncated:false}}
+    fn fixture()->Inventory{Inventory{adapters:vec![Adapter{index:2,name:"Ethernet".into(),guid:"fixture-guid".into(),description:"fixture".into(),status:"Up".into(),mac:"".into(),physical:true,dhcp:Some("Disabled".into()),dns:vec![]}],addresses:vec![Address{index:2,ip:"192.168.1.2".into(),prefix:24,state:"Preferred".into()}],neighbors:vec![],routes:vec![Route{index:2,destination:"192.168.1.0/24".into(),gateway:"0.0.0.0".into(),metric:10}],truncated:false}}
     fn request()->Request{Request{index:2,source:"192.168.1.2".parse().unwrap(),cidr:"192.168.1.0/24".into(),candidate:None,authorized:true}}
     #[test]fn scope_is_on_link_and_bounded(){
         let s=fixture();let mut r=request();
