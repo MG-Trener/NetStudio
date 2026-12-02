@@ -3,6 +3,7 @@ pub mod diagnostics;
 pub mod dns;
 pub mod firewall;
 pub mod ping;
+pub mod pktmon;
 pub mod trace;
 
 mod process;
