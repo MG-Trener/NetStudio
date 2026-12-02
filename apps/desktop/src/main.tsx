@@ -4,6 +4,7 @@ import {active,api,errorText,type Calculation,type Capability,type Job,type Sett
 import {parseHosts,parsePorts,MAX_SCAN_ENDPOINTS} from './validation';
 import {initialLayout,loadLayout,openPanel,type PanelId} from './layout';
 import {panels,moduleOrder,quickOrder} from './panels';
+import {toolHelp} from './tool-help';
 import {PingPanel,usePing} from './ping-panel';
 import {SubnetPing} from './subnet-ping';
 import {pingActive} from './ping-model';
@@ -151,13 +152,13 @@ function App(){
     <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={reset} title={tr('Очистить рабочую область','Clear workspace')}>{tr('На главную','Home')}</button></div><div className="top-controls">
       <label>{tr('Язык','Language')} <select disabled={!ready||settingsPending} value={settings.locale} onChange={e=>void changeSettings({...settings,locale:e.target.value as Settings['locale']})}><option value="ru">RU</option><option value="en">EN</option></select></label>
       <label>{tr('Тема','Theme')} <select disabled={!ready||settingsPending} value={settings.theme} onChange={e=>void changeSettings({...settings,theme:e.target.value as Settings['theme']})}><option value="system">{tr('Системная','System')}</option><option value="dark">{tr('Тёмная','Dark')}</option><option value="light">{tr('Светлая','Light')}</option></select></label>
-      <button onClick={()=>open('logs')}>{tr('Диагностический отчёт','Diagnostic report')}</button>
+      <button title={toolHelp('logs',settings.locale)} onClick={()=>open('logs')}>{tr('Диагностический отчёт','Diagnostic report')}</button>
     </div></header>
-    <aside className="studio-sidebar"><button className="nav home" onClick={reset}>⌂ {tr('Рабочее пространство','Workspace')}</button>
+    <aside className="studio-sidebar"><button className="nav home" title={tr('Вернуться к пустой рабочей области','Return to the empty workspace')} onClick={reset}>⌂ {tr('Рабочее пространство','Workspace')}</button>
       <div className="section-label">{tr('МОДУЛИ','MODULES')}</div>
-      {moduleOrder.map(id=><button key={id} title={detail(id)} onClick={()=>open(id)} className={'nav module-nav module-'+id+(layout.selected===id?' selected':'')}><span className="module-symbol">{panels[id].symbol}</span><span><strong>{name(id)}</strong><small>{detail(id)}</small></span></button>)}
+      {moduleOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} onClick={()=>open(id)} className={'nav module-nav module-'+id+(layout.selected===id?' selected':'')}><span className="module-symbol">{panels[id].symbol}</span><span><strong>{name(id)}</strong><small>{detail(id)}</small></span></button>)}
       <div className="section-label">{tr('БЫСТРЫЕ ИНСТРУМЕНТЫ','QUICK TOOLS')}</div>
-      {quickOrder.map(id=><button key={id} title={detail(id)} className={'nav quick-nav'+(selected===id?' selected':'')} aria-current={selected===id?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{name(id)}</button>)}
+      {quickOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} className={'nav quick-nav'+(selected===id?' selected':'')} aria-current={selected===id?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{name(id)}</button>)}
     </aside>
     <main className="studio-main">
       <div className="work-context-bar"><strong>{tr('Рабочее пространство','Workspace')}</strong><span>{tr('Инструменты /','Tools /')} {selected?name(selected):tr('Выберите инструмент','Select a tool')}</span></div>
@@ -165,7 +166,7 @@ function App(){
       {!ready&&<p className="muted ipc-notice">{tr('Ожидание локального IPC. Запустите desktop-приложение.','Waiting for local IPC. Run the desktop application.')}</p>}
       <div className="workspace-tool">
         <article className={'dock-panel active-tool'+(selected?' focused':' empty-workspace')}>
-          {selected&&<div className="dock-heading"><span className="dock-title"><span className={'module-symbol module-'+selected}>{panels[selected].symbol}</span>{name(selected)}</span><button className="context-link" onClick={reset} aria-label={tr('Закрыть инструмент','Close tool')}>×</button></div>}
+          {selected&&<div className="dock-heading"><span className="dock-title"><span className={'module-symbol module-'+selected}>{panels[selected].symbol}</span>{name(selected)}</span><button className="context-link" onClick={reset} title={tr('Закрыть текущий инструмент','Close current tool')} aria-label={tr('Закрыть инструмент','Close tool')}>×</button></div>}
           <div className="dock-content tool-content">{visited.map(id=><div key={id} hidden={id!==selected} className="tool-session">{renderPanel(id)}</div>)}</div>
         </article>
       </div>
