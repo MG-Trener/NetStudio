@@ -7,12 +7,98 @@ use std::sync::{Arc, Mutex};
 mod cache;
 use cache::{CaptureCache, Summary};
 
-pub struct CaptureState(Arc<tokio::sync::Semaphore>, CaptureCache);
+use netstudio_core::capture::streaming::{Reader, MAX_CHUNK};
+
+struct Import {
+    id: String,
+    reader: Reader,
+    permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+pub struct CaptureState(Arc<tokio::sync::Semaphore>, CaptureCache, Mutex<Option<Import>>);
 
 impl Default for CaptureState {
     fn default() -> Self {
-        Self(Arc::new(tokio::sync::Semaphore::new(1)), Mutex::new(None))
+        Self(Arc::new(tokio::sync::Semaphore::new(1)), Mutex::new(None), Mutex::new(None))
     }
+}
+
+fn import_conflict() -> ErrorDto {
+    ErrorDto { code: "conflict", message: "Capture import busy, closed or replaced", retryable: true }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgress {
+    id: String,
+    received: usize,
+    parsed: usize,
+    packets: usize,
+    limited: bool,
+}
+
+#[tauri::command]
+pub fn capture_import_begin(size: usize, state: State<'_, CaptureState>) -> Result<String, ErrorDto> {
+    let reader = Reader::new(size).map_err(ErrorDto::validation)?;
+    let mut slot = state.2.lock().map_err(|_| import_conflict())?;
+    let permit = state.0.clone().try_acquire_owned().map_err(|_| import_conflict())?;
+    cache::clear(&state.1)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    *slot = Some(Import { id: id.clone(), reader, permit });
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn capture_import_append(id: String, offset: usize, data: String, state: State<'_, CaptureState>) -> Result<ImportProgress, ErrorDto> {
+    let mut slot = state.2.lock().map_err(|_| import_conflict())?;
+    if slot.as_ref().is_none_or(|import| import.id != id) {
+        return Err(import_conflict());
+    }
+    // Invalid chunks terminate this import; never continue a partially mutated parser.
+    let result = (|| {
+        if data.len() > MAX_CHUNK.div_ceil(3) * 4 {
+            return Err(ErrorDto::validation("Capture chunk exceeds 256 KiB"));
+        }
+        let bytes = STANDARD.decode(data).map_err(|_| ErrorDto::validation("Invalid capture encoding"))?;
+        let import = slot.as_mut().ok_or_else(import_conflict)?;
+        import.reader.feed(offset, &bytes).map_err(ErrorDto::validation)?;
+        Ok(ImportProgress {
+            id: import.id.clone(),
+            received: import.reader.received(),
+            parsed: import.reader.parsed(),
+            packets: import.reader.packets(),
+            limited: import.reader.limited(),
+        })
+    })();
+    if result.is_err() { slot.take(); }
+    result
+}
+
+#[tauri::command]
+pub async fn capture_import_finish(id: String, state: State<'_, CaptureState>) -> Result<Summary, ErrorDto> {
+    let import = {
+        let mut slot = state.2.lock().map_err(|_| import_conflict())?;
+        if slot.as_ref().is_none_or(|import| import.id != id) {
+            return Err(import_conflict());
+        }
+        slot.take().ok_or_else(import_conflict)?
+    };
+    let (capture, _permit) = tokio::task::spawn_blocking(move || {
+        let capture = import.reader.finish().map_err(ErrorDto::validation)?;
+        Ok::<_, ErrorDto>((capture, import.permit))
+    }).await.map_err(|_| ErrorDto {
+        code: "internal", message: "Capture finalization worker failed", retryable: false,
+    })??;
+    cache::replace(&state.1, capture)
+}
+
+#[tauri::command]
+pub fn capture_import_abort(id: String, state: State<'_, CaptureState>) -> Result<(), ErrorDto> {
+    let mut slot = state.2.lock().map_err(|_| import_conflict())?;
+    if slot.as_ref().is_some_and(|import| import.id == id) {
+        slot.take();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -97,7 +183,10 @@ pub fn capture_stream(id: String, number: usize, state: State<'_, CaptureState>)
 
 #[tauri::command]
 pub fn capture_clear(state: State<'_, CaptureState>) -> Result<(), ErrorDto> {
-    let _permit = state.0.try_acquire().map_err(|_| ErrorDto { code: "conflict", message: "Capture operation already running", retryable: true })?;
+    let mut slot = state.2.lock().map_err(|_| import_conflict())?;
+    // Explicit close also releases an interrupted chunk import.
+    slot.take();
+    let _permit = state.0.try_acquire().map_err(|_| import_conflict())?;
     cache::clear(&state.1)
 }
 
