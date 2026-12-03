@@ -42,6 +42,11 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
   const requestBusy=useRef(false);
   const alive=useRef(true);
   const lastState=useRef('');
+  const [pollEpoch,setPollEpoch]=useState(0);
+  const paths=useRef({local:local?.path??'',remote:remote?.path??''});
+  paths.current={local:local?.path??'',remote:remote?.path??''};
+  const lastPlan=useRef<Plan|null>(null);
+  const cancelOnStart=useRef(false);
   const blocked=busy||pending||active(snapshot)||queueRunning;
   const blockedRef=useRef(false);
   blockedRef.current=blocked;
@@ -57,6 +62,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
     let disposed=false;
     let timer:number|undefined;
     async function poll(){
+      if(disposed||!currentId.current)return;
       try{
         if(currentId.current){
           const value=await invoke<Snapshot|null>('sftp_transfer_get',{connectionId});
@@ -73,6 +79,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
                 if(!work.stop&&work.index<work.plans.length){
                   // No automatic retries on failed or uncertain responses.
                   try{
+                    lastPlan.current=work.plans[work.index];
                     const next=await invoke<string>('sftp_transfer_start',{request:{connectionId,...work.plans[work.index],confirmed:true}});
                     if(!disposed){currentId.current=next;lastState.current='starting';setSnapshot({id:next,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});if(work.stop){try{await invoke('sftp_transfer_cancel',{connectionId,id:next});}catch(e){setError(errorText(e));}}}
                     return;
@@ -81,17 +88,24 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
               }
               batch.current=null;setQueueRunning(false);
               currentId.current='';
-              isBusy.current(false);
               setPlan(null);
+              // Keep the parent busy until both visible directory snapshots
+              // have been refreshed. Refresh failure is not transfer failure.
+              const here=paths.current;
+              setLocalSelected(null);setRemoteSelected(null);
+              try{
+                if(here.local){try{const result=await invoke<Listing>('local_list',{path:here.local});if(!disposed){setLocal(result);setLocalPath(result.path);}}catch(e){if(!disposed){setLocal(null);setError(errorText(e));}}}
+                if(here.remote&&!disposed){try{const result=await invoke<Listing>('sftp_list',{connectionId,path:here.remote});if(!disposed){setRemote(result);setRemotePath(result.path);}}catch(e){if(!disposed){setRemote(null);setError(errorText(e));}}}
+              }finally{if(!disposed)isBusy.current(false);}
             }
           }
         }
       }catch(e){if(!disposed)setError(errorText(e));}
-      finally{if(!disposed)timer=window.setTimeout(()=>void poll(),400);}
+      finally{if(!disposed&&currentId.current)timer=window.setTimeout(()=>void poll(),400);}
     }
     void poll();
     return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
-  },[connectionId]);
+  },[connectionId,pollEpoch]);
   async function operation(fn:()=>Promise<void>){
     if(blockedRef.current||requestBusy.current)return;
     requestBusy.current=true;setPending(true);setError('');
@@ -188,24 +202,27 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
     if(!queue.length||requestBusy.current||blockedRef.current)return;
     const plans=queue.map(p=>({...p}));
     requestBusy.current=true;setPending(true);setError('');setQueueRunning(true);setQueueTotal(plans.length);setQueueDone(0);isBusy.current(true);
-    batch.current={plans,index:0,stop:false};
+    batch.current={plans,index:0,stop:false};cancelOnStart.current=false;lastPlan.current=plans[0];
     try{
       const id=await invoke<string>('sftp_transfer_start',{request:{connectionId,...plans[0],confirmed:true}});
-      currentId.current=id;lastState.current='starting';setSnapshot({id,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});
+      currentId.current=id;lastState.current='starting';setSnapshot({id,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});setPollEpoch(v=>v+1);
+      if(cancelOnStart.current||batch.current?.stop){try{await invoke('sftp_transfer_cancel',{connectionId,id});}catch(e){setError(errorText(e));}}
     }catch(e){batch.current=null;setQueueRunning(false);isBusy.current(false);setError(errorText(e));}
     finally{requestBusy.current=false;setPending(false);}
   }
   async function start(){
     if(!plan||requestBusy.current||blockedRef.current)return;
-    requestBusy.current=true;setPending(true);setError('');isBusy.current(true);
+    requestBusy.current=true;setPending(true);setError('');isBusy.current(true);cancelOnStart.current=false;lastPlan.current={...plan};
     try{
       const id=await invoke<string>('sftp_transfer_start',{request:{connectionId,...plan,confirmed:true}});
       currentId.current=id;lastState.current='starting';
-      setSnapshot({id,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});
+      setSnapshot({id,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});setPollEpoch(v=>v+1);
+      if(cancelOnStart.current){try{await invoke('sftp_transfer_cancel',{connectionId,id});}catch(e){setError(errorText(e));}}
     }catch(e){isBusy.current(false);setError(errorText(e));}
     finally{requestBusy.current=false;setPending(false);}
   }
   async function cancel(){
+    cancelOnStart.current=true;
     if(batch.current)batch.current.stop=true;
     const id=currentId.current;
     if(!id)return;
@@ -244,7 +261,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
   return <section className="file-manager">
     <p className="muted">{tr('Выберите файл или папку и каталог назначения. Двойной щелчок открывает каталог. Передача не перезаписывает существующие файлы; ссылки не открываются автоматически.','Select a file or folder and destination directory. Double-click opens a directory. Transfers never intentionally overwrite existing files; links are not opened automatically.')}</p>
     <div className="file-panes">{pane('local')}{pane('remote')}</div>
-    <div className="actions file-actions"><button className="primary" disabled={blocked||!local||!remote||!localSelected||!['file','directory'].includes(localSelected.kind)} onClick={()=>prepare('upload')}>{tr('Загрузить на сервер →','Upload to server →')}</button><button className="primary" disabled={blocked||!local||!remote||!remoteSelected||!['file','directory'].includes(remoteSelected.kind)} onClick={()=>prepare('download')}>{tr('← Скачать на Windows','← Download to Windows')}</button><button disabled={blocked||!local} onClick={()=>void listLocal(local?.path)}>{tr('Обновить Windows','Refresh Windows')}</button><button disabled={blocked||!remote} onClick={()=>void listRemote(remote?.path)}>{tr('Обновить Debian','Refresh Debian')}</button></div>
+    <div className="actions file-actions"><button className="primary" disabled={blocked||!local||!remote||!localSelected||!['file','directory'].includes(localSelected.kind)} onClick={()=>prepare('upload')}>{tr('Загрузить на сервер →','Upload to server →')}</button><button className="primary" disabled={blocked||!local||!remote||!remoteSelected||!['file','directory'].includes(remoteSelected.kind)} onClick={()=>prepare('download')}>{tr('← Скачать на Windows','← Download to Windows')}</button><button disabled={blocked||!localPath} onClick={()=>void listLocal(local?.path??localPath)}>{tr('Обновить Windows','Refresh Windows')}</button><button disabled={blocked||!remotePath} onClick={()=>void listRemote(remote?.path??remotePath)}>{tr('Обновить Debian','Refresh Debian')}</button></div>
     {mutation&&<div className="transfer-plan"><h3>{mutationSide==='local'?'Windows':'Debian'} · {mutation.operation==='mkdir'?tr('Создать каталог','Create directory'):mutation.operation==='move'?tr('Переименовать / переместить','Rename / move'):tr('Удалить','Delete')}</h3>
       {mutation.source&&<p className="mono">{mutation.source}</p>}
       {mutation.operation!=='delete'&&<label>{tr('Абсолютный путь назначения','Absolute destination path')}<input value={mutation.destination??''} disabled={blocked} maxLength={4096} onChange={e=>setMutation({...mutation,destination:e.target.value,confirmed:false})}/></label>}
@@ -268,6 +285,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
       {snapshot.total===null?<progress/>:<progress max={Math.max(1,snapshot.total)} value={snapshot.total===0&&snapshot.state==='completed'?1:snapshot.bytes}/>}
       <p className="muted">{bytes(speed)}/s · {tr('Осталось примерно','Estimated remaining')}: {eta===null?'—':eta+' s'}</p>
       {snapshot.resumedBytes!=null&&<p role="status">{tr('Повторно использовано после проверки','Reused after verification')}: {bytes(snapshot.resumedBytes)}</p>}
+      {snapshot.partialName&&!active(snapshot)&&snapshot.state!=='completed'&&lastPlan.current?.direction==='download'&&lastPlan.current.resumable&&<button disabled={blocked} onClick={()=>{const previous=lastPlan.current;if(previous&&snapshot.partialName){setMutation(null);setNewFolder(null);setPlan({...previous,resumeFrom:snapshot.partialName});}}}>{tr('Подготовить докачку этого файла','Prepare resume of this file')}</button>}
       {snapshot.partialName&&<p role="status">{tr('Локальный временный файл в каталоге назначения','Local temporary file in destination directory')}: <code>{snapshot.partialName}</code>{!active(snapshot)&&' · '+tr('Сохраните имя для ручной докачки; файл может потребовать проверки или удаления.','Keep this name for manual resume; inspect or remove the file if needed.')}</p>}
       {snapshot.filesTotal!=null&&<p role="status">{tr('Файлы','Files')}: {snapshot.filesDone??0}/{snapshot.filesTotal}</p>}
        {snapshot.partialDirectory&&!active(snapshot)&&<p className="error" role="alert">{tr('Возможно, осталась частично скопированная папка. Проверьте назначение вручную; автоматического удаления или продолжения нет.','A partial destination folder may remain. Inspect it manually; no automatic deletion or resume.')}</p>}
