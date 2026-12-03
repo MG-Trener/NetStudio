@@ -1,0 +1,127 @@
+name: One-shot Windows control candidate
+on:
+  push:
+    branches:
+      - preview/control-20261203-afa2a17
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust
+        run: rustup show
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+      - name: Resolve candidate locks
+        id: deps
+        shell: pwsh
+        run: |
+          pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo generate-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @(
+            "source_commit=$(git rev-parse HEAD)"
+            "source_parent=afa2a176a18fafc98ae2e6be0262a63ac1746105"
+            "rustc=$(rustc --version)"
+            "cargo=$(cargo --version)"
+            "node=$(node --version)"
+            "pnpm=$(pnpm --version)"
+            "image_version=$env:ImageVersion"
+            "review_status=UNREVIEWED"
+            "internal_diagnostics=enabled"
+          ) | Set-Content -Encoding ascii LOCK-PROVENANCE.txt
+          Get-FileHash -Algorithm SHA256 Cargo.lock,pnpm-lock.yaml |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
+            Set-Content -Encoding ascii LOCK-SHA256SUMS.txt
+          "NETSTUDIO_BUILD_SHA=$(git rev-parse HEAD)" >> $env:GITHUB_ENV
+          "NETSTUDIO_BUILD_CHANNEL=local-preview" >> $env:GITHUB_ENV
+      - name: Upload candidate locks (not reviewed)
+        if: steps.deps.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-candidate-locks
+          path: |
+            Cargo.lock
+            pnpm-lock.yaml
+            LOCK-PROVENANCE.txt
+            LOCK-SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Emit candidate lock data for review
+        if: steps.deps.outcome == 'success'
+        shell: pwsh
+        run: |
+          foreach ($path in @('Cargo.lock','pnpm-lock.yaml')) {
+            $bytes = [IO.File]::ReadAllBytes((Join-Path (Get-Location) $path))
+            $sha = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
+            $encoded = [Convert]::ToBase64String($bytes)
+            Write-Output "NSLOCK_BEGIN $path $sha"
+            for ($i=0; $i -lt $encoded.Length; $i+=3000) {
+              Write-Output ("NSLOCK_CHUNK " + $encoded.Substring($i,[Math]::Min(3000,$encoded.Length-$i)))
+            }
+            Write-Output "NSLOCK_END"
+          }
+      - name: Install resolved dependencies
+        id: install
+        if: steps.deps.outcome == 'success'
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo metadata --locked --format-version 1 | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: IPC source contract
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: pnpm check:ipc
+      - name: Frontend lint
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: pnpm lint
+      - name: Frontend types
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: pnpm typecheck
+      - name: Frontend tests
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: pnpm test
+      - name: Rust formatting
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        shell: pwsh
+        run: |
+          cargo fmt --all -- --check *> rustfmt-review.txt
+          $code = $LASTEXITCODE
+          Get-Content rustfmt-review.txt -Tail 30
+          exit $code
+      - name: Upload formatting review
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustfmt-review
+          path: rustfmt-review.txt
+          if-no-files-found: warn
+      - name: Rust workspace tests
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Native helper type check (no mutation)
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: cargo check --locked -p netstudio-net-helper --features native-lab
+      - name: Rust lint
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Compile Windows desktop candidate (not for distribution)
+        if: always() && !cancelled() && steps.install.outcome == 'success'
+        run: pnpm build:native
+      - name: Verify unchanged candidate locks
+        if: always() && !cancelled() && steps.deps.outcome == 'success'
+        shell: pwsh
+        run: |
+          $actual = Get-FileHash -Algorithm SHA256 Cargo.lock,pnpm-lock.yaml |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" }
+          if (Compare-Object @(Get-Content LOCK-SHA256SUMS.txt) @($actual)) { throw 'Candidate locks changed' }
+      - name: Candidate review only
+        if: always()
+        run: echo "No executable or installer is published from this unreviewed lock candidate."
