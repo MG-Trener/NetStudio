@@ -1,10 +1,12 @@
 //! Transaction protocol for a future privileged firewall helper.
-//! No OS adapter or durable store is provided. Implementations must be trusted,
+//! No live OS adapter is provided. Journal implementations must be trusted,
 //! serialized across processes, and crash-durable before any real mutation.
 use crate::firewall_policy::{desired_state, Operation, Refusal, RuleSpec, RuleState};
 use uuid::Uuid;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Record {
     Owned(RuleState),
     Pending {

@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 pub mod firewall_policy;
 pub mod firewall_transaction;
+pub mod firewall_journal;
 
 pub const LEASE_SECONDS: u32 = 90;
 
