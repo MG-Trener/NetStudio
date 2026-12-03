@@ -4,6 +4,7 @@ import {Terminal} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import {errorText} from './ipc';
+import {closeAbandonedShell,isDisconnected} from './remote-recovery';
 import {TERMINAL_FONTS,TERMINAL_THEMES,type TerminalSettings} from './terminal-settings';
 type Size={cols:number;rows:number};
 type Reply={accepted:number;output:number[];state:'running'|'closed'|'failed'};
@@ -27,7 +28,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
   const paused=useRef(false);
   const alive=useRef(false);
   const busyRef=useRef(busy);
-  const opening=useRef(false);
+  const opening=useRef<Terminal|null>(null);
   const wake=useRef<()=>void>(()=>{});
   const visibleRef=useRef(visible);
   const settingsRef=useRef(settings);
@@ -42,6 +43,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
   useEffect(()=>{
     if(!host.current)return;
     alive.current=true;
+    closing.current=false;paused.current=false;setStatus('idle');setError('');
     const p=settingsRef.current;
     const terminal=new Terminal({cursorBlink:p.cursorBlink,cursorStyle:p.cursor,scrollback:p.scrollback,fontFamily:TERMINAL_FONTS[p.font],fontSize:p.fontSize,lineHeight:1,letterSpacing:0,scrollOnUserInput:p.scrollOnInput,allowProposedApi:false,theme:TERMINAL_THEMES[p.scheme]});
     const addon=new FitAddon();
@@ -144,7 +146,13 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
       }catch(e){
         if(!stopped&&!isBusy(e)){
           // Do not replay input after an unknown delivery failure.
-          queue.current=[];paused.current=true;closing.current=false;setStatus('paused');setError(errorText(e));
+          queue.current=[];resize.current=null;closing.current=false;setError(errorText(e));
+          if(isDisconnected(e)){
+            id.current='';paused.current=false;setStatus('idle');
+            terminal.writeln('\r\n[Remote terminal unavailable]');
+          }else{
+            paused.current=true;setStatus('paused');
+          }
         }
       }finally{
         inFlight=false;
@@ -161,7 +169,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
       cancelAnimationFrame(raf);observer.disconnect();surface.removeEventListener('mousedown',keepSelection,true);surface.removeEventListener('contextmenu',rightClick,true);clipboardActions.current=null;input.dispose();binary.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;
       // A disconnected parent has already dropped both transports. Otherwise
       // attempt close of this exact shell, never the containing connection.
-      if(abandoned)void invoke('ssh_terminal_close',{connectionId,id:abandoned}).catch(()=>{});
+      if(abandoned)void closeAbandonedShell(()=>invoke('ssh_terminal_close',{connectionId,id:abandoned}));
     };
   },[connectionId]);
   useEffect(()=>{
@@ -182,16 +190,16 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
   useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fitBounded(host.current,term.current,fit.current);term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible,expanded]);
   async function open(){
     const terminal=term.current;
-    if(!terminal||id.current||opening.current||busy)return;
-    opening.current=true;
+    if(!terminal||id.current||opening.current===terminal||busy)return;
+    opening.current=terminal;
     setStatus('opening');setError('');paused.current=false;closing.current=false;queue.current=[];
     fitBounded(host.current,term.current,fit.current);
     const size={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};
     try{
       const opened=await invoke<string>('ssh_terminal_open',{connectionId,size});
-      if(!alive.current||term.current!==terminal){void invoke('ssh_terminal_close',{connectionId,id:opened}).catch(()=>{});return;}
+      if(!alive.current||term.current!==terminal){void closeAbandonedShell(()=>invoke('ssh_terminal_close',{connectionId,id:opened}));return;}
       id.current=opened;resize.current={cols:Math.max(2,Math.min(500,terminal.cols)),rows:Math.max(2,Math.min(200,terminal.rows))};terminal.reset();if(visibleRef.current)terminal.focus();setStatus('running');wake.current();
-    }catch(e){if(alive.current&&term.current===terminal){setError(errorText(e));setStatus('idle');}}finally{opening.current=false;}
+    }catch(e){if(alive.current&&term.current===terminal){setError(errorText(e));setStatus('idle');}}finally{if(opening.current===terminal)opening.current=null;}
   }
   function escapeKey(sequence:string){if(!id.current||closing.current||paused.current)return;const data=new TextEncoder().encode(sequence);if(queue.current.length+data.length<=65536){queue.current.push(...data);wake.current();}term.current?.focus();}
   function close(){if(!id.current)return;closing.current=true;queue.current=[];setStatus('closing');wake.current();}

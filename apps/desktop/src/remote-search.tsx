@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
+import {isDisconnected,searchTracking} from './remote-recovery';
 type Hit={path:string;line:number|null;snippet:string|null};
 type Snapshot={id:string;state:string;entries:number;files:number;bytes:number;skipped:number;depthLimited:boolean;hits:Hit[];message:string|null};
 type Props={connectionId:string;visible:boolean;busy:boolean;onBusy:(v:boolean)=>void;openEditor:(path:string)=>void;tr:(ru:string,en:string)=>string};
@@ -18,41 +19,56 @@ export function RemoteSearch({connectionId,visible,busy,onBusy,openEditor,tr}:Pr
   const [error,setError]=useState('');
   const id=useRef('');
   const gate=useRef(false);
+  const watching=useRef(false);
+  const [recovering,setRecovering]=useState(false);
   const [pollEpoch,setPollEpoch]=useState(0);
   const shown=useRef(visible);
   shown.current=visible;
-  const locked=busy||pending||active(snapshot);
+  const locked=busy||pending||recovering||active(snapshot);
   useEffect(()=>{
     let stopped=false;
     let timer:number|undefined;
     async function poll(){
-      if(stopped||!id.current)return;
+      if(stopped||!watching.current)return;
+      if(gate.current){timer=window.setTimeout(()=>void poll(),100);return;}
+      let delay=shown.current?500:1500;
       try{
-        if(id.current){
-          const value=await invoke<Snapshot|null>('remote_search_get',{connectionId});
-          if(!stopped&&value?.id===id.current){
-            setSnapshot(value);
-            if(!active(value)){id.current='';onBusy(false);}
+        const value=await invoke<Snapshot|null>('remote_search_get',{connectionId});
+        if(stopped)return;
+        // Rust owns the single search slot for this exact SSH connection.
+        // A failed start reply is not evidence that no job was registered.
+        const next=searchTracking(value);
+        id.current=next.id;
+        watching.current=next.watch;
+        setSnapshot(value);
+        setRecovering(false);
+        onBusy(next.watch);
+      }catch(e){
+        if(!stopped){
+          setError(errorText(e));
+          if(isDisconnected(e)){
+            id.current='';watching.current=false;setSnapshot(null);setRecovering(false);onBusy(false);
+          }else{
+            setRecovering(true);delay=2000;
           }
         }
-      }catch(e){if(!stopped)setError(errorText(e));}
-      finally{if(!stopped&&id.current)timer=window.setTimeout(()=>void poll(),shown.current?500:1500);}
+      }finally{if(!stopped&&watching.current)timer=window.setTimeout(()=>void poll(),delay);}
     }
     void poll();
     return()=>{stopped=true;if(timer!==undefined)window.clearTimeout(timer);};
   },[connectionId,onBusy,pollEpoch]);
   async function start(){
-    if(gate.current||locked||!confirmed)return;
-    gate.current=true;setPending(true);setError('');setConfirmed(false);onBusy(true);
+    if(gate.current||watching.current||locked||!confirmed)return;
+    gate.current=true;watching.current=true;id.current='';
+    setPending(true);setError('');setConfirmed(false);onBusy(true);
     try{
       const value=await invoke<string>('remote_search_start',{request:{connectionId,root:root.trim(),query,mode,regex,caseSensitive,maxDepth,confirmed}});
       id.current=value;
-      setPollEpoch(v=>v+1);
       setSnapshot({id:value,state:'running',entries:0,files:0,bytes:0,skipped:0,depthLimited:false,hits:[],message:null});
-    }catch(e){onBusy(false);setError(errorText(e));}
-    finally{gate.current=false;setPending(false);}
+    }catch(e){setRecovering(true);setError(errorText(e));}
+    finally{gate.current=false;setPending(false);setPollEpoch(v=>v+1);}
   }
-  async function cancel(){if(!id.current)return;try{await invoke('remote_search_cancel',{connectionId,id:id.current});}catch(e){setError(errorText(e));}}
+  async function cancel(){const current=id.current;if(!current)return;try{await invoke('remote_search_cancel',{connectionId,id:current});}catch(e){if(id.current===current)setError(errorText(e));}}
   const states:Record<string,string>={running:tr('Поиск','Searching'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),limited:tr('Достигнут лимит','Limit reached'),cancelled:tr('Отменено','Cancelled'),failed:tr('Ошибка','Failed')};
   const limits:Record<string,string>={time_limit:tr('Лимит времени','Time limit'),entry_limit:tr('Лимит записей','Entry limit'),result_limit:tr('Лимит совпадений','Result limit'),content_limit:tr('Лимит чтения содержимого','Content read limit')};
   return <section className="remote-search">
@@ -72,6 +88,7 @@ export function RemoteSearch({connectionId,visible,busy,onBusy,openEditor,tr}:Pr
       {snapshot.message&&<p role="alert">{limits[snapshot.message]??snapshot.message}</p>}
       <div className="table-scroll search-results"><table><thead><tr><th>{tr('Путь','Path')}</th><th>{tr('Строка','Line')}</th><th>{tr('Фрагмент','Snippet')}</th></tr></thead><tbody>{snapshot.hits.map((hit,i)=><tr key={i}><td className="mono">{hit.line!==null?<button className="remote-file" disabled={locked} onClick={()=>openEditor(hit.path)}>{hit.path}</button>:hit.path}</td><td>{hit.line??'—'}</td><td>{hit.snippet??'—'}</td></tr>)}</tbody></table></div>
     </>}
+    {recovering&&<p className="muted" role="status">{tr('Проверяется состояние поиска на сервере. Повторный запуск заблокирован до получения ответа.','Recovering search state. A new search is blocked until the backend responds.')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
   </section>;
 }
