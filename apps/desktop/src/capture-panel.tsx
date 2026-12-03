@@ -1,5 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
+import {CopyTextButton,Pager,TaskProgress} from './ui-common';
+import {tableTsv} from './result-table-model';
 import {errorText} from './ipc';
 import {TcpStreamPanel} from './tcp-stream-panel';
 import {hexRows,tcpFlags,type CapturePacket,type CaptureSummary,type CapturePage,type TcpStream} from './capture-model';
@@ -154,7 +156,7 @@ export function CapturePanel({ready,tr}:Props){
     {isEtl&&<><div className="form-row"><label>{tr('Режим конвертации','Conversion mode')}<select value={etlMode} disabled={pending} onChange={e=>{setEtlMode(e.target.value as 'packets'|'drops');}}><option value="packets">{tr('Обычные пакеты (без потерь)','Regular packets (excluding drops)')}</option><option value="drops">{tr('Только отброшенные пакеты','Dropped packets only')}</option></select></label><label>{tr('ID компонента (необязательно)','Component ID (optional)')}<input value={component} maxLength={10} inputMode="numeric" disabled={pending} onChange={e=>{setComponent(e.target.value);}}/></label></div><p className="muted">{tr('ETL и результат ограничены 8 МиБ. Исходный файл не меняется. PCAPNG не сохраняет все метаданные Pktmon о потерях и прохождении сетевого стека. Временные копии удаляются после обработки при возможности.','ETL and output are limited to 8 MiB. Original file is unchanged. PCAPNG does not preserve all Pktmon drop and network-stack metadata. Temporary copies are removed after processing when possible.')}</p></>}
     {importPhase&&<div className="adapt-section" role="status">
       <strong>{importPhase==='reading'?tr('Потоковое чтение захвата','Streaming capture import'):tr('Финальная реконструкция TCP','Final TCP reconstruction')}</strong>
-      <progress max={file?.size??1} value={importProgress?.received??0}/>
+      <TaskProgress total={file?.size??null} value={importProgress?.received??0} tr={tr} label={tr("Прогресс чтения файла","Capture import progress")}/>
       <p>{tr('Получено','Received')}: {((importProgress?.received??0)/1048576).toFixed(1)} / {((file?.size??0)/1048576).toFixed(1)} {tr('МиБ','MiB')} · {tr('Разобрано','Parsed')}: {((importProgress?.parsed??0)/1048576).toFixed(1)} {tr('МиБ','MiB')} · {tr('Пакетов','Packets')}: {importProgress?.packets??0}</p>
       {importPhase==='reading'&&<button disabled={cancelImport.current} onClick={()=>{cancelImport.current=true;setImportNotice(tr('Остановка после текущего блока…','Stopping after current chunk…'));}}>{tr('Отменить импорт','Cancel import')}</button>}
     </div>}
@@ -170,16 +172,16 @@ export function CapturePanel({ready,tr}:Props){
         <label>{tr('IP, порт, номер, протокол','IP, port, number, protocol')}<input value={query} maxLength={128} onChange={e=>{setQuery(e.target.value);setPage(0);setPacketNumber(null);setSelected(null);setResultPage(null);}}/></label>
       </div>
       <p className="muted">{tr('Найдено','Matching')}: {pagePending?'…':resultPage?.matching??'—'} / {capture.packetCount}. {tr('Время — секунды Unix UTC.','Time is Unix UTC seconds.')}</p>
-      <div className="table-scroll"><table><thead><tr><th>№</th><th>{tr('Время','Time')}</th><th>{tr('Источник','Source')}</th><th>{tr('Назначение','Destination')}</th><th>{tr('Протокол','Protocol')}</th><th>{tr('Байт','Bytes')}</th><th>{tr('Состояние','State')}</th></tr></thead>
+      <CopyTextButton tr={tr} label={tr("Копировать страницу пакетов","Copy packet page")} text={rows.length?tableTsv(["№",tr("Время","Time"),tr("Источник","Source"),tr("Назначение","Destination"),tr("Протокол","Protocol"),tr("Байт","Bytes"),tr("Состояние","State")],rows.map(p=>[p.number,p.timestamp,(p.source??"—")+(p.sourcePort!=null?" · "+p.sourcePort:""),(p.destination??"—")+(p.destinationPort!=null?" · "+p.destinationPort:""),p.protocol,p.capturedLength+"/"+p.originalLength,stateLabel(p.decodeState)])):""}/><div className="table-scroll"><table><thead><tr><th>№</th><th>{tr('Время','Time')}</th><th>{tr('Источник','Source')}</th><th>{tr('Назначение','Destination')}</th><th>{tr('Протокол','Protocol')}</th><th>{tr('Байт','Bytes')}</th><th>{tr('Состояние','State')}</th></tr></thead>
         <tbody>{rows.map(p=><tr key={p.number} className={selected?.number===p.number?'file-selected':''}><td><button className="remote-file" onClick={()=>{if(packetNumber!==p.number){setSelected(null);setPacketNumber(p.number);}}}>{p.number}</button></td><td className="mono">{p.timestamp??'—'}</td><td className="mono">{p.source??'—'}{p.sourcePort!=null?' · '+p.sourcePort:''}</td><td className="mono">{p.destination??'—'}{p.destinationPort!=null?' · '+p.destinationPort:''}</td><td>{p.protocol}</td><td>{p.capturedLength}/{p.originalLength}</td><td>{stateLabel(p.decodeState)}</td></tr>)}</tbody>
       </table></div>
-      <div className="actions"><button disabled={pagePending||currentPage===0} onClick={()=>setPage(currentPage-1)}>←</button><span>{currentPage+1} / {pageCount}</span><button disabled={pagePending||currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}>→</button></div>
+      <Pager page={currentPage} count={pageCount} onChange={setPage} tr={tr} busy={pagePending}/>
       {selected&&<div className="transfer-plan"><h3>{tr('Пакет','Packet')} №{selected.number} · {selected.protocol}</h3>
         <p>{tr('Секция / интерфейс','Section / interface')}: {selected.section} / {selected.interface} · LinkType: {selected.linkType} · {stateLabel(selected.decodeState)}</p>
         {selected.tcpFlags!==null&&<p>TCP flags: {tcpFlags(selected.tcpFlags)}</p>}
         {selected.streamId!=null&&<button onClick={()=>setSelectedStream(selected.streamId??null)}>{tr('Просмотреть TCP-поток','Follow TCP stream')} #{selected.streamId}</button>
         <p className="muted">{tr('HEX / ASCII: первые','HEX / ASCII: first')} {selected.preview.length} / {selected.capturedLength} {tr('захваченных байт','captured bytes')}. {tr('Содержимое не выполняется.','Contents are not executed.')}</p>
-        <pre style={{overflow:'auto',maxHeight:'24rem',whiteSpace:'pre'}}>{hexRows(selected.preview)}</pre>
+        <CopyTextButton tr={tr} label={tr("Копировать HEX / ASCII","Copy HEX / ASCII")} text={hexRows(selected.preview)}/><pre style={{overflow:'auto',maxHeight:'24rem',whiteSpace:'pre'}}>{hexRows(selected.preview)}</pre>
         <button onClick={()=>{setPacketNumber(null);setSelected(null);}}>{tr('Закрыть пакет','Close packet')}</button>
       </div>}
       <TcpStreamPanel key={selectedStream??0} data={capture.tcpStreams} detail={streamDetail} selectedId={selectedStream} onSelect={setSelectedStream} tr={tr}/>
