@@ -24,9 +24,9 @@ export function Pager({page,count,onChange,tr,busy=false}:{page:number;count:num
   </nav>;
 }
 export function TaskProgress({value,total,tr,label}:{value:number;total:number|null;tr:Tr;label:string}){
-  const known=total!==null&&Number.isFinite(total)&&total>0;
+  const maximum=total!==null&&Number.isFinite(total)&&total>0?total:null;
   const done=Number.isFinite(value)?Math.max(0,value):0;
-  return <div className="task-progress"><progress aria-label={label} max={known?total!:1} value={known?Math.min(done,total!):undefined}/><span className="muted">{known?Math.floor(Math.min(done,total!)*100/total!)+'%':tr('Объём неизвестен','Total unknown')}</span></div>;
+  return <div className="task-progress"><progress aria-label={label} max={maximum??1} value={maximum===null?undefined:Math.min(done,maximum)}/><span className="muted">{maximum===null?tr('Объём неизвестен','Total unknown'):Math.floor(Math.min(done,maximum)*100/maximum)+'%'}</span></div>;
 }
 export function ResultTable({headers,rows,tr,label,scope='page',sortable=true,cellClass}:{headers:readonly string[];rows:readonly (readonly Cell[])[];tr:Tr;label:string;scope?:'page'|'all';sortable?:boolean;cellClass?:(row:number,column:number)=>string|undefined}){
   const [sort,setSort]=useState<Sort|null>(null);
