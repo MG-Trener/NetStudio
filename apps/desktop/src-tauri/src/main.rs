@@ -14,6 +14,7 @@ mod pktmon;
 mod subnet_ping;
 mod profiles;
 mod rdap;
+mod whois;
 mod remote;
 mod trace;
 mod speed;
@@ -450,6 +451,7 @@ fn main() {
         .manage(diagnostics::DiagnosticsState::default())
         .manage(dns::DnsState::default())
         .manage(rdap::RdapState::default())
+        .manage(whois::WhoisState::default())
         .manage(trace::TraceState::default())
         .manage(speed::SpeedState::default())
         .manage(remote::RemoteState::default())
@@ -532,6 +534,8 @@ fn main() {
             adapt::discovery::discovery_cancel,
             dns::dns_lookup,
             rdap::rdap_lookup,
+            whois::whois_lookup,
+            whois::whois_import,
             trace::trace_available,
             trace::trace_get,
             trace::trace_start,

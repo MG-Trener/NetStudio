@@ -82,6 +82,8 @@ fn allowed(s: &str) -> bool {
             | "discovery_cancel"
             | "dns_lookup"
             | "rdap_lookup"
+            | "whois_lookup"
+            | "whois_import"
             | "trace_available"
             | "trace_get"
             | "trace_start"

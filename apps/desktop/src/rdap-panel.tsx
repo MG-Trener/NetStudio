@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
+import {WhoisPanel} from './whois-panel';
 type Summary={handle:string|null;name:string|null;objectClass:string|null;country:string|null;startAddress:string|null;endAddress:string|null;domain:string|null;status:string[];registration:string|null;expiration:string|null;lastChanged:string|null;nameservers:string[]};
 type Response={target:string;status:'no_data'|'local_only'|'cached'|'stale'|'online'|'no_rdap_service';source:string|null;fetchedAt:number|null;expiresAt:number|null;summary:Summary|null};
 type Props={ready:boolean;tr:(ru:string,en:string)=>string};
@@ -11,7 +12,7 @@ export function RdapPanel({ready,tr}:Props){
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const messages:Record<Response['status'],string>={
-    no_rdap_service:tr('Для этого домена или IP в реестре IANA нет подходящего HTTPS RDAP-сервера. Это не означает, что домен не зарегистрирован. Классический WHOIS пока не реализован.','No eligible HTTPS RDAP service is listed in IANA for this target. This does not mean the domain is unregistered. Classic WHOIS is not implemented yet.'),
+    no_rdap_service:tr('Для этого домена или IP в реестре IANA нет подходящего HTTPS RDAP-сервера. Это не означает, что домен не зарегистрирован. Можно отдельно запросить классический WHOIS ниже.','No eligible HTTPS RDAP service is listed in IANA for this target. This does not mean the domain is unregistered. Classic WHOIS can be requested separately below.'),
     no_data:tr('Нет доступных данных в локальном кэше.','No data available in local cache.'),
     local_only:tr('Частный, специальный или локальный адрес/домен: внешний запрос не нужен.','Private, special-use or local address/domain: no external lookup needed.'),
     cached:tr('Актуальные данные локального кэша.','Fresh local cache data.'),
@@ -54,5 +55,6 @@ export function RdapPanel({ready,tr}:Props){
         <p className="muted">{tr('Поля регистрации не являются геолокацией устройства. Контактные карточки и ссылки не сохраняются.','Registration fields are not device geolocation. Contact cards and links are not stored.')}</p>
       </>}
     </>}
+    <WhoisPanel ready={ready} tr={tr}/>
   </section>;
 }

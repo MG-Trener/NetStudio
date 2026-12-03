@@ -3,6 +3,7 @@ pub mod capture_plan;
 pub mod lab_protocol;
 pub mod network_transaction;
 pub mod rdap;
+pub mod whois;
 pub mod subnet;
 pub mod tcp_stream;
 
