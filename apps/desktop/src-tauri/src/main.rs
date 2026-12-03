@@ -589,6 +589,7 @@ fn main() {
                     .stop_on_exit();
                 app.state::<remote::RemoteState>().stop_on_exit();
                 app.state::<ftp::FtpState>().stop_on_exit();
+                app.state::<capture::CaptureState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {
                     if let Some(running) = guard.as_ref() {
