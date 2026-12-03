@@ -1,0 +1,3 @@
+# ADR 0009: tool-only workspace and deferred builds
+
+Accepted by owner 2026-12-02. Only the chosen tool occupies the full workspace, left sidebar launches tools; no history/dashboard UI. Internal recovery/job records are retained, not displayed. Startup empty, maximized. Manual-only CI; no new build until owner requests it. Source development may proceed through E2+ without claiming previous-stage acceptance; combined validation and release gates remain mandatory. Existing runs may finish; this change does not cancel them. Workflow dispatch requires workflow availability on default branch, currently not merged. No automatic publication.

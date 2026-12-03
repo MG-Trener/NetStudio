@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/application", "crates/storage", "crates/platform", "crates/net-helper", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "process", "io-util"] }
+tokio-util = "0.7"
+uuid = { version = "1", features = ["v4", "serde"] }
+netstudio-core = { path = "crates/core" }
+netstudio-application = { path = "crates/application" }
+netstudio-storage = { path = "crates/storage" }
+netstudio-platform = { path = "crates/platform" }
