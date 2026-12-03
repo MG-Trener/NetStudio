@@ -4,6 +4,10 @@ export type CapturePacket={
   sourcePort:number|null;destinationPort:number|null;tcpFlags:number|null;streamId?:number|null;decodeState:string;preview:number[];
 };
 export type Capture={format:string;fileBytes:number;parsedBytes:number;limited:boolean;skippedPacketBlocks:number;packets:CapturePacket[];tcpStreams:TcpStreams};
+export type CaptureRow=Omit<CapturePacket,'preview'>;
+export type StreamSummary=Pick<TcpStream,'id'|'section'|'interface'|'endpointA'|'endpointB'>;
+export type CaptureSummary=Omit<Capture,'packets'|'tcpStreams'>&{id:string;packetCount:number;protocols:string[];tcpStreams:Omit<TcpStreams,'streams'>&{streams:StreamSummary[]}};
+export type CapturePage={id:string;page:number;pageCount:number;matching:number;rows:CaptureRow[]};
 export function captureFilter(packets:CapturePacket[],protocol:string,query:string){
   const q=query.trim().toLowerCase();
   return packets.filter(p=>(!protocol||p.protocol===protocol)&&(!q||[p.number,p.source,p.destination,p.sourcePort,p.destinationPort,p.protocol].some(v=>v!==null&&String(v).toLowerCase().includes(q))));
