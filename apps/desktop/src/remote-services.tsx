@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {invoke} from './logged-invoke';
+import {CopyTextButton} from './ui-common';
 import {errorText} from './ipc';
 import {confirmation,serviceRows,type ServiceAction,type ServiceInventory,type ServiceStatus} from './service-model';
 type Props={connectionId:string;visible:boolean;busy:boolean;onBusy:(v:boolean)=>void;tr:(ru:string,en:string)=>string};
@@ -48,7 +49,7 @@ export function RemoteServices({connectionId,visible,busy,onBusy,tr}:Props){
     <div className="actions">{(['start','stop','restart'] as const).map(value=><button key={value} disabled={locked||status.id!==selected||status.loadState!=='loaded'} onClick={()=>{setAction(value);setTyped('');setReply(null);}}>{actionLabels[value]}</button>)}</div></>}
     {action&&status&&<div className="transfer-plan"><p className="error">{tr('Операция изменяет состояние сервера. Остановка или перезапуск могут прервать работу ЛИС, базы данных или SSH, включая зависимые сервисы.','This changes server state. Stop/restart may interrupt LIS, database or SSH access, including dependent services.')}</p><label>{tr('Для подтверждения введите точно','Type exactly to confirm')}: <code>{confirmation(action,selected)}</code><input value={typed} maxLength={220} disabled={locked} onChange={e=>setTyped(e.target.value)}/></label><div className="actions"><button className="primary" disabled={locked||typed!==confirmation(action,selected)} onClick={()=>void execute()}>{actionLabels[action]}</button><button disabled={locked} onClick={()=>{setAction(null);setTyped('');}}>{tr('Отмена','Cancel')}</button></div></div>}
     {reply&&<p role="status">{reply.state==='queued'?tr('Запрос принят systemd, но завершение не подтверждено. Проверьте статус.','Systemd accepted the job; completion is not verified. Check status.'):tr('Результат не подтверждён. Проверьте статус перед повтором.','Outcome uncertain. Check status before retrying.')}</p>}
-    {journal!==null&&<><p className="muted">{tr('Журнал может содержать конфиденциальные данные. Не отправляйте его без проверки.','Journal may contain confidential information. Review before sharing.')}</p><pre>{journal||tr('Нет доступных записей.','No accessible entries.')}</pre><button disabled={locked} onClick={()=>setJournal(null)}>{tr('Очистить просмотр','Clear view')}</button></>}
+    {journal!==null&&<><p className="muted">{tr('Журнал может содержать конфиденциальные данные. Не отправляйте его без проверки.','Journal may contain confidential information. Review before sharing.')}</p><CopyTextButton tr={tr} text={journal} label={tr('Копировать журнал','Copy journal')}/><pre>{journal||tr('Нет доступных записей.','No accessible entries.')}</pre><button disabled={locked} onClick={()=>setJournal(null)}>{tr('Очистить просмотр','Clear view')}</button></>}
     </section>}
     {error&&<p className="error" role="alert">{error}</p>}
   </section>;
