@@ -137,12 +137,39 @@ pub fn calculate(input: &str) -> Result<IpCalculation, ErrorDto> {
 
 pub const MAX_SCAN_ENDPOINTS: usize = 65535;
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanMode {
+    Gentle,
+    #[default]
+    Standard,
+    Fast,
+}
+impl ScanMode {
+    pub fn parallelism(self) -> usize {
+        match self {
+            Self::Gentle => 8,
+            Self::Standard => 32,
+            Self::Fast => 64,
+        }
+    }
+    pub fn launch_interval_ms(self) -> u64 {
+        match self {
+            Self::Gentle => 50,
+            Self::Standard => 10,
+            Self::Fast => 5,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScanRequest {
     pub hosts: Vec<IpAddr>,
     pub ports: Vec<u16>,
     pub timeout_ms: u64,
+    #[serde(default)]
+    pub mode: ScanMode,
     pub authorized: bool,
 }
 impl ScanRequest {
@@ -158,10 +185,10 @@ impl ScanRequest {
             || self.ports.len() > MAX_SCAN_ENDPOINTS
             || self.hosts.len().saturating_mul(self.ports.len()) > MAX_SCAN_ENDPOINTS
             || self.ports.contains(&0)
-            || !(1000..=3000).contains(&self.timeout_ms)
+            || !(500..=5000).contains(&self.timeout_ms)
         {
             return Err(ErrorDto::validation(
-                "Expected 1–65535 endpoints, nonzero ports and 1000–3000 ms timeout",
+                "Expected 1–65535 endpoints, nonzero ports and 500–5000 ms timeout",
             ));
         }
         if self.hosts.iter().any(|ip| {
@@ -231,6 +258,7 @@ mod tests {
             hosts: vec!["127.0.0.1".parse().unwrap()],
             ports: vec![22, 22],
             timeout_ms: 1000,
+            mode: ScanMode::Standard,
             authorized: false,
         };
         assert!(request.validate().is_err());
