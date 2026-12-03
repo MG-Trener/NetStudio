@@ -78,7 +78,10 @@ export function RemoteMonitor({connectionId,visible,busy,onBusy,tr}:Props){
       <section className="monitor-section"><h3>{tr('Процессоры и ядра','Processors and cores')}</h3>
         <div className="actions"><span>{tr('Сокеты','Sockets')}: <strong>{snapshot.topology?.sockets??'—'}</strong></span><span>{tr('Физические ядра (видимые ОС)','Physical cores visible to OS')}: <strong>{snapshot.topology?.cores??'—'}</strong></span><span>{tr('Логические CPU','Logical CPUs')}: <strong>{snapshot.logicalCpus.length}{snapshot.logicalCpusLimited?'+':''}</strong></span></div>
         <p className="muted">{tr('Нагрузка каждого логического CPU рассчитывается между двумя снимками. В виртуальной машине топология отражает представление гостевой ОС.','Per-logical-CPU utilization is measured between two samples. VM topology reflects the guest OS view.')}</p>
-        <div className="monitor-core-grid">{snapshot.logicalCpus.map(row=><div key={row.id} className="monitor-core"><span>CPU {row.id}</span><strong>{percent(coreCpu[row.id]??null)}</strong>{coreCpu[row.id]!=null?<progress max={100} value={coreCpu[row.id]} aria-label={'CPU '+row.id}/>:<span className="monitor-core-unknown">{tr('Нет второго снимка','No second sample')}</span>}</div>)}</div>
+        <div className="monitor-core-grid">{snapshot.logicalCpus.map(row=>{
+          const load=coreCpu[row.id]??null;
+          return <div key={row.id} className="monitor-core"><span>CPU {row.id}</span><strong>{percent(load)}</strong>{load!==null?<progress max={100} value={load} aria-label={'CPU '+row.id}/>:<span className="monitor-core-unknown">{tr('Нет второго снимка','No second sample')}</span>}</div>;
+        })}</div>
       </section>
       <section className="monitor-section"><h3>{tr('Файловые системы','Filesystems')}</h3><p className="muted">{tr('Локальные файловые системы, без tmpfs и devtmpfs.','Local filesystems excluding tmpfs and devtmpfs.')}</p>
         <p className="muted">{tr('Процент — занятость файловой системы по df (Used / (Used + Available), с учётом зарезервированного места).','Percentage is filesystem utilization from df (Used / (Used + Available), accounting for reserved space).')}</p>

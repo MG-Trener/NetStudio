@@ -327,3 +327,7 @@ Strict TypeScript disk-row filter, missing per-CPU samples displayed as unknown 
 ## 0.2.0 preview run 47099096824 — frontend parse repair
 
 The version check, IPC contract, 78 frontend unit tests, Rustfmt after normalization, 195 Rust unit/integration tests, three native loopback/inventory smokes, helper type check, Clippy and lock integrity passed. Frontend lint, typecheck, build and native Tauri packaging preparation failed on the unescaped apostrophe in the English Npcap DHCP help text (npcap-panel.tsx:39). Reworded the string without changing behavior. Other TypeScript semantic errors may become visible after parsing succeeds. No installer published. Retry all existing checks with recorded Rustfmt provenance. Version remains unreleased 0.2.0, driver not bundled in CI, internal diagnostics retained.
+
+## 0.2.0 preview run 47101286062 — CPU indicator type repair
+
+ESLint, version and IPC checks, 78 frontend unit tests, 195 Rust tests, three native smoke tests, helper check, Clippy, normalized formatting and lock integrity passed. TypeScript reported one TS2322 at remote-monitor.tsx:81 because repeated indexed access did not narrow number|null for the progress value. Capture the value in a local const, render a numeric progress only when known, and retain the unknown-state label otherwise. Frontend/native build failed and NSIS was skipped. Retry all gates, same unreleased version, no driver binary or privileged operations.

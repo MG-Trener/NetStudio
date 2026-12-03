@@ -2,6 +2,8 @@
 
 ## [0.2.0] — Unreleased
 
+- Corrected nullable per-CPU progress value typing found by preview CI 47101286062.
+
 - Corrected Npcap DHCP help text syntax found by preview CI 47099096824.
 
 - SSH monitor: per-logical CPU utilization, topology, process CPU/RSS tables, compact filesystem capacity table and optional Docker overlay mounts; service context menu with guarded actions.
