@@ -51,6 +51,7 @@ function App(){
   const requestInFlight=useRef(false);
   const scanMutation=useRef(false);
   const scanGeneration=useRef(0);
+  const [scanRefresh,setScanRefresh]=useState(0);
   async function refreshProfiles(){
     const value=await profileApi.list();
     setProfiles(value);
@@ -76,19 +77,25 @@ function App(){
   },[settings]);
   useEffect(()=>{
     if(!ready)return;
-    let disposed=false;
+    let disposed=false,timer:number|undefined;
+    const schedule=(delay:number)=>{if(!disposed)timer=window.setTimeout(()=>void poll(),delay);};
     const poll=async()=>{
-      if(requestInFlight.current||scanMutation.current)return;
+      if(disposed)return;
+      if(requestInFlight.current||scanMutation.current){schedule(100);return;}
       requestInFlight.current=true;
       const generation=scanGeneration.current;
-      try{const j=await api.current(scanPage,onlyOpen);if(!disposed&&generation===scanGeneration.current)setJob(j);}
-      catch(e){if(!disposed)setError(errorText(e));}
+      try{
+        const j=await api.current(scanPage,onlyOpen);
+        if(!disposed&&generation===scanGeneration.current){
+          setJob(j);
+          if(active(j))schedule(layout.selected==='scan'&&scanMode==='tcp'?500:1200);
+        }else if(!disposed)schedule(100);
+      }catch(e){if(!disposed){setError(errorText(e));schedule(2000);}}
       finally{requestInFlight.current=false;}
     };
     void poll();
-    const timer=window.setInterval(()=>void poll(),500);
-    return()=>{disposed=true;window.clearInterval(timer);};
-  },[ready,scanPage,onlyOpen]);
+    return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
+  },[ready,scanPage,onlyOpen,scanRefresh,layout.selected,scanMode]);
   async function calculate(){
     setError('');setCalc(null);
     try{setCalc(await api.calculate(input));}catch(e){setError(errorText(e));}
@@ -102,12 +109,12 @@ function App(){
       if(selectedHosts.length*selectedPorts.length>MAX_SCAN_ENDPOINTS)throw new Error(tr('Максимум 65535 комбинаций IP × порт за запуск. Полный диапазон — для одного IP.','Maximum 65535 IP × port combinations per run. Full range is available for one IP.'));
       await api.start({hosts:selectedHosts,ports:selectedPorts,timeoutMs:timeout,authorized:true});
       setJob(await api.current(0,onlyOpen));
-    }catch(e){setError(errorText(e));}finally{scanMutation.current=false;setPending(false);}
+    }catch(e){setError(errorText(e));}finally{scanMutation.current=false;setPending(false);setScanRefresh(v=>v+1);}
   }
   async function stop(){
     if(!job||scanMutation.current)return;
     scanMutation.current=true;scanGeneration.current++;
-    try{await api.cancel(job.id);setJob(await api.current(scanPage,onlyOpen));}catch(e){setError(errorText(e));}finally{scanMutation.current=false;}
+    try{await api.cancel(job.id);setJob(await api.current(scanPage,onlyOpen));}catch(e){setError(errorText(e));}finally{scanMutation.current=false;setScanRefresh(v=>v+1);}
   }
   async function changeSettings(next:Settings){
     setSettingsPending(true);
