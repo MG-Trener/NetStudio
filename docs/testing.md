@@ -323,3 +323,7 @@ Monitoring source expanded fixed read-only command with bounded /proc/stat logic
 ## 0.2.0 — SSH client source review follow-up
 
 Strict TypeScript disk-row filter, missing per-CPU samples displayed as unknown rather than zero; drag path separator validation corrected, file-manager listing operations report parent busy to guard tab close, terminal help opens on demand without consuming vertical viewport. Source-level review only; no build/CI/tests or remote execution. Current process CPU values are lifetime averages and last CPU is a scheduling hint, not actual per-core attribution; interval process sampling remains a follow-up. Drag copy is currently between application panes into the open directory, not Windows Explorer or an arbitrary drop target folder. Native runtime and scaling acceptance pending.
+
+## 0.2.0 preview run 47099096824 — frontend parse repair
+
+The version check, IPC contract, 78 frontend unit tests, Rustfmt after normalization, 195 Rust unit/integration tests, three native loopback/inventory smokes, helper type check, Clippy and lock integrity passed. Frontend lint, typecheck, build and native Tauri packaging preparation failed on the unescaped apostrophe in the English Npcap DHCP help text (npcap-panel.tsx:39). Reworded the string without changing behavior. Other TypeScript semantic errors may become visible after parsing succeeds. No installer published. Retry all existing checks with recorded Rustfmt provenance. Version remains unreleased 0.2.0, driver not bundled in CI, internal diagnostics retained.

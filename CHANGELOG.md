@@ -2,6 +2,8 @@
 
 ## [0.2.0] — Unreleased
 
+- Corrected Npcap DHCP help text syntax found by preview CI 47099096824.
+
 - SSH monitor: per-logical CPU utilization, topology, process CPU/RSS tables, compact filesystem capacity table and optional Docker overlay mounts; service context menu with guarded actions.
 
 - Compact SSH-client layout with per-tab disconnect, reduced mode navigation, flexible terminal viewport and internal SFTP drag-copy.
