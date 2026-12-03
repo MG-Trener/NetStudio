@@ -83,11 +83,11 @@ pub(super) fn page(cache: &CaptureCache, id: &str, requested: usize, protocol: &
     let guard = cache.lock().map_err(|_| unavailable())?;
     let (_, capture) = guard.as_ref().filter(|(key, _)| key == id).ok_or_else(unavailable)?;
     let q = query.trim().to_ascii_lowercase();
-    let matching: Vec<_> = capture.packets.iter().filter(|p| matches(p, protocol, &q)).collect();
-    let count = matching.len();
+    let count = capture.packets.iter().filter(|p| matches(p, protocol, &q)).count();
     let page_count = count.div_ceil(PAGE_SIZE).max(1);
     let page = requested.min(page_count - 1);
-    let rows = matching.iter().skip(page * PAGE_SIZE).take(PAGE_SIZE).map(|p| json!({
+    let rows = capture.packets.iter().filter(|p| matches(p, protocol, &q))
+        .skip(page * PAGE_SIZE).take(PAGE_SIZE).map(|p| json!({
         "number":p.number, "timestamp":p.timestamp, "section":p.section,
         "interface":p.interface,"linkType":p.link_type,"capturedLength":p.captured_length,
         "originalLength":p.original_length,"protocol":p.protocol,"source":p.source,
