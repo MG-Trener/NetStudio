@@ -273,6 +273,23 @@ mod tests {
         }
     }
     #[test]
+    fn packet_cap_returns_only_validated_prefix() {
+        let mut b = classic();
+        b.truncate(24);
+        b.resize(24 + 16 * (PACKET_LIMIT + 1), 0);
+        let mut r = Reader::new(b.len()).unwrap();
+        for chunk in b.chunks(MAX_CHUNK) {
+            r.feed(r.received(), chunk).unwrap();
+            if r.limited() { break; }
+        }
+        let c = r.finish().unwrap();
+        assert_eq!(c.packets.len(), PACKET_LIMIT);
+        assert_eq!(c.parsed_bytes, 24 + 16 * PACKET_LIMIT);
+        assert!(c.limited);
+        assert!(c.tcp_streams.limited);
+    }
+
+    #[test]
     fn invalid_offset_truncation_and_oversize_rejected() {
         let b = classic();
         let mut r = Reader::new(b.len()).unwrap();
