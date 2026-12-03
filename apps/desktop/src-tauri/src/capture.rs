@@ -1,35 +1,43 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use netstudio_core::{capture::{parse, Capture, MAX_CAPTURE_BYTES}, ErrorDto};
 use tauri::State;
+use std::sync::{Arc, Mutex};
 
-pub struct CaptureState(tokio::sync::Semaphore);
+#[path = "capture_cache.rs"]
+mod cache;
+use cache::{CaptureCache, Summary};
+
+pub struct CaptureState(Arc<tokio::sync::Semaphore>, CaptureCache);
 
 impl Default for CaptureState {
     fn default() -> Self {
-        Self(tokio::sync::Semaphore::new(1))
+        Self(Arc::new(tokio::sync::Semaphore::new(1)), Mutex::new(None))
     }
 }
 
 #[tauri::command]
-pub async fn capture_parse(data: String, state: State<'_, CaptureState>) -> Result<Capture, ErrorDto> {
+pub async fn capture_parse(data: String, state: State<'_, CaptureState>) -> Result<Summary, ErrorDto> {
     // Only explicitly selected bytes, never an arbitrary path or shell command.
     if data.len() > MAX_CAPTURE_BYTES.div_ceil(3) * 4 {
         return Err(ErrorDto::validation("Capture exceeds 8 MiB limit"));
     }
-    let _permit = state.0.try_acquire().map_err(|_| ErrorDto {
+    let permit = state.0.clone().try_acquire_owned().map_err(|_| ErrorDto {
         code: "conflict",
         message: "Capture import already running",
         retryable: true,
     })?;
-    tokio::task::spawn_blocking(move || {
+    cache::clear(&state.1)?;
+    let (capture, _permit) = tokio::task::spawn_blocking(move || {
         let bytes = STANDARD.decode(data)
             .map_err(|_| ErrorDto::validation("Invalid capture encoding"))?;
-        parse(&bytes).map_err(ErrorDto::validation)
+        let capture = parse(&bytes).map_err(ErrorDto::validation)?;
+        Ok::<_, ErrorDto>((capture, permit))
     }).await.map_err(|_| ErrorDto {
         code: "internal",
         message: "Capture import worker failed",
         retryable: false,
-    })?
+    })??;
+    cache::replace(&state.1, capture)
 }
 
 #[tauri::command]
@@ -37,10 +45,13 @@ pub async fn capture_lab_analyze(
     request: netstudio_core::lab_protocol::Request,
     state: State<'_, CaptureState>,
 ) -> Result<netstudio_core::lab_protocol::PairAnalysis, ErrorDto> {
-    let _permit = state.0.try_acquire().map_err(|_| ErrorDto {
+    let permit = state.0.clone().try_acquire_owned().map_err(|_| ErrorDto {
         code: "conflict", message: "Capture analysis already running", retryable: true,
     })?;
-    tokio::task::spawn_blocking(move || netstudio_core::lab_protocol::analyze_request(request))
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        netstudio_core::lab_protocol::analyze_request(request)
+    })
         .await.map_err(|_| ErrorDto {
             code: "internal", message: "Protocol analysis worker failed", retryable: false,
         })?
@@ -60,6 +71,29 @@ pub enum EtlMode {
 pub struct Converted {
     capture: Capture,
     cleanup_warning: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertedSummary {
+    capture: Summary,
+    cleanup_warning: bool,
+}
+
+#[tauri::command]
+pub fn capture_page(id: String, page: usize, protocol: String, query: String, state: State<'_, CaptureState>) -> Result<cache::Page, ErrorDto> {
+    cache::page(&state.1, &id, page, &protocol, &query)
+}
+
+#[tauri::command]
+pub fn capture_packet(id: String, number: usize, state: State<'_, CaptureState>) -> Result<serde_json::Value, ErrorDto> {
+    cache::packet(&state.1, &id, number)
+}
+
+#[tauri::command]
+pub fn capture_clear(state: State<'_, CaptureState>) -> Result<(), ErrorDto> {
+    let _permit = state.0.try_acquire().map_err(|_| ErrorDto { code: "conflict", message: "Capture operation already running", retryable: true })?;
+    cache::clear(&state.1)
 }
 
 #[cfg(any(windows, test))]
@@ -204,15 +238,19 @@ pub async fn capture_convert_etl(
     mode: EtlMode,
     component_id: Option<u32>,
     state: State<'_, CaptureState>,
-) -> Result<Converted, ErrorDto> {
+) -> Result<ConvertedSummary, ErrorDto> {
     if data.len() > MAX_CAPTURE_BYTES.div_ceil(3) * 4 {
         return Err(ErrorDto::validation("ETL exceeds 8 MiB limit"));
     }
     let _permit = state.0.try_acquire().map_err(|_| ErrorDto {
         code: "conflict", message: "Capture import already running", retryable: true,
     })?;
+    cache::clear(&state.1)?;
     #[cfg(windows)]
-    { etl::convert(app, data, mode, component_id).await }
+    {
+        let converted = etl::convert(app, data, mode, component_id).await?;
+        Ok(ConvertedSummary { capture: cache::replace(&state.1, converted.capture)?, cleanup_warning: converted.cleanup_warning })
+    }
     #[cfg(not(windows))]
     {
         let _ = (app, data, mode, component_id);
