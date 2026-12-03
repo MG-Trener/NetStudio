@@ -14,24 +14,49 @@ export function SubnetPing({ready,tr,visible,busy,onBusy,openAdapt}:Props){
   const [filter,setFilter]=useState('all');
   const gate=useRef(false);
   const currentBusy=useRef(onBusy);currentBusy.current=onBusy;
+  const reading=useRef(false);
+  const generation=useRef(0);
+  const [refresh,setRefresh]=useState(0);
   useEffect(()=>{
     if(!ready)return;
     let disposed=false,timer:number|undefined;
+    const schedule=(delay:number)=>{if(!disposed)timer=window.setTimeout(()=>void poll(),delay);};
     async function poll(){
-      try{const value=await invoke<Snapshot|null>('subnet_ping_get');if(!disposed){setJob(value);currentBusy.current(active(value)||gate.current);}}
-      catch(e){if(!disposed)setError(errorText(e));}
-      finally{if(!disposed)timer=window.setTimeout(()=>void poll(),visible?600:1500);}
+      if(disposed)return;
+      if(gate.current||reading.current){schedule(100);return;}
+      reading.current=true;
+      const version=generation.current;
+      try{
+        const value=await invoke<Snapshot|null>('subnet_ping_get');
+        if(!disposed&&version===generation.current){
+          setJob(value);currentBusy.current(active(value));
+          if(active(value))schedule(visible?600:1500);
+        }else if(!disposed)schedule(100);
+      }catch(e){if(!disposed){setError(errorText(e));schedule(2000);}}
+      finally{reading.current=false;}
     }
     void poll();return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
-  },[ready,visible]);
+  },[ready,visible,refresh]);
   async function start(){
     if(!ready||!visible||busy||gate.current||active(job))return;
-    gate.current=true;setPending(true);setError('');onBusy(true);
-    try{await invoke('subnet_ping_start',{request:{cidr:cidr.trim(),authorized:true}});setJob(await invoke<Snapshot|null>('subnet_ping_get'));}
-    catch(e){setError(errorText(e));}
-    finally{gate.current=false;setPending(false);}
+    gate.current=true;generation.current++;setPending(true);setError('');onBusy(true);
+    try{
+      await invoke('subnet_ping_start',{request:{cidr:cidr.trim(),authorized:true}});
+      const value=await invoke<Snapshot|null>('subnet_ping_get');
+      setJob(value);currentBusy.current(active(value));
+    }catch(e){setError(errorText(e));}
+    finally{gate.current=false;setPending(false);setRefresh(v=>v+1);}
   }
-  async function stop(){if(!job||!active(job))return;try{await invoke('subnet_ping_cancel',{id:job.id});}catch(e){setError(errorText(e));}}
+  async function stop(){
+    if(!job||!active(job)||gate.current)return;
+    gate.current=true;generation.current++;
+    try{
+      await invoke('subnet_ping_cancel',{id:job.id});
+      const value=await invoke<Snapshot|null>('subnet_ping_get');
+      setJob(value);currentBusy.current(active(value));
+    }catch(e){setError(errorText(e));}
+    finally{gate.current=false;setRefresh(v=>v+1);}
+  }
   const names:Record<Status,string>={reply:tr('Отвечает','Responds'),timeout:tr('Нет ответа','No reply'),unreachable:tr('Недостижим','Unreachable'),no_reply:tr('Нет ответа','No reply'),error:tr('Ошибка проверки','Probe error')};
   const sorted=[...(job?.rows??[])].sort((a,b)=>Number(a.ip.split('.').at(-1))-Number(b.ip.split('.').at(-1)));
   const rows=sorted.filter(row=>filter==='all'||(filter==='reply'?row.result.status==='reply':filter==='unconfirmed'?['timeout','no_reply'].includes(row.result.status):['unreachable','error'].includes(row.result.status)));
