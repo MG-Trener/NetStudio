@@ -16,7 +16,8 @@ pub struct Review {
 }
 
 fn sorted<T:Ord>(mut v:Vec<T>)->Vec<T>{v.sort();v}
-fn adapter_rows(s:&Inventory)->Vec<(u32,String,String,String,String,bool,Option<String>,Vec<String>)>{
+type AdapterKey=(u32,String,String,String,String,bool,Option<String>,Vec<String>);
+fn adapter_rows(s:&Inventory)->Vec<AdapterKey>{
     sorted(s.adapters.iter().map(|a|(a.index,a.guid.to_ascii_lowercase(),a.name.clone(),
         a.mac.clone(),a.status.to_ascii_lowercase(),a.physical,a.dhcp.clone(),sorted(a.dns.clone()))).collect())
 }

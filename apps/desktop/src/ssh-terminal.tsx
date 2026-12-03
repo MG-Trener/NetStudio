@@ -194,7 +194,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     opening.current=terminal;
     setStatus('opening');setError('');paused.current=false;closing.current=false;queue.current=[];
     fitBounded(host.current,term.current,fit.current);
-    const size={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};
+    const size={cols:Math.max(2,Math.min(500,terminal.cols)),rows:Math.max(2,Math.min(200,terminal.rows))};
     try{
       const opened=await invoke<string>('ssh_terminal_open',{connectionId,size});
       if(!alive.current||term.current!==terminal){void closeAbandonedShell(()=>invoke('ssh_terminal_close',{connectionId,id:opened}));return;}

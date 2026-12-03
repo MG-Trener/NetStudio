@@ -38,13 +38,13 @@ fn remote_path(value: &str) -> Result<(), ErrorDto> {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Connect { host: String, port: u16, username: String, password: String, authorized: bool, cleartext: bool, #[serde(default)] mode: Mode, #[serde(default,rename="initialRemote")] initial_remote: Option<String> },
-    List,
+    List {},
     Mutate { #[serde(rename="expectedDirectory")] expected_directory:String, mutation:mutation::Mutation },
     Cwd { path: String },
     Download { path: String, destination: String, #[serde(rename = "expectedDirectory")] expected_directory: String, #[serde(rename = "transferId")] transfer_id: String },
     Upload { data: String },
     UploadLocal { source: String, #[serde(rename = "expectedSize")] expected_size: u64, #[serde(rename = "expectedModified")] expected_modified: u64, #[serde(rename = "expectedDirectory")] expected_directory: String, #[serde(rename = "transferId")] transfer_id: String },
-    Disconnect,
+    Disconnect {},
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -345,7 +345,7 @@ async fn execute(slot: &mut Option<Control>, request: Request, progress: &transf
             *slot=Some(control);
             Ok(reply)
         }
-        Request::Disconnect=>{
+        Request::Disconnect {}=>{
             // Closing the owned socket cannot affect another session.
             *slot=None;
             Ok(Reply::new("closed",false))
@@ -353,7 +353,7 @@ async fn execute(slot: &mut Option<Control>, request: Request, progress: &transf
         request=>{
             let control=slot.as_mut().ok_or_else(||fail("Connect to FTP first"))?;
             match request {
-                Request::List=>control.listing().await,
+                Request::List {}=>control.listing().await,
                 Request::Mutate{expected_directory,mutation}=>mutation::apply(control,&expected_directory,mutation).await,
                 Request::Cwd{path}=>{
                     remote_path(&path)?;
