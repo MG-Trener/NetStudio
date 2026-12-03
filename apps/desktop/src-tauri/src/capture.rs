@@ -91,6 +91,11 @@ pub fn capture_packet(id: String, number: usize, state: State<'_, CaptureState>)
 }
 
 #[tauri::command]
+pub fn capture_stream(id: String, number: usize, state: State<'_, CaptureState>) -> Result<serde_json::Value, ErrorDto> {
+    cache::stream(&state.1, &id, number)
+}
+
+#[tauri::command]
 pub fn capture_clear(state: State<'_, CaptureState>) -> Result<(), ErrorDto> {
     let _permit = state.0.try_acquire().map_err(|_| ErrorDto { code: "conflict", message: "Capture operation already running", retryable: true })?;
     cache::clear(&state.1)
