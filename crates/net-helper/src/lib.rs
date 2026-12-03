@@ -13,6 +13,7 @@ pub mod firewall_native_plan;
 pub mod adapt_preflight;
 pub mod adapt_watchdog;
 pub mod adapt_connectivity;
+pub mod pktmon_session;
 
 pub const LEASE_SECONDS: u32 = 90;
 
