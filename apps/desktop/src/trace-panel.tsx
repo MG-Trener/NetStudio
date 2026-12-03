@@ -11,30 +11,48 @@ export function useTrace(ready:boolean){
   const [error,setError]=useState('');
   const busy=useRef(false);
   const version=useRef(0);
+  const changing=useRef(false);
+  const [refresh,setRefresh]=useState(0);
   useEffect(()=>{
     if(!ready)return;
     let disposed=false;
-    invoke<boolean>('trace_available').then(v=>{if(!disposed)setAvailable(v);}).catch(e=>{if(!disposed)setError(errorText(e));});
+    invoke<boolean>('trace_available').then(value=>{if(!disposed)setAvailable(value);}).catch(e=>{if(!disposed)setError(errorText(e));});
+    return()=>{disposed=true;};
+  },[ready]);
+  useEffect(()=>{
+    if(!ready)return;
+    let disposed=false,timer:number|undefined;
+    const schedule=(delay:number)=>{if(!disposed)timer=window.setTimeout(()=>void poll(),delay);};
     async function poll(){
-      if(busy.current)return;
-      busy.current=true;const v=version.current;
-      try{const value=await invoke<Snapshot|null>('trace_get');if(!disposed&&v===version.current)setJob(value);}
-      catch(e){if(!disposed)setError(errorText(e));}finally{busy.current=false;}
+      if(disposed)return;
+      if(busy.current||changing.current){schedule(100);return;}
+      busy.current=true;
+      const generation=version.current;
+      try{
+        const value=await invoke<Snapshot|null>('trace_get');
+        if(!disposed&&generation===version.current){
+          setJob(value);
+          if(traceActive(value))schedule(750);
+        }else if(!disposed)schedule(100);
+      }catch(e){if(!disposed){setError(errorText(e));schedule(2000);}}
+      finally{busy.current=false;}
     }
     void poll();
-    const timer=window.setInterval(()=>void poll(),750);
-    return()=>{disposed=true;window.clearInterval(timer);};
-  },[ready]);
+    return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
+  },[ready,refresh]);
   async function start(target:string,maxHops:number,authorized:boolean){
-    setPending(true);setError('');version.current++;
+    if(!ready||changing.current||traceActive(job))return false;
+    changing.current=true;setPending(true);setError('');version.current++;
     try{await invoke('trace_start',{request:{target,maxHops,authorized}});setJob(await invoke<Snapshot|null>('trace_get'));return true;}
-    catch(e){setError(errorText(e));return false;}finally{version.current++;setPending(false);}
+    catch(e){setError(errorText(e));return false;}
+    finally{version.current++;changing.current=false;setPending(false);setRefresh(v=>v+1);}
   }
   async function stop(){
-    if(!job)return;
-    version.current++;
+    if(!job||changing.current||!traceActive(job))return;
+    changing.current=true;version.current++;
     try{await invoke('trace_cancel',{id:job.id});setJob(await invoke<Snapshot|null>('trace_get'));}
-    catch(e){setError(errorText(e));}finally{version.current++;}
+    catch(e){setError(errorText(e));}
+    finally{version.current++;changing.current=false;setRefresh(v=>v+1);}
   }
   return {job,available,pending,error,start,stop};
 }
