@@ -7,6 +7,7 @@
     "dev": "pnpm --dir apps/desktop tauri dev",
     "build": "pnpm --dir apps/desktop build",
     "build:native": "pnpm --dir apps/desktop tauri build --no-bundle",
+    "build:offline-preview": "pnpm --dir apps/desktop tauri build --config src-tauri/tauri.offline-preview.conf.json --target x86_64-pc-windows-msvc --bundles nsis",
     "typecheck": "pnpm --dir apps/desktop typecheck",
     "test": "pnpm --dir apps/desktop test",
     "lint": "pnpm --dir apps/desktop lint",

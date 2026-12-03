@@ -10,6 +10,7 @@ on:
         options:
           - review-locks
           - locked-preview
+          - locked-offline-preview
 permissions:
   contents: read
 jobs:
@@ -58,14 +59,16 @@ jobs:
             LOCK-SHA256SUMS.txt
           if-no-files-found: error
   native:
-    if: inputs.mode == 'locked-preview'
+    if: inputs.mode == 'locked-preview' || inputs.mode == 'locked-offline-preview'
     name: Locked native preview (windows-2022)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - name: Embed build commit
         shell: pwsh
-        run: '"NETSTUDIO_BUILD_SHA=$(git rev-parse HEAD)" >> $env:GITHUB_ENV'
+        run: |
+          "NETSTUDIO_BUILD_SHA=$(git rev-parse HEAD)" >> $env:GITHUB_ENV
+          "NETSTUDIO_BUILD_CHANNEL=${{ inputs.mode }}" >> $env:GITHUB_ENV
       - name: Require committed locks and exact toolchain versions
         id: preflight
         shell: pwsh
@@ -133,6 +136,9 @@ jobs:
       - name: Native build (not installer)
         if: always() && !cancelled() && steps.dependencies.outcome == 'success'
         run: pnpm build:native
+      - name: Offline NSIS preview (bundled WebView2)
+        if: success() && inputs.mode == 'locked-offline-preview'
+        run: pnpm build:offline-preview
       - name: Ensure dependency locks remained unchanged
         if: always() && !cancelled() && steps.dependencies.outcome == 'success'
         run: git diff --exit-code HEAD -- Cargo.lock pnpm-lock.yaml
@@ -152,6 +158,8 @@ jobs:
             "image_version=$env:ImageVersion"
             "cargo_lock_sha256=$((Get-FileHash -Algorithm SHA256 Cargo.lock).Hash.ToLowerInvariant())"
             "pnpm_lock_sha256=$((Get-FileHash -Algorithm SHA256 pnpm-lock.yaml).Hash.ToLowerInvariant())"
+            "build_channel=$env:NETSTUDIO_BUILD_CHANNEL"
+            "internal_diagnostics=enabled"
           ) | Set-Content -Encoding ascii target/release/BUILD.txt
       - name: Windows development executable
         if: success()
@@ -162,5 +170,37 @@ jobs:
             target/release/netstudio-desktop.exe
             target/release/SHA256SUMS.txt
             target/release/BUILD.txt
+          retention-days: 30
+          if-no-files-found: error
+      - name: Stage offline preview installer and manifest
+        if: success() && inputs.mode == 'locked-offline-preview'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath 'target/x86_64-pc-windows-msvc/release/bundle/nsis' -File -Filter '*-setup.exe')
+          if ($files.Count -ne 1) { throw 'Expected exactly one x64 NSIS setup executable' }
+          $stage = 'target/offline-preview'
+          New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
+          Copy-Item -LiteralPath $files[0].FullName -Destination $stage
+          Copy-Item -LiteralPath 'target/release/BUILD.txt' -Destination $stage
+          Copy-Item -LiteralPath 'docs/offline-preview.md' -Destination $stage
+          $setup = Join-Path $stage $files[0].Name
+          $sig = Get-AuthenticodeSignature -LiteralPath $setup
+          @(
+            'target=x86_64-pc-windows-msvc'
+            'installer=nsis'
+            'webview2=offlineInstaller'
+            'install_mode=currentUser'
+            'internal_diagnostics=enabled'
+            "authenticode_status=$($sig.Status)"
+            'offline_vm_acceptance=NOT_RUN'
+          ) | Add-Content -Encoding ascii (Join-Path $stage 'BUILD.txt')
+          "$((Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant())  $($files[0].Name)" |
+            Set-Content -Encoding ascii (Join-Path $stage 'SHA256SUMS.txt')
+      - name: Upload offline installer (development preview, not release)
+        if: success() && inputs.mode == 'locked-offline-preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: netstudio-windows-x64-offline-dev
+          path: target/offline-preview/
           retention-days: 30
           if-no-files-found: error

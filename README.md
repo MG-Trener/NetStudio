@@ -10,7 +10,7 @@ Rust/Tauri 2 + React/TypeScript, SQLite migration, a local workspace, RU/EN and 
 ## Development
 Prerequisites: Rust stable (rustup), Node 22 (at least 22.12), pnpm 10.15.1, Git.
 Windows: Visual Studio C++ build tools and WebView2.
-Initial dependency provisioning requires Internet. No offline installer is provided yet.
+Initial dependency provisioning requires Internet. An offline NSIS preview configuration is prepared, but no installer has been built or accepted yet. See [offline preview](docs/offline-preview.md).
 
 ```sh
 pnpm install --no-frozen-lockfile
@@ -37,7 +37,7 @@ System Diagnostics (new source, CI pending): on-demand local interface, TCP/UDP,
 
 Extended IP Calculator: compare networks, check membership and split CIDR (exact total, first 256 subnets). DNS Lookup: explicit server IP, A/AAAA/PTR, Linux dig (dnsutils) or Windows Resolve-DnsName. No default resolver or automated external queries; authorization is required. New functionality pending CI.
 
-WHOIS/RDAP (new source): local-only by default; optional one-shot HTTPS lookup via IANA bootstrap and selected registration service, cached summary in SQLite for 24 h (stale marked). No classic port-43 WHOIS or manual import yet. No automatic refresh; no external queries for classified private/special targets.
+WHOIS/RDAP (new source): local-only by default; optional one-shot HTTPS lookup via IANA bootstrap and selected registration service, cached summary in SQLite for 24 h (stale marked). Classic TCP/43 WHOIS and manual import are now present in source, pending verification. No automatic refresh; no external queries for classified private/special targets.
 
 Traceroute: Windows tracert (ICMP), Linux traceroute (UDP), authorized literal IP, max 20 hops, 75 s process deadline, Stop supported. Results shown on completion. CI uploads an unsigned Windows x64 development executable only after successful checks. Windows requires WebView2. Existing Linux adapters are retained but not actively validated. Not an installer or a release.
 
@@ -50,3 +50,5 @@ Windows UI-02: maximized startup, fixed left task/history context, active tool o
 Current owner scope: full tool-only workspace; no history/dashboard UI. Builds paused until owner requests combined Windows build. The workflow is manual-only; dispatch via an authorized environment after workflow availability on the default branch is established.
 
 LAN Speed Test (source only): one-shot TCP client/server with a standalone [Debian Python peer](docs/speed-peer.md). Use only an authorized test LAN; no build or native acceptance yet.
+
+Internal diagnostic report remains enabled in all test previews, including the offline installer, by owner request. Export JSONL manually after exercising the tools; no automatic upload. See the offline preview instructions for report scope and retirement gate.

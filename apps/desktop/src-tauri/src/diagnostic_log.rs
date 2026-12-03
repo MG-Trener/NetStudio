@@ -4,17 +4,22 @@ use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::State;
 const LIMIT: u64 = 2 * 1024 * 1024;
+const CHANNEL: &str = match option_env!("NETSTUDIO_BUILD_CHANNEL") {
+    Some("locked-preview") => "locked-preview",
+    Some("locked-offline-preview") => "locked-offline-preview",
+    _ => "local-preview",
+};
 const BUILD: &str = match option_env!("NETSTUDIO_BUILD_SHA") {
     Some(v) => v,
     None => "local-unknown",
 };
 #[derive(Clone)]
-pub struct LogState(Arc<Mutex<Log>>);
+pub struct LogState(Arc<Mutex<Log>>, Arc<AtomicU64>);
 struct Log {
     dir: PathBuf,
     enabled: bool,
@@ -28,6 +33,8 @@ pub struct Status {
     path: String,
     build: &'static str,
     failed: bool,
+    dropped_events: u64,
+    channel: &'static str,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -186,6 +193,10 @@ fn code(s: &str) -> &'static str {
         "permissions" => "permissions",
         "internal" => "internal",
         "diagnostics_failed" => "diagnostics_failed",
+        "network" => "network",
+        "clock" => "clock",
+        "rate_limit" => "rate_limit",
+        "http_status" => "http_status",
         "invalid_output" => "invalid_output",
         "output_limit" => "output_limit",
         "conversion_failed" => "conversion_failed",
@@ -221,7 +232,7 @@ impl Log {
                 .duration_since(UNIX_EPOCH)
                 .map(|v| v.as_millis() as u64)
                 .unwrap_or(0);
-            let event = serde_json::json!({"utcMs":utc,"session":self.session,"build":BUILD,"version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"command":command,"phase":phase(state),"elapsedMs":elapsed.min(3_600_000),"code":code(err)});
+            let event = serde_json::json!({"utcMs":utc,"session":self.session,"build":BUILD,"channel":CHANNEL,"schema":2,"version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"command":command,"phase":phase(state),"elapsedMs":elapsed.min(3_600_000),"code":code(err)});
             let mut bytes = serde_json::to_vec(&event).map_err(std::io::Error::other)?;
             bytes.push(b'\n');
             if fs::metadata(&path).map(|v| v.len()).unwrap_or(0) + bytes.len() as u64 > LIMIT {
@@ -250,13 +261,16 @@ impl LogState {
             enabled: true,
             session: uuid::Uuid::new_v4().to_string(),
             failed,
-        })));
+        })), Arc::new(AtomicU64::new(0)));
         s.event("application", "start", 0, "none");
         s
     }
     pub fn event(&self, command: &str, state: &str, elapsed: u64, err: &str) {
+        if !allowed(command) { return; }
         if let Ok(mut g) = self.0.try_lock() {
             g.record(command, state, elapsed, err);
+        } else {
+            let _ = self.1.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
         }
     }
 }
@@ -272,6 +286,8 @@ pub fn diagnostic_status(state: State<'_, LogState>) -> Result<Status, ErrorDto>
         path: g.path().to_string_lossy().into_owned(),
         build: BUILD,
         failed: g.failed,
+        dropped_events: state.1.load(Ordering::Relaxed),
+        channel: CHANNEL,
     })
 }
 #[tauri::command]
@@ -282,7 +298,15 @@ pub fn diagnostic_enable(enabled: bool, state: State<'_, LogState>) -> Result<()
 #[tauri::command]
 pub fn diagnostic_report(state: State<'_, LogState>) -> Result<String, ErrorDto> {
     let g = state.0.lock().map_err(|_| ErrorDto::storage())?;
-    let mut report = String::new();
+    // Export metadata is not a regular event. Existing logs may include
+    // earlier sessions/builds. This counter covers current process contention
+    // only; frontend poll coalescing and disk failures are distinct.
+    let mut report = serde_json::json!({
+        "kind":"report_metadata","schema":2,"build":BUILD,"channel":CHANNEL,
+        "session":g.session,"loggingEnabled":g.enabled,"writeFailed":g.failed,
+        "droppedEvents":state.1.load(Ordering::Relaxed)
+    }).to_string();
+    report.push('\n');
     for name in [
         "netstudio-diagnostics.previous.jsonl",
         "netstudio-diagnostics.jsonl",
