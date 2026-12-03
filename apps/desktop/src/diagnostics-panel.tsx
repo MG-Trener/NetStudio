@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {invoke} from './logged-invoke';
+import {ResultTable,Pager} from './ui-common';
 import {errorText} from './ipc';
 import {filterRows,type DiagnosticView,type DiagnosticSnapshot} from './diagnostics-model';
 type Props={ready:boolean;tr:(ru:string,en:string)=>string;initial?:DiagnosticView};
@@ -51,8 +52,8 @@ export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
       {view==='connections'&&<p className="muted">{tr('PID и процесс отображаются при доступных правах. UDP endpoint не равнозначен TCP LISTEN.','PID and process depend on permissions. A UDP endpoint is not a TCP listener.')}</p>}
       {view==='routes'&&<p className="muted">{tr('Linux: основные IPv4/IPv6 таблицы маршрутов (main). Политики маршрутизации не показаны.','Linux: main IPv4/IPv6 routing tables. Policy routing is not shown.')}</p>}
       {view==='neighbors'&&<p className="muted">{tr('ARP сопоставляет IPv4 с MAC-адресом, NDP выполняет аналогичную задачу для IPv6. Это существующий кэш соседей, не сканер. Отсутствие записи не означает отсутствие устройства.','Existing neighbor cache only. A missing entry does not imply that a device is absent.')}</p>}
-      <div className="table-scroll"><table className="diag-table"><thead><tr>{headers[view].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.slice(displayedPage*pageSize,(displayedPage+1)*pageSize).map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value===null||value===''?'—':value}</td>)}</tr>)}</tbody></table>{!rows.length&&<p className="muted">{tr('Нет строк','No rows')}</p>}</div>
-      {lastPage>0&&<div className="diag-pages"><button disabled={displayedPage===0} onClick={()=>setPage(displayedPage-1)}>‹</button><span>{displayedPage+1} / {lastPage+1}</span><button disabled={displayedPage===lastPage} onClick={()=>setPage(displayedPage+1)}>›</button></div>}
+      <ResultTable key={view} tr={tr} label={names[view]} headers={headers[view]} rows={rows.slice(displayedPage*pageSize,(displayedPage+1)*pageSize)}/>
+      {lastPage>0&&<Pager page={displayedPage} count={lastPage+1} onChange={setPage} tr={tr}/>}
     </>:<p className="muted">{tr('Нажмите «Обновить» для получения фактических данных.','Click Refresh to read actual data.')}</p>}
     <p className="muted">{tr('Firewall, DHCP и расширенная диагностика запланированы.','Firewall, DHCP and extended diagnostics are planned.')}</p>
   </section>;
