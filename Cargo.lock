@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "netstudio-application"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "netstudio-core",
  "serde",
@@ -2108,7 +2108,7 @@ dependencies = [
 
 [[package]]
 name = "netstudio-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2116,7 +2116,7 @@ dependencies = [
 
 [[package]]
 name = "netstudio-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "keyring",
@@ -2142,7 +2142,7 @@ dependencies = [
 
 [[package]]
 name = "netstudio-net-helper"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "netstudio-core",
  "netstudio-platform",
@@ -2157,7 +2157,7 @@ dependencies = [
 
 [[package]]
 name = "netstudio-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2168,7 +2168,7 @@ dependencies = [
 
 [[package]]
 name = "netstudio-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "serde",

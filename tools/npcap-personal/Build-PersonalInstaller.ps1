@@ -48,6 +48,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
   cargo metadata --locked --format-version 1 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Cargo lock verification failed.' }
+  pnpm check:version
+  if ($LASTEXITCODE -ne 0) { throw 'Version consistency check failed.' }
   pnpm check:ipc
   if ($LASTEXITCODE -ne 0) { throw 'IPC check failed.' }
   pnpm lint

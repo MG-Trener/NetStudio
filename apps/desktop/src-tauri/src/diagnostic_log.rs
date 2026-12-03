@@ -37,6 +37,7 @@ pub struct Status {
     enabled: bool,
     path: String,
     build: &'static str,
+    version: &'static str,
     failed: bool,
     dropped_events: u64,
     channel: &'static str,
@@ -359,6 +360,7 @@ pub fn diagnostic_status(state: State<'_, LogState>) -> Result<Status, ErrorDto>
         enabled: g.enabled,
         path: g.path().to_string_lossy().into_owned(),
         build: BUILD,
+        version: env!("CARGO_PKG_VERSION"),
         failed: g.failed,
         dropped_events: state.1.load(Ordering::Relaxed),
         channel: channel(),
@@ -421,7 +423,7 @@ pub fn diagnostic_report(state: State<'_, LogState>) -> Result<String, ErrorDto>
         }
     }
     let mut report = serde_json::json!({
-        "kind":"report_metadata","schema":2,"build":BUILD,"channel":channel(),
+        "kind":"report_metadata","schema":2,"build":BUILD,"version":env!("CARGO_PKG_VERSION"),"channel":channel(),
         "session":g.session,"loggingEnabled":g.enabled,"writeFailed":g.failed,
         "droppedEvents":state.1.load(Ordering::Relaxed),
         "exportOmittedRecords":omitted,"exportReadFailed":read_failed

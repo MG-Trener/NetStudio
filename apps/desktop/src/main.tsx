@@ -24,6 +24,7 @@ import {profileApi,type SshProfile} from './ssh-profiles';
 import {LogPanel} from './log-panel';
 import {SpeedPanel} from './speed-panel';
 import {reportFrontend} from './logged-invoke';
+import {APP_VERSION} from './app-version';
 import './style.css';
 window.addEventListener('error',()=>reportFrontend('ui_error'));
 window.addEventListener('unhandledrejection',()=>reportFrontend('unhandled_rejection'));
@@ -169,7 +170,7 @@ function App(){
     }
   }
   return <div className="shell studio-shell">
-    <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>0.1.0 · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={reset} title={tr('Очистить рабочую область','Clear workspace')}>{tr('На главную','Home')}</button></div><div className="top-controls">
+    <header className="studio-top"><div className="brand"><span className="mark">N</span>NetStudio <small>{APP_VERSION} · DEV</small></div><div className="workspace-top"><span>{tr('Рабочее пространство:','Workspace:')}</span><strong>{tr('Локальный проект','Local workspace')}</strong><button onClick={reset} title={tr('Очистить рабочую область','Clear workspace')}>{tr('На главную','Home')}</button></div><div className="top-controls">
       <label>{tr('Язык','Language')} <select disabled={!ready||settingsPending} value={settings.locale} onChange={e=>void changeSettings({...settings,locale:e.target.value as Settings['locale']})}><option value="ru">RU</option><option value="en">EN</option></select></label>
       <label>{tr('Тема','Theme')} <select disabled={!ready||settingsPending} value={settings.theme} onChange={e=>void changeSettings({...settings,theme:e.target.value as Settings['theme']})}><option value="system">{tr('Системная','System')}</option><option value="dark">{tr('Тёмная','Dark')}</option><option value="light">{tr('Светлая','Light')}</option></select></label>
       <button aria-pressed={selected==='logs'} title={toolHelp('logs',settings.locale)} onClick={()=>open('logs')}>{tr('Диагностический отчёт','Diagnostic report')}</button>

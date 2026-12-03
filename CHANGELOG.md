@@ -1,0 +1,20 @@
+# NetStudio changelog
+
+## [0.2.0] — Unreleased
+
+- Personal Npcap integration and initial passive ARP discovery, without automatic capture or changes to network settings.
+- Hide standalone Pktmon, DNS Lookup and IP calculator; retain offline packet analysis and subnet arithmetic.
+- UI audit improvements for navigation, validation, task status, network tools and diagnostic reporting.
+- Owner-approved compact engineering UI visual direction; implementation and visual acceptance ongoing.
+- Synchronize application version across manifests, window header, installer config and diagnostic report. Retain internal diagnostics.
+- No installer, CI or tests executed for this version yet. Do not distribute a personal Npcap package.
+
+## [0.1.0] — Previous test preview
+
+- Windows x64 preview, internal diagnostics, remote manager, network tools and offline installer configuration.
+- Control run 47062379209 passed; installer workflow 47067464781 used commit 141caa7. Owner supplied diagnostics from that installed build.
+- Native privileged changes and full offline/runtime acceptance remain incomplete.
+
+## Version policy
+
+Numeric SemVer: minor for feature groups, patch for corrections after handoff, major for stable incompatible changes. Unreleased versions can accumulate changes. Never reuse a handed-over version for changed sources. Record full source commit, CI run or local packaging provenance, artifact hashes and actual validation in the handoff record. Run check:version before packaging. Version does not replace commit SHA. No automatic build or release.

@@ -1,7 +1,7 @@
 {
   "name": "netstudio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packageManager": "pnpm@10.15.1",
   "scripts": {
     "dev": "pnpm --dir apps/desktop tauri dev",
@@ -11,6 +11,7 @@
     "typecheck": "pnpm --dir apps/desktop typecheck",
     "test": "pnpm --dir apps/desktop test",
     "lint": "pnpm --dir apps/desktop lint",
+    "check:version": "node apps/desktop/scripts/check-version.mjs",
     "check:ipc": "pnpm --dir apps/desktop check:ipc"
   }
 }

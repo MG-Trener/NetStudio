@@ -97,6 +97,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo metadata --locked --format-version 1 | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify application version consistency
+        run: pnpm check:version
       - name: IPC source contract
         if: always() && !cancelled() && steps.dependencies.outcome == 'success'
         run: pnpm check:ipc
@@ -158,6 +160,7 @@ jobs:
             "image_version=$env:ImageVersion"
             "cargo_lock_sha256=$((Get-FileHash -Algorithm SHA256 Cargo.lock).Hash.ToLowerInvariant())"
             "pnpm_lock_sha256=$((Get-FileHash -Algorithm SHA256 pnpm-lock.yaml).Hash.ToLowerInvariant())"
+            "app_version=$((Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version)"
             "build_channel=$env:NETSTUDIO_BUILD_CHANNEL"
             "internal_diagnostics=enabled"
           ) | Set-Content -Encoding ascii target/release/BUILD.txt

@@ -264,3 +264,7 @@ TCP scan shows count of distinct input address tokens and union of port ranges b
 ## Owner scope change — personal Npcap integration (source only)
 
 Hide standalone Pktmon, DNS Lookup, IP calculator navigation. Preserve legacy source, subnet math and offline packet analysis. Added opt-in native Npcap ARP observation on explicitly selected active physical GUID, bounded non-promiscuous read, sender evidence only, no network mutations, no payload logging. Added private local signed-installer packaging script with original graphical installation, no CI upload, no silent free-edition install. Npcap binary itself not committed or executed. No build or native tests; driver ABI, permissions, local packaging and actual capture still unverified. DHCP-based mask evidence and candidate subnet confidence remain pending. Internal diagnostics retained. See docs/npcap-personal.md.
+
+## Versioned previews
+
+0.1.0 previous Windows test preview (installer run 47067464781, commit 141caa7; diagnostic report supplied). 0.2.0 unreleased source target for Npcap and approved design concept; no build requested. Future previews increment version after handoff and record exact source commit, CI run, checks and artifact hash, or local packaging provenance. Version synchronization gate added but not run. See CHANGELOG.md.
