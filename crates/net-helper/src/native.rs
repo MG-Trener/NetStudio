@@ -2,6 +2,7 @@
 //! Do not use until a trusted helper independently verifies live preflight,
 //! permissions, adapter identity, routes/DHCP, and crash/expiry behavior.
 use super::{Cleanup, Trial, LEASE_SECONDS};
+use crate::adapt_watchdog::Dad;
 use windows_sys::{
     core::GUID,
     Win32::{
@@ -13,7 +14,7 @@ use windows_sys::{
             },
             Ndis::NET_LUID_LH,
         },
-        Networking::WinSock::{IpDadStatePreferred, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN},
+        Networking::WinSock::{IpDadStatePreferred, IpDadStateTentative, IpDadStateDuplicate, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN},
     },
 };
 
@@ -110,7 +111,7 @@ pub unsafe fn create_trial(trial: &Trial) -> Result<Receipt, CreateError> {
 }
 
 impl Receipt {
-    pub fn dad_preferred(&self) -> Result<bool, u32> {
+    pub fn dad_state(&self) -> Result<Dad, u32> {
         let mut actual = self.row;
         let status = unsafe { GetUnicastIpAddressEntry(&mut actual) };
         if status != 0 {
@@ -124,8 +125,19 @@ impl Receipt {
         {
             return Err(13);
         }
-        Ok(actual.ValidLifetime > 0 && actual.PreferredLifetime > 0
-            && actual.DadState == IpDadStatePreferred)
+        if actual.ValidLifetime == 0 || actual.PreferredLifetime == 0 {
+            return Ok(Dad::Invalid);
+        }
+        Ok(match actual.DadState {
+            IpDadStatePreferred => Dad::Preferred,
+            IpDadStateTentative => Dad::Tentative,
+            IpDadStateDuplicate => Dad::Duplicate,
+            _ => Dad::Invalid,
+        })
+    }
+
+    pub fn dad_preferred(&self) -> Result<bool, u32> {
+        self.dad_state().map(|state| state == Dad::Preferred)
     }
 
     /// Best-effort identity check; Windows does not offer atomic conditional delete.
