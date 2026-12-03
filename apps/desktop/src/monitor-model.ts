@@ -3,7 +3,8 @@ export type MonitorSnapshot={
   os:string|null;kernel:string|null;uptimeSeconds:number|null;
   cpu:CpuCounters|null;load:[number,number,number]|null;
   memory:{totalKib:number;availableKib:number;swapTotalKib:number;swapFreeKib:number}|null;
-  disks:string[];interfaces:string[];ports:string[];processes:string[];
+  disks:string[];interfaces:string[];ports:string[];processes:string[];memoryProcesses:string[];
+  logicalCpus:{id:number;counters:CpuCounters}[];logicalCpusLimited:boolean;topology:{sockets:number;cores:number;logical:number}|null;
 };
 export function cpuPercent(previous:CpuCounters|null,current:CpuCounters|null):number|null{
   if(!previous||!current||![previous.total,previous.idle,current.total,current.idle].every(Number.isSafeInteger))return null;
@@ -32,4 +33,16 @@ export function diskRow(line:string):DiskRow|null{
   const [sizeKib,usedKib,availableKib,percent]=match.slice(2,6).map(Number);
   if(![sizeKib,usedKib,availableKib,percent].every(Number.isSafeInteger)||sizeKib<=0||percent<0)return null;
   return {device:match[1],sizeKib,usedKib,availableKib,percent,mount:match[6]};
+}
+
+export type ProcessRow={pid:number;lastCpu:number;cpu:number;ram:number;rssKib:number;name:string};
+export function processRow(line:string):ProcessRow|null{
+  const match=line.trim().match(/^(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(.+)$/);
+  if(!match)return null;
+  const [pid,lastCpu,cpu,ram,rssKib]=match.slice(1,6).map(Number);
+  if(![pid,lastCpu,rssKib].every(Number.isSafeInteger)||pid<1||!Number.isFinite(cpu)||!Number.isFinite(ram)||ram>100)return null;
+  return {pid,lastCpu,cpu,ram,rssKib,name:match[6]};
+}
+export function dockerOverlay(row:DiskRow):boolean{
+  return row.device==='overlay'&&/^\/var\/lib\/docker\/overlay2\/[^/]+\/merged\/?$/.test(row.mount);
 }

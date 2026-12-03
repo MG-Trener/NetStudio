@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {cpuPercent,usage,kib,uptime,diskRow} from './monitor-model';
+import {cpuPercent,usage,kib,uptime,diskRow,processRow,dockerOverlay} from './monitor-model';
 describe('Debian monitor calculations',()=>{
   it('calculates CPU utilization between consecutive samples',()=>{
     expect(cpuPercent({total:100,idle:70},{total:200,idle:130})).toBe(40);
@@ -19,4 +19,10 @@ describe('Debian monitor calculations',()=>{
     expect(diskRow('Filesystem 1024-blocks Used Available Capacity Mounted on')).toBeNull();
     expect(diskRow('/dev/sda1 0 0 0 0% /')).toBeNull();
   });
+});
+it('parses process RSS and last CPU without clamping multi-thread CPU',()=>{
+  expect(processRow('42 3 180.5 2.1 4096 postgres')).toEqual({pid:42,lastCpu:3,cpu:180.5,ram:2.1,rssKib:4096,name:'postgres'});
+  expect(processRow('42 3 180.5 101 4096 test')).toBeNull();
+  expect(dockerOverlay(diskRow('overlay 1000 600 400 60% /var/lib/docker/overlay2/abc/merged')!)).toBe(true);
+  expect(dockerOverlay(diskRow('overlay 1000 600 400 60% /')!)).toBe(false);
 });

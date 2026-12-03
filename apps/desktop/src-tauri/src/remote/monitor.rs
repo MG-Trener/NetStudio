@@ -8,7 +8,7 @@ use std::{
 };
 use tauri::State;
 
-const MAX_OUTPUT: usize = 64 * 1024;
+const MAX_OUTPUT: usize = 128 * 1024;
 const DEADLINE: Duration = Duration::from_secs(18);
 // Fixed script only. No client input, sudo, shell interpolation of file contents,
 // configuration writes, process arguments, listening on sockets or agent install.
@@ -34,7 +34,13 @@ timeout 3s ip -brief address show 2>/dev/null | head -n 65
 printf "%s\n" "@NETSTUDIO:ports"
 timeout 3s ss -H -lntu 2>/dev/null | head -n 101
 printf "%s\n" "@NETSTUDIO:processes"
-timeout 3s ps -eo pid,pcpu,pmem,comm --sort=-pcpu 2>/dev/null | head -n 21
+timeout 3s ps -eo pid=,psr=,pcpu=,pmem=,rss=,comm= --sort=-pcpu 2>/dev/null | head -n 20
+printf "%s\n" "@NETSTUDIO:memory_processes"
+timeout 3s ps -eo pid=,psr=,pcpu=,pmem=,rss=,comm= --sort=-rss 2>/dev/null | head -n 20
+printf "%s\n" "@NETSTUDIO:logical_cpus"
+grep -E "^cpu[0-9]+ " /proc/stat 2>/dev/null | head -n 257
+printf "%s\n" "@NETSTUDIO:topology"
+timeout 3s lscpu -p=CPU,CORE,SOCKET 2>/dev/null | head -n 1025
 printf "%s\n" "@NETSTUDIO:end"
 '"#;
 
@@ -64,8 +70,23 @@ pub struct Snapshot {
     interfaces: Vec<String>,
     ports: Vec<String>,
     processes: Vec<String>,
+    memory_processes: Vec<String>,
+    logical_cpus: Vec<LogicalCpu>,
+    logical_cpus_limited: bool,
+    topology: Option<Topology>,
 }
-const SECTIONS: [&str; 11] = [
+#[derive(Serialize)]
+struct LogicalCpu {
+    id: u32,
+    counters: Cpu,
+}
+#[derive(Serialize)]
+struct Topology {
+    sockets: usize,
+    cores: usize,
+    logical: usize,
+}
+const SECTIONS: [&str; 14] = [
     "os",
     "kernel",
     "uptime",
@@ -76,6 +97,9 @@ const SECTIONS: [&str; 11] = [
     "interfaces",
     "ports",
     "processes",
+    "memory_processes",
+    "logical_cpus",
+    "topology",
     "end",
 ];
 
@@ -84,6 +108,9 @@ fn cpu(line: &str) -> Option<Cpu> {
     if fields.next()? != "cpu" {
         return None;
     }
+    cpu_counters(fields)
+}
+fn cpu_counters<'a>(fields: impl Iterator<Item = &'a str>) -> Option<Cpu> {
     // user, nice, system, idle, iowait, irq, softirq, steal.
     // guest counters are already included in user/nice.
     let values: Vec<u64> = fields
@@ -99,6 +126,44 @@ fn cpu(line: &str) -> Option<Cpu> {
         .try_fold(0u64, |sum, &value| sum.checked_add(value))?;
     let idle = values[3].checked_add(values[4])?;
     Some(Cpu { total, idle })
+}
+fn logical_cpus(lines: &[&str]) -> Vec<LogicalCpu> {
+    let mut result = Vec::new();
+    for line in lines.iter().take(256) {
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next().and_then(|label| label.strip_prefix("cpu")).and_then(|id| id.parse::<u32>().ok()) else {
+            continue;
+        };
+        if let Some(counters) = cpu_counters(fields) {
+            if !result.iter().any(|row: &LogicalCpu| row.id == id) {
+                result.push(LogicalCpu { id, counters });
+            }
+        }
+    }
+    result.sort_by_key(|row| row.id);
+    result
+}
+fn topology(lines: &[&str], logical: &[LogicalCpu]) -> Option<Topology> {
+    use std::collections::HashSet;
+    if lines.len() >= 1025 || logical.is_empty() {
+        return None;
+    }
+    let mut ids = HashSet::new();
+    let mut cores = HashSet::new();
+    let mut sockets = HashSet::new();
+    for line in lines.iter().filter(|line| !line.starts_with('#') && !line.is_empty()) {
+        let values = line.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>, _>>().ok()?;
+        let [id, core, socket] = values.as_slice() else { return None; };
+        if !ids.insert(*id) {
+            return None;
+        }
+        cores.insert((*socket, *core));
+        sockets.insert(*socket);
+    }
+    if ids.len() != logical.len() || logical.iter().any(|row| !ids.contains(&row.id)) {
+        return None;
+    }
+    Some(Topology { sockets: sockets.len(), cores: cores.len(), logical: ids.len() })
 }
 fn memory(lines: &[&str]) -> Option<Memory> {
     fn value(lines: &[&str], key: &str) -> Option<u64> {
@@ -174,6 +239,9 @@ fn parse(raw: &[u8]) -> Result<Snapshot, ErrorDto> {
             number(load_fields.next()?)?,
         ])
     })();
+    let logical = logical_cpus(&sections[11]);
+    let logical_cpus_limited = sections[11].len() > 256 || logical.len() != sections[11].len();
+    let topology = if logical_cpus_limited { None } else { topology(&sections[12], &logical) };
     Ok(Snapshot {
         os,
         kernel,
@@ -184,7 +252,11 @@ fn parse(raw: &[u8]) -> Result<Snapshot, ErrorDto> {
         disks: rows(&sections[6], 65),
         interfaces: rows(&sections[7], 65),
         ports: rows(&sections[8], 101),
-        processes: rows(&sections[9], 21),
+        processes: rows(&sections[9], 20),
+        memory_processes: rows(&sections[10], 20),
+        logical_cpus: logical,
+        logical_cpus_limited,
+        topology,
     })
 }
 
@@ -212,7 +284,7 @@ fn collect(session: &Session) -> Result<Snapshot, ErrorDto> {
             break;
         }
         if data.len() + n > MAX_OUTPUT {
-            return Err(error("output_limit", "Monitor output exceeds 64 KiB"));
+            return Err(error("output_limit", "Monitor output exceeds 128 KiB"));
         }
         data.extend_from_slice(&buffer[..n]);
     }
@@ -264,6 +336,15 @@ mod tests {
         );
         assert!(cpu("cpu 1 2").is_none());
         assert!(cpu("cpu 18446744073709551615 1 0 0 0 0 0 0").is_none());
+    }
+    #[test]
+    fn logical_counters_and_topology_require_matching_ids() {
+        let rows = logical_cpus(&["cpu2 10 2 3 40 5 1 2 3", "cpu0 10 2 3 40 5 1 2 3"]);
+        assert_eq!(rows[0].id, 0);
+        let t = topology(&["# comment", "0,0,0", "2,0,0"], &rows).unwrap();
+        assert_eq!((t.sockets, t.cores, t.logical), (1, 1, 2));
+        assert!(topology(&["0,0,0", "1,0,0"], &rows).is_none());
+        assert!(topology(&["0,0,0", "0,0,0"], &rows).is_none());
     }
     #[test]
     fn parses_memory_and_refuses_impossible_values() {

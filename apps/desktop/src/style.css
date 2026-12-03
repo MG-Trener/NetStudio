@@ -217,3 +217,13 @@
 .remote-panel.terminal-mode>p{margin:2px 0;flex-shrink:0}
 .file-pane.drop-target{outline:2px dashed var(--accent);outline-offset:-2px;background:var(--ui-surface)}
 .file-pane tr[draggable=true]{cursor:grab}
+
+/* SSH monitoring: compact tables instead of repeated capacity cards. */
+.monitor-core-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:6px;margin:8px 0}
+.monitor-core{display:grid;grid-template-columns:1fr auto;gap:4px;padding:7px;border:1px solid var(--line);border-radius:4px;background:var(--bg);font-variant-numeric:tabular-nums}
+.monitor-core progress{grid-column:1/-1;height:8px}
+.monitor-disk-table td{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.monitor-disk-table td:nth-child(n+3){white-space:nowrap}
+.disk-use{display:flex;align-items:center;gap:8px;min-width:100px}
+.disk-use progress{min-width:52px;flex:1;height:9px}
+.service-context{min-width:180px}
