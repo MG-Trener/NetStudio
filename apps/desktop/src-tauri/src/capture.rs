@@ -79,7 +79,7 @@ pub fn capture_import_begin(size: usize, state: State<'_, CaptureState>) -> Resu
     let id = uuid::Uuid::new_v4().to_string();
     *slot = Some(Import { id: id.clone(), last_activity: Instant::now(), reader, permit });
     drop(slot);
-    tauri::async_runtime::spawn(expire_import(Arc::downgrade(&state.2), id.clone()));
+    drop(tauri::async_runtime::spawn(expire_import(Arc::downgrade(&state.2), id.clone())));
     Ok(id)
 }
 
