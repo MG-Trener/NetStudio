@@ -1,7 +1,7 @@
 //! Separate process prototype: no live backend wired to command line.
-use netstudio_net_helper::{Cleanup, Supervisor, Trial, TrialBackend};
+use netstudio_net_helper::{firewall_protocol, Cleanup, Supervisor, Trial, TrialBackend};
 use std::{
-    io::{self, BufRead, Write},
+    io::{self, BufRead, Read, Write},
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -18,9 +18,13 @@ impl TrialBackend for Simulation {
 }
 
 fn main() {
-    // Exact fixed option; never deserialize a user-supplied mutation request.
-    if std::env::args().skip(1).collect::<Vec<_>>() != ["--simulate"] {
-        eprintln!("NetStudio helper prototype: --simulate only; no live network changes");
+    // Fixed validation mode only; it cannot reach any OS or journal backend.
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    if args.len() == 1 && args[0] == "--firewall-validate" {
+        std::process::exit(validate_firewall_frame());
+    }
+    if args.len() != 1 || args[0] != "--simulate" {
+        eprintln!("NetStudio helper prototype: --simulate or --firewall-validate only; no live network changes");
         std::process::exit(2);
     }
     let trial = Trial {
@@ -56,4 +60,29 @@ fn main() {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
+}
+
+// EOF-delimited one-frame validation harness. Bound input, time and output;
+// no command execution, no approval, no durable state, no privilege request.
+fn validate_firewall_frame() -> i32 {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut input = Vec::new();
+        let read = io::stdin().lock()
+            .take((firewall_protocol::MAX_FRAME + 1) as u64)
+            .read_to_end(&mut input);
+        let _ = tx.send(read.ok().map(|_| input));
+    });
+    let result = rx.recv_timeout(Duration::from_secs(5));
+    let reply = match result {
+        Ok(Some(bytes)) => firewall_protocol::validate_frame(&bytes),
+        _ => firewall_protocol::ValidationReply::refused(),
+    };
+    let success = reply.valid;
+    if let Ok(json) = serde_json::to_string(&reply) {
+        println!("{json}");
+    } else {
+        return 2;
+    }
+    if success { 0 } else { 2 }
 }
