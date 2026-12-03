@@ -3,9 +3,12 @@ import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {TcpStreamPanel} from './tcp-stream-panel';
 import {hexRows,tcpFlags,type CapturePacket,type CaptureSummary,type CapturePage,type TcpStream} from './capture-model';
-const MAX_BYTES=8*1024*1024;
+const MAX_ETL_BYTES=8*1024*1024;
+const MAX_CAPTURE_BYTES=256*1024*1024;
+const CHUNK_BYTES=256*1024;
+type ImportProgress={id:string;received:number;parsed:number;packets:number;limited:boolean};
 type Props={ready:boolean;tr:(ru:string,en:string)=>string};
-function readFile(file:File):Promise<string>{
+function readFile(file:Blob):Promise<string>{
   return new Promise((resolve,reject)=>{
     const reader=new FileReader();
     reader.onerror=()=>reject(new Error('File read failed'));
@@ -22,6 +25,10 @@ function readFile(file:File):Promise<string>{
 export function CapturePanel({ready,tr}:Props){
   const input=useRef<HTMLInputElement|null>(null);
   const running=useRef(false);
+  const cancelImport=useRef(false);
+  const [importProgress,setImportProgress]=useState<ImportProgress|null>(null);
+  const [importPhase,setImportPhase]=useState<'reading'|'finishing'|null>(null);
+  const [importNotice,setImportNotice]=useState('');
   const [file,setFile]=useState<File|null>(null);
   const [etlMode,setEtlMode]=useState<'packets'|'drops'>('packets');
   const [component,setComponent]=useState('');
@@ -38,7 +45,7 @@ export function CapturePanel({ready,tr}:Props){
   const [protocol,setProtocol]=useState('');
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
-  function resetView(){setCapture(null);setResultPage(null);setPacketNumber(null);setStreamDetail(null);setSelected(null);setSelectedStream(null);}
+  function resetView(){setImportProgress(null);setImportNotice('');setCapture(null);setResultPage(null);setPacketNumber(null);setStreamDetail(null);setSelected(null);setSelectedStream(null);}
   async function release(){
     await invoke('capture_clear');resetView();
   }
@@ -61,11 +68,44 @@ export function CapturePanel({ready,tr}:Props){
   const componentValid=!component||(/^\d+$/.test(component)&&Number(component)>=1&&Number(component)<=4294967295);
   async function parse(){
     if(!ready||!file||running.current||(isEtl&&!componentValid))return;
-    if(file.size>MAX_BYTES){setError(tr('Файл больше 8 МиБ.','File exceeds 8 MiB.'));return;}
-    running.current=true;setPending(true);setError('');setCleanupWarning(false);resetView();setPage(0);setQuery('');setProtocol('');
-    try{await release();const data=await readFile(file);if(isEtl){const result=await invoke<{capture:CaptureSummary;cleanupWarning:boolean}>('capture_convert_etl',{data,mode:etlMode,componentId:component?Number(component):null});setCapture(result.capture);setCleanupWarning(result.cleanupWarning);}else{setCapture(await invoke<CaptureSummary>('capture_parse',{data}));}}
-    catch(e){setError(errorText(e));}
-    finally{running.current=false;setPending(false);}
+    const limit=isEtl?MAX_ETL_BYTES:MAX_CAPTURE_BYTES;
+    if(file.size>limit||file.size<4){setError(isEtl?tr('ETL: допустимо от 4 байт до 8 МиБ.','ETL: 4 bytes to 8 MiB allowed.'):tr('PCAP/PCAPNG: допустимо от 4 байт до 256 МиБ.','PCAP/PCAPNG: 4 bytes to 256 MiB allowed.'));return;}
+    running.current=true;cancelImport.current=false;setPending(true);setError('');setCleanupWarning(false);resetView();setPage(0);setQuery('');setProtocol('');
+    let importId:string|null=null;
+    try{
+      await release();
+      if(isEtl){
+        const data=await readFile(file);
+        const result=await invoke<{capture:CaptureSummary;cleanupWarning:boolean}>('capture_convert_etl',{data,mode:etlMode,componentId:component?Number(component):null});
+        setCapture(result.capture);setCleanupWarning(result.cleanupWarning);
+      }else{
+        setImportPhase('reading');
+        importId=await invoke<string>('capture_import_begin',{size:file.size});
+        let offset=0;
+        while(offset<file.size&&!cancelImport.current){
+          const end=Math.min(file.size,offset+CHUNK_BYTES);
+          const data=await readFile(file.slice(offset,end));
+          if(cancelImport.current)break;
+          const value:ImportProgress=await invoke<ImportProgress>('capture_import_append',{id:importId,offset,data});
+          if(value.id!==importId||value.received!==end)throw new Error(tr('Нарушена последовательность импорта.','Capture import sequence mismatch.'));
+          setImportProgress(value);
+          offset=value.received;
+          if(value.limited)break;
+        }
+        if(cancelImport.current){
+          await invoke('capture_import_abort',{id:importId});
+          importId=null;setImportNotice(tr('Импорт отменён. Частичные данные удалены из рабочего кэша.','Import cancelled. Partial data removed from the working cache.'));
+          setImportProgress(null);
+        }else{
+          setImportPhase('finishing');
+          setCapture(await invoke<CaptureSummary>('capture_import_finish',{id:importId}));
+          importId=null;
+        }
+      }
+    }catch(e){
+      setError(errorText(e));
+      if(importId){try{await invoke('capture_import_abort',{id:importId});}catch{setImportNotice(tr('Не удалось подтвердить очистку. Закройте файл перед повтором.','Cleanup not confirmed. Close the file before retrying.'));}}
+    }finally{running.current=false;setImportPhase(null);setPending(false);}
   }
   const captureId=capture?.id;
   useEffect(()=>{
@@ -106,16 +146,23 @@ export function CapturePanel({ready,tr}:Props){
     <h3>{tr('Анализ сохранённого захвата','Offline capture analysis')}</h3>
     <p className="muted">{tr('Откройте локальный PCAP, PCAPNG или ETL Pktmon, на анализ которого у вас есть разрешение. Данные не отправляются в сеть и не сохраняются в журнале NetStudio.','Open a local PCAP, PCAPNG or Pktmon ETL that you are authorized to analyze. Data is not sent over the network or stored in the NetStudio log.')}</p>
     <div className="form-row">
-      <label>{tr('Файл захвата (до 8 МиБ)','Capture file (up to 8 MiB)')}<input ref={input} type="file" accept=".pcap,.pcapng,.cap,.etl" disabled={pending} onChange={e=>void chooseFile(e.target.files?.[0]??null)}/></label>
+      <label>{tr('Файл PCAP/PCAPNG (до 256 МиБ), ETL (до 8 МиБ)','PCAP/PCAPNG (up to 256 MiB), ETL (up to 8 MiB)')}<input ref={input} type="file" accept=".pcap,.pcapng,.cap,.etl" disabled={pending} onChange={e=>void chooseFile(e.target.files?.[0]??null)}/></label>
       <button className="primary" disabled={!ready||!file||pending||(isEtl&&!componentValid)} onClick={()=>void parse()}>{pending?tr('Обработка…','Processing…'):isEtl?tr('Преобразовать и открыть','Convert and open'):tr('Открыть захват','Open capture')}</button>
       <button disabled={pending||(!file&&!capture)} onClick={()=>void clear()}>{tr('Закрыть файл','Close file')}</button>
     </div>
     {isEtl&&<><div className="form-row"><label>{tr('Режим конвертации','Conversion mode')}<select value={etlMode} disabled={pending} onChange={e=>{setEtlMode(e.target.value as 'packets'|'drops');}}><option value="packets">{tr('Обычные пакеты (без потерь)','Regular packets (excluding drops)')}</option><option value="drops">{tr('Только отброшенные пакеты','Dropped packets only')}</option></select></label><label>{tr('ID компонента (необязательно)','Component ID (optional)')}<input value={component} maxLength={10} inputMode="numeric" disabled={pending} onChange={e=>{setComponent(e.target.value);}}/></label></div><p className="muted">{tr('ETL и результат ограничены 8 МиБ. Исходный файл не меняется. PCAPNG не сохраняет все метаданные Pktmon о потерях и прохождении сетевого стека. Временные копии удаляются после обработки при возможности.','ETL and output are limited to 8 MiB. Original file is unchanged. PCAPNG does not preserve all Pktmon drop and network-stack metadata. Temporary copies are removed after processing when possible.')}</p></>}
+    {importPhase&&<div className="adapt-section" role="status">
+      <strong>{importPhase==='reading'?tr('Потоковое чтение захвата','Streaming capture import'):tr('Финальная реконструкция TCP','Final TCP reconstruction')}</strong>
+      <progress max={file?.size??1} value={importProgress?.received??0}/>
+      <p>{tr('Получено','Received')}: {((importProgress?.received??0)/1048576).toFixed(1)} / {((file?.size??0)/1048576).toFixed(1)} {tr('МиБ','MiB')} · {tr('Пакетов разобрано','Packets parsed')}: {importProgress?.packets??0}</p>
+      {importPhase==='reading'&&<button disabled={cancelImport.current} onClick={()=>{cancelImport.current=true;setImportNotice(tr('Остановка после текущего блока…','Stopping after current chunk…'));}}>{tr('Отменить импорт','Cancel import')}</button>}
+    </div>}
+    {importNotice&&<p className="muted" role="status">{importNotice}</p>}
     {cleanupWarning&&<p className="error" role="alert">{tr('Не удалось подтвердить удаление временных файлов capture-convert-* в каталоге данных NetStudio. Проверьте вручную.','Temporary capture-convert-* cleanup in NetStudio app data was not confirmed. Inspect manually.')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {capture&&<>
       <p><strong>{capture.format}</strong> · {tr('Пакетов','Packets')}: {capture.packetCount} · {tr('Разобрано байт','Bytes parsed')}: {capture.parsedBytes} / {capture.fileBytes}</p>
-      {capture.limited&&<p className="error" role="status">{tr('Достигнут лимит анализа. Остаток файла не проверен.','Analysis limit reached. Remaining file data was not validated.')}</p>}
+      {capture.limited&&<p className="error" role="status">{tr('Достигнут лимит анализа (50 000 пакетов или 200 000 записей для потокового импорта). Остаток файла не проверен.','Analysis limit reached (50,000 packets or 200,000 records for streaming import). Remaining file data was not validated.')}</p>}
       {capture.skippedPacketBlocks>0&&<p className="muted">{tr('Пропущено устаревших блоков пакетов','Obsolete packet blocks skipped')}: {capture.skippedPacketBlocks}</p>}
       <div className="form-row">
         <label>{tr('Протокол','Protocol')}<select value={protocol} onChange={e=>{setProtocol(e.target.value);setPage(0);setPacketNumber(null);setSelected(null);setResultPage(null);}}><option value="">{tr('Все','All')}</option>{protocols.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
