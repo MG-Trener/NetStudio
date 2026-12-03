@@ -1,4 +1,5 @@
 import { invoke } from './logged-invoke';
+import {describeError} from './error-messages';
 
 export type Settings = {locale:'ru'|'en';theme:'system'|'light'|'dark'};
 export type Capability = {os:string;arch:string;tcpConnect:boolean;capture:string;privilegedChanges:string};
@@ -20,6 +21,5 @@ export const api = {
   saveSettings:(settings:Settings)=>invoke<void>('settings_update',{settings}),
 };
 export function errorText(error:unknown):string {
-  if(typeof error==='object' && error!==null && 'message' in error && typeof error.message==='string') return error.message;
-  return typeof error==='string'?error:'IPC error';
+  return describeError(error,typeof document==='undefined'?'en':document.documentElement.lang||'ru');
 }
