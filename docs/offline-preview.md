@@ -16,10 +16,12 @@ The CI artifact is a development preview, not a signed or accepted release. It i
 
 ## Internal diagnostics — retain during testing
 
-Owner decision 2026-12-03: keep the **Diagnostic report** button and logger in every test preview (binary and installer). It is separate from ordinary System Diagnostics / Netstat. Logger is enabled at startup; user can disable per session. After exercising the program, open Diagnostic report → Generate report → Download JSONL. Review locally and manually attach NetStudio-diagnostics.jsonl for analysis. Alternatively attach the two rotated files from the displayed log directory if export fails. No background upload.
+Owner decision 2026-12-03: keep the **Diagnostic report** button and logger in every test preview (binary and installer). It is separate from ordinary System Diagnostics / Netstat. Logger is enabled at startup; user can disable per session. After exercising the program, open Diagnostic report → Generate report → Download JSONL. Review locally and manually attach NetStudio-diagnostics.jsonl for analysis. If export fails, review raw files locally before any sharing; raw files are not sanitized exports. No background upload.
 
 Report metadata schema 2 includes source commit, build channel, process session, logging enabled, disk write failure and contention-drop count. Events contain bounded allowlisted command, phase, category, elapsed time, UTC time, build, OS/arch and random session. Rotation retains up to two nominal 2 MiB logs. No IPC args/replies, hostnames/IPs, credentials, paths, raw packets, file content or patient data are intentionally recorded. Polls coalesce by command, asynchronous delivery may fail, lock contention may skip events, rotation discards older data, and abrupt crashes can lose buffered events. A successful IPC response is not native acceptance. Report metadata is for current process; older events may be from previous builds. Review before sharing.
 
 Keep logger until owner expressly requests removal. Future release gate: remove internal diagnostics UI, logger invocation wrapper/events, IPC and startup/panic/exit hooks together; decide whether existing files should be retained or explicitly deleted, and verify no collection/export remains. Do not remove System Diagnostics. No removal implemented now.
 
 References: https://v2.tauri.app/distribute/windows-installer/ ; https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution .
+
+Stage 1.17a: export reconstructs allowlisted events, counts omitted records and marks read failures; review report metadata and do not share raw files without inspection. No test execution.

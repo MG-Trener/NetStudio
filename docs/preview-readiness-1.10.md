@@ -16,12 +16,12 @@ All native checks below are NOT RUN on the current source. “Source” means an
 | R06 SSH | Password/key auth, pinned host, vault profiles, multiple tabs and dedicated PTY | Verify real authentication, key formats, concurrent tabs and cleanup |
 | R07 SFTP | Integrated into Remote Manager | Verify real Debian 11–13 interoperability and filesystem semantics |
 | R08 IP calculator | IPv4/IPv6, split, membership, compare | Verify boundary cases and copy |
-| R09 WHOIS / RDAP | RDAP, cache, special-use and .kz HTTPS fallback | Classic port-43 WHOIS and manual import absent; live registry acceptance pending |
+| R09 WHOIS / RDAP | RDAP, cache, special-use and .kz HTTPS fallback | Classic TCP/43 and manual import added in source; live registry acceptance pending |
 | R10 Speed Test | One-shot LAN TCP client/server, upload/download | Source only; standalone Debian Python peer added; UDP, external and native acceptance pending |
 | R11 Netstat | Integrated diagnostics, interfaces, sockets, routes, neighbors | Verify native output and partial visibility |
 | R12 Pktmon | Read-only inventory, offline PCAP/PCAPNG, bounded ETL conversion and TCP/HL7/ASTM analysis | Live capture, ownership and privileged cleanup absent |
 | R13 Stack | Rust/Tauri 2/React/Tokio/SQLite source | Locks and exact toolchains missing; compile/lint/tests pending |
-| R14 Offline / platform | Bundled UI, Windows-first | Offline installer absent; clean Windows runtime and dependency independence unverified; Linux desktop deferred |
+| R14 Offline / platform | Bundled UI, Windows-first | Offline NSIS configuration added; no artifact or clean Windows acceptance; Linux desktop deferred |
 | R15 Workspace | Single selected tool, empty startup, localized navigation | Planned API/Protocol/Network Monitor/Database Studio are placeholders; Debian remote monitoring exists separately |
 
 ## Release gates, in order
@@ -56,3 +56,7 @@ R10/NM-02 first slice: explicit one-shot client/server inside NetStudio, RFC1918
 ## Stage 1.11b — standalone Debian Speed Test peer (source only)
 
 Added tools/speed-peer/speed_peer.py (Python 3.9+ standard library, no new app dependency), explicit private/loopback IPv4 bind and allowed peer, port >=1024, --authorize, one-time UUID, one connection, 60 s absolute deadline and 5 s header/ACK limit, 64 KiB streaming and NST1 8/32/128 MiB upload/download receipt compatibility. No root, daemon, install, firewall changes or automatic SSH execution. Code/receipt not encrypted or authenticated; trusted lab only, no production LIS load without separate approval. Documentation docs/speed-peer.md and matching Rust/Python synthetic header fixture, Python validation/socket-pair tests authored, NOT run. Debian 11–13 and Windows interoperability, timing accuracy and cancellation require authorized acceptance. No build, tests, CI or live network operations.
+
+## Stage 1.17a — source preflight: scanner registration and diagnostic export
+
+Source review of 5cdd63a. Scanner now spawns its owning worker before the first await after registration; initial save failure marks the exact job failed, and a dropped initial acknowledgement cancels before probes and finalizes via existing worker. No guarantee against a reply lost after acknowledgement or process kill. Diagnostic export reconstructs allowlisted typed records, omits malformed/foreign/truncated rows, reports exportOmittedRecords/exportReadFailed, bounds input and output; refuse link/reparse metadata on log path and ancestors, best-effort only (no protection against concurrent path replacement/hardlinks). Raw report files are not a safe substitute for reviewed export. Fixed build-channel string match in const context by runtime match; build.rs observes channel changes. Existing logging retained, no automatic upload. Synthetic redaction fixture added, NOT run. Updated consolidated acceptance scope; reviewed lockfiles and pinned toolchain still absent, rustfmt/clippy/compile/runtime gates outstanding. No build, test, CI, network probe or merge. This is a focused source review, not comprehensive acceptance.

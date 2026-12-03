@@ -9,11 +9,13 @@ use std::{
 };
 use tauri::State;
 const LIMIT: u64 = 2 * 1024 * 1024;
-const CHANNEL: &str = match option_env!("NETSTUDIO_BUILD_CHANNEL") {
-    Some("locked-preview") => "locked-preview",
-    Some("locked-offline-preview") => "locked-offline-preview",
-    _ => "local-preview",
-};
+fn channel() -> &'static str {
+    match option_env!("NETSTUDIO_BUILD_CHANNEL") {
+        Some("locked-preview") => "locked-preview",
+        Some("locked-offline-preview") => "locked-offline-preview",
+        _ => "local-preview",
+    }
+}
 const BUILD: &str = match option_env!("NETSTUDIO_BUILD_SHA") {
     Some(v) => v,
     None => "local-unknown",
@@ -218,6 +220,44 @@ fn code(s: &str) -> &'static str {
         _ => "other",
     }
 }
+// Reconstruct an allowlisted event from disk instead of exporting raw
+// text. Invalid/truncated/foreign records are omitted and counted.
+fn safe_build(value: &str) -> bool {
+    value == "local-unknown" || (value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+fn safe_event(line: &str) -> Option<serde_json::Value> {
+    if line.len() > 2048 { return None; }
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    let command = v["command"].as_str()?;
+    let build = v["build"].as_str()?;
+    let session = uuid::Uuid::parse_str(v["session"].as_str()?).ok()?;
+    let version = v["version"].as_str()?;
+    if !allowed(command) || !safe_build(build) || session.is_nil()
+        || version.is_empty() || version.len() > 32
+        || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.') { return None; }
+    let os = match v["os"].as_str()? { "windows" => "windows", "linux" => "linux", _ => "other" };
+    let arch = match v["arch"].as_str()? { "x86_64" => "x86_64", "aarch64" => "aarch64", _ => "other" };
+    let channel = match v["channel"].as_str() {
+        Some("locked-preview") => "locked-preview",
+        Some("locked-offline-preview") => "locked-offline-preview",
+        _ => "local-preview",
+    };
+    Some(serde_json::json!({
+        "schema":2,"utcMs":v["utcMs"].as_u64()?,"session":session,"build":build,
+        "version":version,"channel":channel,"os":os,"arch":arch,"command":command,
+        "phase":phase(v["phase"].as_str()?),"elapsedMs":v["elapsedMs"].as_u64()?.min(3_600_000),
+        "code":code(v["code"].as_str()?)
+    }))
+}
+
+fn regular_log(path: &std::path::Path) -> std::io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && !crate::local_files::is_link(&m) => Ok(true),
+        Ok(_) => Err(std::io::Error::other("Unexpected log file type")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
 impl Log {
     fn path(&self) -> PathBuf {
         self.dir.join("netstudio-diagnostics.jsonl")
@@ -227,17 +267,19 @@ impl Log {
             return;
         }
         let result = (|| -> std::io::Result<()> {
+            crate::local_files::existing(&self.dir).map_err(|_| std::io::Error::other("Invalid log directory"))?;
             let path = self.path();
+            regular_log(&path)?;
             let utc = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|v| v.as_millis() as u64)
                 .unwrap_or(0);
-            let event = serde_json::json!({"utcMs":utc,"session":self.session,"build":BUILD,"channel":CHANNEL,"schema":2,"version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"command":command,"phase":phase(state),"elapsedMs":elapsed.min(3_600_000),"code":code(err)});
+            let event = serde_json::json!({"utcMs":utc,"session":self.session,"build":BUILD,"channel":channel(),"schema":2,"version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"command":command,"phase":phase(state),"elapsedMs":elapsed.min(3_600_000),"code":code(err)});
             let mut bytes = serde_json::to_vec(&event).map_err(std::io::Error::other)?;
             bytes.push(b'\n');
             if fs::metadata(&path).map(|v| v.len()).unwrap_or(0) + bytes.len() as u64 > LIMIT {
                 let previous = self.dir.join("netstudio-diagnostics.previous.jsonl");
-                if previous.exists() {
+                if regular_log(&previous)? {
                     fs::remove_file(&previous)?;
                 }
                 fs::rename(&path, previous)?;
@@ -287,7 +329,7 @@ pub fn diagnostic_status(state: State<'_, LogState>) -> Result<Status, ErrorDto>
         build: BUILD,
         failed: g.failed,
         dropped_events: state.1.load(Ordering::Relaxed),
-        channel: CHANNEL,
+        channel: channel(),
     })
 }
 #[tauri::command]
@@ -298,39 +340,56 @@ pub fn diagnostic_enable(enabled: bool, state: State<'_, LogState>) -> Result<()
 #[tauri::command]
 pub fn diagnostic_report(state: State<'_, LogState>) -> Result<String, ErrorDto> {
     let g = state.0.lock().map_err(|_| ErrorDto::storage())?;
-    // Export metadata is not a regular event. Existing logs may include
-    // earlier sessions/builds. This counter covers current process contention
-    // only; frontend poll coalescing and disk failures are distinct.
-    let mut report = serde_json::json!({
-        "kind":"report_metadata","schema":2,"build":BUILD,"channel":CHANNEL,
-        "session":g.session,"loggingEnabled":g.enabled,"writeFailed":g.failed,
-        "droppedEvents":state.1.load(Ordering::Relaxed)
-    }).to_string();
-    report.push('\n');
-    for name in [
-        "netstudio-diagnostics.previous.jsonl",
-        "netstudio-diagnostics.jsonl",
-    ] {
-        match fs::File::open(g.dir.join(name)) {
-            Ok(file) => {
-                file.take(LIMIT)
-                    .read_to_string(&mut report)
-                    .map_err(|_| ErrorDto::storage())?;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(ErrorDto::storage()),
+    crate::local_files::existing(&g.dir)?;
+    let mut events = String::new();
+    let mut omitted = 0u64;
+    let mut read_failed = false;
+    for name in ["netstudio-diagnostics.previous.jsonl", "netstudio-diagnostics.jsonl"] {
+        let path = g.dir.join(name);
+        match regular_log(&path) {
+            Ok(false) => continue,
+            Err(_) => { read_failed = true; continue; }
+            Ok(true) => {}
+        }
+        let mut bytes = Vec::new();
+        if fs::File::open(&path).and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes)).is_err() {
+            read_failed = true; continue;
+        }
+        if bytes.len() as u64 > LIMIT { read_failed = true; bytes.truncate(LIMIT as usize); }
+        for line in bytes.split_inclusive(|b| *b == b'\n') {
+            let event = if line.ends_with(b"\n") {
+                std::str::from_utf8(line).ok().and_then(safe_event)
+            } else { None };
+            if let Some(event) = event {
+                let encoded = event.to_string();
+                if events.len() + encoded.len() + 1 > (2 * LIMIT) as usize {
+                    omitted += 1; continue;
+                }
+                events.push_str(&encoded); events.push('\n');
+            } else { omitted += 1; }
         }
     }
+    let mut report = serde_json::json!({
+        "kind":"report_metadata","schema":2,"build":BUILD,"channel":channel(),
+        "session":g.session,"loggingEnabled":g.enabled,"writeFailed":g.failed,
+        "droppedEvents":state.1.load(Ordering::Relaxed),
+        "exportOmittedRecords":omitted,"exportReadFailed":read_failed
+    }).to_string();
+    report.push('\n');
+    report.push_str(&events);
     Ok(report)
 }
 #[tauri::command]
 pub fn diagnostic_clear(state: State<'_, LogState>) -> Result<(), ErrorDto> {
     let g = state.0.lock().map_err(|_| ErrorDto::storage())?;
+    crate::local_files::existing(&g.dir)?;
     for name in [
         "netstudio-diagnostics.jsonl",
         "netstudio-diagnostics.previous.jsonl",
     ] {
-        match fs::remove_file(g.dir.join(name)) {
+        let path = g.dir.join(name);
+        if !regular_log(&path).map_err(|_| ErrorDto::storage())? { continue; }
+        match fs::remove_file(path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return Err(ErrorDto::storage()),
@@ -341,6 +400,18 @@ pub fn diagnostic_clear(state: State<'_, LogState>) -> Result<(), ErrorDto> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn export_reconstructs_only_known_fields() {
+        let line = r#"{"utcMs":123,"session":"00112233-4455-6677-8899-aabbccddeeff","build":"local-unknown","version":"0.1.0","os":"windows","arch":"x86_64","command":"ssh_connect","phase":"secret","elapsedMs":10,"code":"secret","password":"secret","target":"192.168.50.3"}"#;
+        let event = safe_event(line).unwrap();
+        let output = event.to_string();
+        assert!(!output.contains("secret"));
+        assert!(!output.contains("192.168.50.3"));
+        assert_eq!(event["phase"], "unknown");
+        assert_eq!(event["code"], "other");
+        assert!(safe_event(&line.replace("local-unknown","secret")).is_none());
+        assert!(safe_event("{invalid").is_none());
+    }
     #[test]
     fn redaction() {
         assert!(!allowed("password=secret"));

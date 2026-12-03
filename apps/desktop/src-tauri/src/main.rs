@@ -320,16 +320,27 @@ async fn port_scan_start(
     let initial_id = id.clone();
     let initial =
         serde_json::json!({"endpoints":endpoints,"total":job.total,"results":[]}).to_string();
-    let persisted =
-        tokio::task::spawn_blocking(move || store.save_job(&initial_id, "running", &initial)).await;
-    if !matches!(persisted, Ok(Ok(()))) {
-        if let Ok(mut guard) = state.current.lock() {
-            *guard = None;
-        }
-        return Err(ErrorDto::storage());
-    }
+    // Publish a worker before the first await. Dropping the IPC future
+    // during initial persistence must not strand the registered job.
+    let (ack, reply) = tokio::sync::oneshot::channel();
     let task_id = id.clone();
     tauri::async_runtime::spawn(async move {
+        let persisted = tokio::task::spawn_blocking(move || store.save_job(&initial_id, "running", &initial)).await;
+        if !matches!(persisted, Ok(Ok(()))) {
+            if let Ok(mut guard) = state.current.lock() {
+                if let Some(running) = guard.as_mut().filter(|r| r.job.id == task_id) {
+                    running.job.state = "failed";
+                    running.job.elapsed_ms = running.job.started.elapsed().as_millis() as u64;
+                }
+            }
+            let _ = ack.send(Err(ErrorDto::storage()));
+            return;
+        }
+        if ack.send(Ok(())).is_err() {
+            // Caller disappeared before initial acknowledgement. Do not
+            // launch probes; the existing worker finalizes cancellation.
+            token.cancel();
+        }
         let progress_state = state.current.clone();
         let progress_id = task_id.clone();
         let outcome = netstudio_application::scan_with_mode(
@@ -386,6 +397,7 @@ async fn port_scan_start(
             }
         };
     });
+    reply.await.map_err(|_| internal())??;
     Ok(id)
 }
 #[tauri::command]
