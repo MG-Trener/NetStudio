@@ -226,17 +226,30 @@ pub async fn ftp_profile_create(
     })
     .await
 }
-#[tauri::command]
-pub async fn ftp_profile_update(
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateRequest {
     id: String,
     name: String,
     mode: PasswordMode,
     password: Option<String>,
     local_directory: String,
     remote_directory: String,
+}
+#[tauri::command]
+pub async fn ftp_profile_update(
+    request: UpdateRequest,
     app: State<'_, AppState>,
     state: State<'_, FtpProfileState>,
 ) -> Result<FtpProfile, ErrorDto> {
+    let UpdateRequest {
+        id,
+        name,
+        mode,
+        password,
+        local_directory,
+        remote_directory,
+    } = request;
     let name = label(&name)?;
     directories(&local_directory, &remote_directory)?;
     let password = password.map(Zeroizing::new);
@@ -304,17 +317,29 @@ pub async fn ftp_profile_delete(
     })
     .await
 }
-#[tauri::command]
-pub async fn ftp_connect_saved(
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedConnectRequest {
     operation_id: String,
     id: String,
     authorized: bool,
     cleartext: bool,
     password: Option<String>,
+}
+#[tauri::command]
+pub async fn ftp_connect_saved(
+    request: SavedConnectRequest,
     app: State<'_, AppState>,
     profiles: State<'_, FtpProfileState>,
     state: State<'_, FtpState>,
 ) -> Result<Reply, ErrorDto> {
+    let SavedConnectRequest {
+        operation_id,
+        id,
+        authorized,
+        cleartext,
+        password,
+    } = request;
     let password = password.map(Zeroizing::new);
     if !authorized {
         return Err(ErrorDto::validation(

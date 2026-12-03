@@ -69,7 +69,7 @@ fn lan(ip: Ipv4Addr) -> bool {
     ip.is_loopback() || ip.is_private()
 }
 fn valid_bytes(bytes: u64) -> bool {
-    bytes % MIB == 0 && matches!(bytes / MIB, 8 | 32 | 128)
+    bytes.is_multiple_of(MIB) && matches!(bytes / MIB, 8 | 32 | 128)
 }
 fn err(code: &'static str, message: &'static str) -> ErrorDto {
     ErrorDto {

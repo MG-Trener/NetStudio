@@ -248,3 +248,7 @@ Observed CI: dependency resolution/install, IPC contract, frontend unit tests, n
 ## Control candidate attempt 2 — run 47054767747
 
 ESLint and Rust desktop compilation now pass; desktop tests 70/71 (FTP unit variant accepted unexpected field despite deny_unknown_fields), TS18047 at SSH terminal sizing, Clippy type_complexity at adapter comparison. Source repairs use captured non-null terminal, empty struct variants for List/Disconnect to enforce field rejection, AdapterKey type alias. No weakened test or lint policy. Formatting patch artifact 15694936321 and candidate locks 15694486813 not yet applied/reviewed. Full workspace results and Windows installer not yet accepted. No main change or native network mutation.
+
+## Control candidate attempt 3 — run 47057136131
+
+Observed: dependency resolution, IPC, ESLint, TypeScript, frontend tests, all workspace Rust tests (183 passed, 3 ignored), native-lab check, Windows EXE compilation and lock integrity succeeded. Rustfmt failed on committed sources but formatted working tree passed; 47 Rust files recovered from bounded base64 job output and applied in separate commit 5494f10. Remaining three Clippy errors: two FTP commands with 8 parameters and speed size modulo. Replaced FTP command parameters with strict request DTOs and updated frontend calls; changed modulo to is_multiple_of. Recheck on next candidate. Native runtime and installer remain unverified; no release artifact from unreviewed candidate locks. No main merge or live changes.

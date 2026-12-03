@@ -203,7 +203,7 @@ export function FtpPanel({visible,ready,tr}:Props){
     sitesGate.current=true;setSitesPending(true);setSitesError('');setNotice('');
     try{
       const saved=selectedProfile
-        ?await invoke<FtpProfile>('ftp_profile_update',{id:selectedProfile.id,name:siteName,localDirectory:initialLocal,remoteDirectory:initialRemote,mode:passwordMode,password:passwordMode==='replace'?password:null})
+        ?await invoke<FtpProfile>('ftp_profile_update',{request:{id:selectedProfile.id,name:siteName,localDirectory:initialLocal,remoteDirectory:initialRemote,mode:passwordMode,password:passwordMode==='replace'?password:null}})
         :await invoke<FtpProfile>('ftp_profile_create',{request:{name:siteName,localDirectory:initialLocal,remoteDirectory:initialRemote,host:host.trim(),securityMode:mode,port:Number(port),username,rememberPassword:remember,password:remember?password:null}});
       setProfileId(saved.id);setSiteName(saved.name);setInitialLocal(saved.localDirectory);setInitialRemote(saved.remoteDirectory);setHost(saved.host);setMode(saved.securityMode);setPort(String(saved.port));setUsername(saved.username);setRemember(saved.rememberPassword);setPasswordMode('keep');setDeleteConfirmed(false);
       setNotice(tr('Подключение сохранено.','Site saved.'));
@@ -233,7 +233,7 @@ export function FtpPanel({visible,ready,tr}:Props){
       if(request.action==='download'||request.action==='upload_local'){activeId=request.transferId;setTransferId(activeId);setProgress(null);setProgressError('');}
       const operationId=crypto.randomUUID();
       sent=true;activeOperation.current=operationId;
-      const result=await (request.action==='connect_saved'?invoke<Reply>('ftp_connect_saved',{operationId,id:request.id,authorized:request.authorized,cleartext:request.cleartext,password:request.password}):invoke<Reply>('ftp_action',{operationId,request})).finally(()=>{
+      const result=await (request.action==='connect_saved'?invoke<Reply>('ftp_connect_saved',{request:{operationId,id:request.id,authorized:request.authorized,cleartext:request.cleartext,password:request.password}}):invoke<Reply>('ftp_action',{operationId,request})).finally(()=>{
         if(activeOperation.current===operationId)activeOperation.current=null;
       });
       setConnected(result.connected);
