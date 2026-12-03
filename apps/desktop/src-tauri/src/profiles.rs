@@ -228,7 +228,7 @@ pub async fn ssh_profile_create(
                 .as_ref()
                 .ok_or_else(|| ErrorDto::validation("Password required"))?;
             save_secret(&p, secret.as_str())?;
-            if store.ssh_profile_update(&p.id, &p.name, true).is_err() {
+            if store.ssh_profile_update(&p.id, &p.name, true, "password").is_err() {
                 remove_secret(&p)?;
                 return Err(ErrorDto::storage());
             }
@@ -244,6 +244,7 @@ pub async fn ssh_profile_update(
     id: String,
     label: String,
     mode: PasswordMode,
+    auth_method: String,
     password: Option<String>,
     app: State<'_, AppState>,
     state: State<'_, ProfileState>,
@@ -254,6 +255,12 @@ pub async fn ssh_profile_update(
         let mut p = profile(&store, &id)?;
         if !matches!(&mode, PasswordMode::Replace) && password.is_some() {
             return Err(ErrorDto::validation("Unexpected password"));
+        }
+        if !matches!(auth_method.as_str(), "password" | "key")
+            || (auth_method == "key" && matches!(&mode, PasswordMode::Replace))
+            || (auth_method == "key" && p.remember_password && matches!(&mode, PasswordMode::Keep))
+        {
+            return Err(ErrorDto::validation("Select a compatible authentication and password mode"));
         }
         match mode {
             PasswordMode::Keep => {}
@@ -271,8 +278,9 @@ pub async fn ssh_profile_update(
             }
         }
         p.name = label;
+        p.auth_method = auth_method;
         store
-            .ssh_profile_update(&p.id, &p.name, p.remember_password)
+            .ssh_profile_update(&p.id, &p.name, p.remember_password, &p.auth_method)
             .map_err(|_| ErrorDto::storage())?;
         Ok(p)
     })
