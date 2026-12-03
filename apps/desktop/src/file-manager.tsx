@@ -107,8 +107,8 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
   },[connectionId,pollEpoch]);
   async function operation(fn:()=>Promise<void>){
     if(blockedRef.current||requestBusy.current)return;
-    requestBusy.current=true;setPending(true);setError('');
-    try{await fn();}catch(e){if(alive.current)setError(errorText(e));}finally{requestBusy.current=false;if(alive.current)setPending(false);}
+    requestBusy.current=true;setPending(true);setError('');isBusy.current(true);
+    try{await fn();}catch(e){if(alive.current)setError(errorText(e));}finally{requestBusy.current=false;if(alive.current){setPending(false);isBusy.current(false);}}
   }
   function invalidate(){setPlan(null);setMutation(null);setNewFolder(null);}
   async function listLocal(path=localPath){
@@ -255,7 +255,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
     const listing=source.side==='local'?local:remote;
     if(listing.path!==source.root||!listing.rows.includes(source.row))return;
     const row=source.row;
-    if(row.name==='.'||row.name==='..'||row.name.includes('/')||row.name.includes('\\\\')||!['file','directory'].includes(row.kind))return;
+    if(row.name==='.'||row.name==='..'||row.name.includes('/')||row.name.includes('\\')||!['file','directory'].includes(row.kind))return;
     const chosen:Plan=source.side==='local'?{direction:'upload',localPath:row.path??'',remotePath:posixJoin(remote.path,row.name),recursive:row.kind==='directory'}:{direction:'download',localPath:windowsJoin(local.path,row.name),remotePath:posixJoin(remote.path,row.name),recursive:row.kind==='directory'};
     if(!chosen.localPath)return;
     setMutation(null);setNewFolder(null);setPlan(chosen);void start(chosen);

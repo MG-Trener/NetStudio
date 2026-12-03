@@ -222,8 +222,12 @@
 .monitor-core-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:6px;margin:8px 0}
 .monitor-core{display:grid;grid-template-columns:1fr auto;gap:4px;padding:7px;border:1px solid var(--line);border-radius:4px;background:var(--bg);font-variant-numeric:tabular-nums}
 .monitor-core progress{grid-column:1/-1;height:8px}
+.monitor-core-unknown{grid-column:1/-1;color:var(--muted);font-size:10px}
 .monitor-disk-table td{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .monitor-disk-table td:nth-child(n+3){white-space:nowrap}
 .disk-use{display:flex;align-items:center;gap:8px;min-width:100px}
 .disk-use progress{min-width:52px;flex:1;height:9px}
 .service-context{min-width:180px}
+.ssh-terminal-slot>.ssh-terminal:not(.terminal-expanded){position:relative}
+.terminal-help-popover{position:absolute;right:6px;top:36px;z-index:10;width:min(440px,calc(100% - 12px));padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:5px;line-height:1.5;box-shadow:0 4px 16px #0005}
+.terminal-help-popover button{float:right;margin-left:8px}
