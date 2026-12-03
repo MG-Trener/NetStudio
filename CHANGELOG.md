@@ -2,6 +2,8 @@
 
 ## [0.2.0] — Unreleased
 
+- Added isolated SQLite replacement recovery checkpoints and read-only restart inspection; native restoration still disabled.
+
 - Added MOXAWIK-inspired replacement transaction model: original/per-attempt snapshots, exact readback, rollback intent and uncertainty block; native changes still disabled.
 
 - Personal Npcap integration with passive ARP and DHCPv4 OFFER/ACK evidence, mask and router display, without automatic capture or changes to network settings.
