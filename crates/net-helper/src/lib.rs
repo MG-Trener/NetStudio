@@ -9,6 +9,7 @@ pub mod firewall_transaction;
 pub mod firewall_journal;
 pub mod firewall_guard;
 pub mod firewall_protocol;
+pub mod firewall_native_plan;
 
 pub const LEASE_SECONDS: u32 = 90;
 

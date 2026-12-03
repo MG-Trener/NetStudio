@@ -10,6 +10,7 @@ native-lab = ["dep:windows-sys"]
 
 [dependencies]
 netstudio-core.workspace = true
+netstudio-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rusqlite = { version = "0.32.1", features = ["bundled"] }
