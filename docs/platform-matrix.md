@@ -108,3 +108,5 @@ FTPS source targets Windows 11 x64, tokio-rustls 0.26 ring/tls12 and webpki-root
 FTP mutations use standard FTP commands over selected FTP/FTPS transport; require MLSD and absolute PWD. Legacy raw LIST-only servers cannot mutate through this UI. SQLite migration 8 preserves existing profiles and vault identities, adds empty default directories. No new dependencies. Native server semantics and Windows local initial directory opening unverified.
 
 Audit stabilization uses existing SQLite schema 8 and Windows vault, no new dependency. Idle status polling eliminated for four network checks; live/uncertain jobs continue reconciliation. Existing WebView2, SSH, FTP and capture memory lifecycles unchanged. Native verification pending.
+
+Audit network optimization source only: existing Tokio TCP connect and Windows SendARP/PowerShell ICMP adapters. No new packages. Native ARP calls cannot be cancelled mid-call; drain workers, 120 s soft discovery budget, inventory reread may extend completion. ICMP still uses OS routing; no source-bound ping. TCP mode launch intervals are minimum scheduler spacing, not measured network traffic rate.
