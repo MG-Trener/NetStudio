@@ -95,7 +95,11 @@ def parse_receipt(data, expected):
     return micros
 
 
-def exchange(sock, direction, size, deadline):
+def chunk_delay(size, rate_mbps):
+    return size * 8 / (rate_mbps * 1_000_000) if rate_mbps else 0.0
+
+
+def exchange(sock, direction, size, deadline, rate_mbps=100):
     """Direction is relative to the Windows client: 0 upload, 1 download."""
     if direction not in (0, 1) or size not in VOLUMES:
         raise ProtocolError("Unsupported direction or volume.")
@@ -115,12 +119,17 @@ def exchange(sock, direction, size, deadline):
     done = 0
     while done < size:
         count = min(CHUNK, size - done)
+        delay = chunk_delay(count, rate_mbps)
+        if delay:
+            if delay >= remaining(deadline):
+                raise TimeoutError("Absolute session deadline exceeded.")
+            time.sleep(delay)
         write_exact(sock, memoryview(payload)[:count], deadline)
         done += count
     return parse_receipt(read_exact(sock, RECEIPT.size, deadline), size)
 
 
-def serve(bind, peer, port):
+def serve(bind, peer, port, rate_mbps=100):
     if bind.is_loopback != peer.is_loopback:
         raise ProtocolError("Bind and peer must both be loopback or both LAN.")
     code = uuid.uuid4()
@@ -132,6 +141,7 @@ def serve(bind, peer, port):
         print("NetStudio NST1 — one connection, 60-second total deadline", flush=True)
         print("Server: {}:{}".format(bind, port), flush=True)
         print("Allowed peer: {}".format(peer), flush=True)
+        print("Local send limit: {}".format(str(rate_mbps) + " Mbps" if rate_mbps else "unlimited"), flush=True)
         print("One-time code: {}".format(code), flush=True)
         listener.settimeout(remaining(deadline))
         conn, address = listener.accept()
@@ -145,7 +155,7 @@ def serve(bind, peer, port):
                 read_exact(conn, HEADER.size, header_deadline), code
             )
             write_exact(conn, b"OK", header_deadline)
-            micros = exchange(conn, direction, size, deadline)
+            micros = exchange(conn, direction, size, deadline, rate_mbps)
             print("{}: {} MiB; {:.2f} Mbps; receiver {} us".format(
                 "Upload" if direction == 0 else "Download",
                 size // MIB, size * 8 / micros, micros
@@ -159,6 +169,8 @@ def main(argv=None):
     parser.add_argument("--peer", type=lan_ip, default=lan_ip("127.0.0.1"),
                         help="Exact allowed client IPv4 address")
     parser.add_argument("--port", type=port_number, default=55201)
+    parser.add_argument("--rate-mbps", type=int, choices=(0, 50, 100, 250, 500), default=100,
+                        help="Local send pacing; 0 disables pacing (lab only)")
     parser.add_argument("--authorize", action="store_true",
                         help="Confirm the selected test endpoint and load")
     args = parser.parse_args(argv)
@@ -167,7 +179,7 @@ def main(argv=None):
     if args.bind.is_loopback != args.peer.is_loopback:
         parser.error("Bind and peer must both be loopback or both LAN.")
     try:
-        serve(args.bind, args.peer, args.port)
+        serve(args.bind, args.peer, args.port, args.rate_mbps)
     except KeyboardInterrupt:
         print("Cancelled; listener and connection closed.", file=sys.stderr)
         return 130

@@ -27,6 +27,11 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaises(peer.ProtocolError):
             peer.parse_header(peer.HEADER.pack(b"NST1", code.bytes, 0, 129 * peer.MIB), code)
 
+    def test_pacing(self):
+        self.assertAlmostEqual(peer.chunk_delay(65536, 100), 0.00524288)
+        self.assertAlmostEqual(peer.chunk_delay(65536, 50), 0.01048576)
+        self.assertEqual(peer.chunk_delay(65536, 0), 0)
+
     def test_validation(self):
         for value in ("0.0.0.0", "8.8.8.8", "224.0.0.1", "169.254.1.1", "::1", "localhost"):
             with self.assertRaises(argparse.ArgumentTypeError):
@@ -52,7 +57,7 @@ class ProtocolTests(unittest.TestCase):
                 deadline = time.monotonic() + 10
                 def server():
                     try:
-                        results.append(peer.exchange(left, direction, size, deadline))
+                        results.append(peer.exchange(left, direction, size, deadline, rate_mbps=0))
                     except Exception as exc:
                         errors.append(exc)
                     finally:

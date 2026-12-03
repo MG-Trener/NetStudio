@@ -24,3 +24,5 @@ Fixture UUID 00112233-4455-6677-8899-aabbccddeeff, download, 8 MiB:
 ## Future authorized verification
 
 From repo root: `python3 -m unittest discover -s tools/speed-peer -p 'test_*.py'`. Tests cover fixed header, invalid scope/volume, deadlines, receipt and local socket pair in both directions; source written only. Then on isolated Windows/Debian VMs compare measurements both directions, interrupt mid-test, expire idle server, reject wrong IP/code/volume, verify no listener after termination and no egress beyond selected peer. Record versions and evidence. This is not an iperf3-compatible server or a full line-rate/UDP benchmark.
+
+For a paced Debian download, add `--rate-mbps 50`, `100` (default), `250`, `500`, or `0` (unlimited, explicit lab use). This controls local sends only; client upload is controlled in NetStudio. Pacing is approximate application-level throttling, not a firewall or physical link cap. Older NST1 clients remain wire-compatible. A low cap and large volume can exceed the existing deadline.
