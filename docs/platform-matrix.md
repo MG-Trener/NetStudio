@@ -116,3 +116,5 @@ Transfer stabilization uses existing streaming 64 KiB buffers and no new depende
 Capture paging source uses existing Rust/Tauri/React/serde_json, no extra dependencies. One in-memory capture on desktop backend, single import/analysis semaphore (owned permit retained by blocking parse/analysis worker); no new disk staging for PCAP/PCAPNG. ETL existing temporary conversion files and native converter limits unchanged. Actual memory usage and responsiveness not measured.
 
 PCAP/PCAPNG incremental reader is pure Rust, uses existing base64 IPC and File.slice; at most 256 KiB input slices and 1 MiB individual record/block. Bounded metadata retained in RAM (not constant memory); no new runtime dependency. serde_json added as core dev dependency using existing workspace version. ETL converter unchanged. Actual Windows performance and RAM high-water marks remain unmeasured.
+
+Shared UI controls use React, native HTML progress/table/buttons and existing WebView clipboard API. No new dependency, migration or OS permissions. Clipboard success/failure and context positioning need actual Windows WebView2 testing; sorting is per displayed page, not global backend sorting.
