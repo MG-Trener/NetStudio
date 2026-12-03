@@ -124,16 +124,23 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
     });
   }
   useEffect(()=>{
-    if(!visible||!localPath||blocked||opened.current)return;
+    if(!visible||blocked||opened.current)return;
     opened.current=true;
     void operation(async()=>{
       isBusy.current(true);
       try{
-        const here=await invoke<Listing>('local_list',{path:localPath});
-        setLocal(here);setLocalPath(here.path);
-        const there=await invoke<Listing>('sftp_list',{connectionId,path:'/'});
-        setRemote(there);setRemotePath(there.path);
-      }finally{isBusy.current(false);}
+        try{
+          const home=localPath||await invoke<string>('local_home');
+          const here=await invoke<Listing>('local_list',{path:home});
+          if(alive.current){setLocal(here);setLocalPath(here.path);}
+        }catch(e){if(alive.current)setError(errorText(e));}
+        if(alive.current){
+          try{
+            const there=await invoke<Listing>('sftp_list',{connectionId,path:'/'});
+            if(alive.current){setRemote(there);setRemotePath(there.path);}
+          }catch(e){if(alive.current)setError(errorText(e));}
+        }
+      }finally{if(alive.current)isBusy.current(false);}
     });
   },[visible,localPath,blocked,connectionId]);
   function remoteParent(){const parts=(remote?.path??remotePath).split('/').filter(Boolean);parts.pop();return '/'+parts.join('/');}
