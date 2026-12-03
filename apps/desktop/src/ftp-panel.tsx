@@ -143,7 +143,7 @@ export function FtpPanel({visible,ready,tr}:Props){
   async function refreshAfterTransfer(downloaded:boolean,uploaded:boolean){
     // A listing failure must not turn an acknowledged transfer into a retry.
     if(downloaded&&local?.path)await listLocal(local.path);
-    if(uploaded)await run(()=>({action:'list'}));
+    if(uploaded)await run(()=>({action:'list'}),false,true);
   }
   async function listLocal(target?:string){
     if(!ready||localGate.current||running.current||sitesGate.current||batchGate.current)return;
@@ -220,9 +220,9 @@ export function FtpPanel({visible,ready,tr}:Props){
     catch(e){setSitesError(errorText(e));}
     finally{try{await refreshSites();}catch(e){setSitesError(errorText(e));}sitesGate.current=false;setSitesPending(false);}
   }
-  async function run(make:()=>Request|SavedRequest|Promise<Request|SavedRequest>,inBatch=false):Promise<boolean>{
+  async function run(make:()=>Request|SavedRequest|Promise<Request|SavedRequest>,inBatch=false,preserveNotice=false):Promise<boolean>{
     if(!ready||running.current||sitesGate.current||localGate.current||(batchGate.current&&!inBatch))return false;
-    running.current=true;cancelRequested.current=false;sentToBackend.current=false;setPending(true);setError('');setNotice('');
+    running.current=true;cancelRequested.current=false;sentToBackend.current=false;setPending(true);setError('');if(!preserveNotice)setNotice('');
     let sent=false;
     let activeId:string|null=null;
     lastTransferClean.current=false;
