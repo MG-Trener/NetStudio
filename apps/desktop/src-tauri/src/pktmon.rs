@@ -1,4 +1,7 @@
-use netstudio_core::{capture_plan::{prepare, Plan, Request}, ErrorDto};
+use netstudio_core::{
+    capture_plan::{prepare, Plan, Request},
+    ErrorDto,
+};
 use netstudio_platform::pktmon::{inventory, Inventory};
 use tauri::State;
 

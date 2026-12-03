@@ -26,30 +26,60 @@ pub enum Request {
         source: Source,
         description: String,
     },
-    Enable { id: Uuid },
-    Disable { id: Uuid },
-    Delete { id: Uuid },
-    InspectPending { id: Uuid },
+    Enable {
+        id: Uuid,
+    },
+    Disable {
+        id: Uuid,
+    },
+    Delete {
+        id: Uuid,
+    },
+    InspectPending {
+        id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InvalidFrame { Size, Syntax, Version, Identity, Scope }
+pub enum InvalidFrame {
+    Size,
+    Syntax,
+    Version,
+    Identity,
+    Scope,
+}
 
 impl Request {
     fn validate(&self) -> Result<(), InvalidFrame> {
         match self {
-            Self::Create { protocol, profile, port, source, description } => {
+            Self::Create {
+                protocol,
+                profile,
+                port,
+                source,
+                description,
+            } => {
                 // Validate against exactly the existing policy. This constant
                 // ID is a validation placeholder, never an ownership receipt.
                 let spec = RuleSpec {
-                    id: Uuid::from_u128(1), protocol: *protocol, profile: *profile,
-                    port: *port, source: source.clone(), description: description.clone(),
+                    id: Uuid::from_u128(1),
+                    protocol: *protocol,
+                    profile: *profile,
+                    port: *port,
+                    source: source.clone(),
+                    description: description.clone(),
                 };
-                if !spec.validate() { return Err(InvalidFrame::Scope); }
+                if !spec.validate() {
+                    return Err(InvalidFrame::Scope);
+                }
             }
-            Self::Enable { id } | Self::Disable { id } | Self::Delete { id }
+            Self::Enable { id }
+            | Self::Disable { id }
+            | Self::Delete { id }
             | Self::InspectPending { id } => {
-                if id.is_nil() { return Err(InvalidFrame::Identity); }
+                if id.is_nil() {
+                    return Err(InvalidFrame::Identity);
+                }
             }
         }
         Ok(())
@@ -57,10 +87,16 @@ impl Request {
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Envelope, InvalidFrame> {
-    if bytes.is_empty() || bytes.len() > MAX_FRAME { return Err(InvalidFrame::Size); }
+    if bytes.is_empty() || bytes.len() > MAX_FRAME {
+        return Err(InvalidFrame::Size);
+    }
     let frame: Envelope = serde_json::from_slice(bytes).map_err(|_| InvalidFrame::Syntax)?;
-    if frame.version != VERSION { return Err(InvalidFrame::Version); }
-    if frame.request_id.is_nil() { return Err(InvalidFrame::Identity); }
+    if frame.version != VERSION {
+        return Err(InvalidFrame::Version);
+    }
+    if frame.request_id.is_nil() {
+        return Err(InvalidFrame::Identity);
+    }
     frame.request.validate()?;
     Ok(frame)
 }
@@ -76,14 +112,25 @@ pub struct ValidationReply {
 }
 impl ValidationReply {
     pub fn refused() -> Self {
-        Self { version: VERSION, request_id: None, valid: false, applied: false, code: "invalid_frame" }
+        Self {
+            version: VERSION,
+            request_id: None,
+            valid: false,
+            applied: false,
+            code: "invalid_frame",
+        }
     }
 }
 
 pub fn validate_frame(bytes: &[u8]) -> ValidationReply {
     match decode(bytes) {
-        Ok(frame) => ValidationReply { version: VERSION, request_id: Some(frame.request_id),
-            valid: true, applied: false, code: "validation_only" },
+        Ok(frame) => ValidationReply {
+            version: VERSION,
+            request_id: Some(frame.request_id),
+            valid: true,
+            applied: false,
+            code: "validation_only",
+        },
         Err(_) => ValidationReply::refused(),
     }
 }
@@ -101,12 +148,16 @@ mod tests {
     }
     #[test]
     fn narrow_create_and_id_only_existing_rule() {
-        let bytes=serde_json::to_vec(&frame(create())).unwrap();
+        let bytes = serde_json::to_vec(&frame(create())).unwrap();
         assert!(decode(&bytes).is_ok());
-        let result=validate_frame(&bytes);
-        assert!(result.valid); assert!(!result.applied);
-        for op in ["enable","disable","delete","inspect_pending"] {
-            let bytes=serde_json::to_vec(&frame(json!({"operation":op,"id":"00112233-4455-6677-8899-aabbccddeeff"}))).unwrap();
+        let result = validate_frame(&bytes);
+        assert!(result.valid);
+        assert!(!result.applied);
+        for op in ["enable", "disable", "delete", "inspect_pending"] {
+            let bytes = serde_json::to_vec(&frame(
+                json!({"operation":op,"id":"00112233-4455-6677-8899-aabbccddeeff"}),
+            ))
+            .unwrap();
             assert!(decode(&bytes).is_ok());
         }
     }
@@ -121,13 +172,16 @@ mod tests {
         ] {
             assert!(decode(&serde_json::to_vec(&frame(request)).unwrap()).is_err());
         }
-        let mut v=frame(create());v["version"]=json!(2);
+        let mut v = frame(create());
+        v["version"] = json!(2);
         assert!(decode(&serde_json::to_vec(&v).unwrap()).is_err());
-        let mut v=frame(create());v["elevated"]=json!(true);
+        let mut v = frame(create());
+        v["elevated"] = json!(true);
         assert!(decode(&serde_json::to_vec(&v).unwrap()).is_err());
-        let mut v=frame(create());v["request"]["id"]=json!("00112233-4455-6677-8899-aabbccddeeff");
+        let mut v = frame(create());
+        v["request"]["id"] = json!("00112233-4455-6677-8899-aabbccddeeff");
         assert!(decode(&serde_json::to_vec(&v).unwrap()).is_err());
-        assert!(decode(&vec![b' ';MAX_FRAME+1]).is_err());
+        assert!(decode(&vec![b' '; MAX_FRAME + 1]).is_err());
         assert!(decode(b"{}{}").is_err());
     }
 }

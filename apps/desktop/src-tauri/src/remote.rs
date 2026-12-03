@@ -7,7 +7,10 @@ use std::{
     io::{ErrorKind, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
     path::Path,
-    sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tauri::State;
@@ -494,7 +497,9 @@ async fn connect_authenticated(
             transfer: transfer::TransferState::default(),
             search: search::SearchState::default(),
         });
-        let mut slots = state.slots.lock()
+        let mut slots = state
+            .slots
+            .lock()
             .map_err(|_| error("internal", "SSH registry unavailable"))?;
         // Recheck under the registry lock so a connection finishing during
         // shutdown cannot publish a new slot after stop_on_exit drains jobs.

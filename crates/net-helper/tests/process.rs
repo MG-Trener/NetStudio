@@ -46,29 +46,37 @@ fn executable_rejects_live_apply_argument() {
 #[test]
 fn firewall_validation_process_never_applies() {
     use std::io::Write;
-    let mut child=Command::new(env!("CARGO_BIN_EXE_netstudio-net-helper"))
-        .arg("--firewall-validate").stdin(Stdio::piped()).stdout(Stdio::piped())
-        .stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_netstudio-net-helper"))
+        .arg("--firewall-validate")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     let frame=br#"{"version":1,"requestId":"00112233-4455-6677-8899-aabbccddeeff","request":{"operation":"delete","id":"00112233-4455-6677-8899-aabbccddeeff"}}"#;
     child.stdin.take().unwrap().write_all(frame).unwrap();
-    let out=child.wait_with_output().unwrap();
+    let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
-    let reply:serde_json::Value=serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(reply["valid"],true);
-    assert_eq!(reply["applied"],false);
-    assert_eq!(reply["code"],"validation_only");
+    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["valid"], true);
+    assert_eq!(reply["applied"], false);
+    assert_eq!(reply["code"], "validation_only");
 }
 
 #[test]
 fn firewall_validation_rejects_arbitrary_operations() {
     use std::io::Write;
-    let mut child=Command::new(env!("CARGO_BIN_EXE_netstudio-net-helper"))
-        .arg("--firewall-validate").stdin(Stdio::piped()).stdout(Stdio::piped())
-        .stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_netstudio-net-helper"))
+        .arg("--firewall-validate")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     child.stdin.take().unwrap().write_all(br#"{"version":1,"requestId":"00112233-4455-6677-8899-aabbccddeeff","request":{"operation":"run","command":"anything"}}"#).unwrap();
-    let out=child.wait_with_output().unwrap();
-    assert_eq!(out.status.code(),Some(2));
-    let reply:serde_json::Value=serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(reply["valid"],false);
-    assert_eq!(reply["applied"],false);
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["valid"], false);
+    assert_eq!(reply["applied"], false);
 }

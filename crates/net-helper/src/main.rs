@@ -68,7 +68,8 @@ fn validate_firewall_frame() -> i32 {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut input = Vec::new();
-        let read = io::stdin().lock()
+        let read = io::stdin()
+            .lock()
             .take((firewall_protocol::MAX_FRAME + 1) as u64)
             .read_to_end(&mut input);
         let _ = tx.send(read.ok().map(|_| input));
@@ -84,5 +85,9 @@ fn validate_firewall_frame() -> i32 {
     } else {
         return 2;
     }
-    if success { 0 } else { 2 }
+    if success {
+        0
+    } else {
+        2
+    }
 }

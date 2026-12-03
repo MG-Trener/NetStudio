@@ -111,8 +111,12 @@ fn ftp_profile_row(row: &rusqlite::Row<'_>) -> Result<FtpProfile> {
         security_mode: row.get(6)?,
         local_directory: row.get(7)?,
         remote_directory: row.get(8)?,
-        id: row.get(0)?, name: row.get(1)?, host: row.get(2)?,
-        port: row.get(3)?, username: row.get(4)?, remember_password: row.get(5)?,
+        id: row.get(0)?,
+        name: row.get(1)?,
+        host: row.get(2)?,
+        port: row.get(3)?,
+        username: row.get(4)?,
+        remember_password: row.get(5)?,
     })
 }
 
@@ -280,7 +284,13 @@ impl Store {
         tx.commit()
     }
 
-    pub fn ssh_profile_update(&self, id: &str, name: &str, remember: bool, auth_method: &str) -> Result<()> {
+    pub fn ssh_profile_update(
+        &self,
+        id: &str,
+        name: &str,
+        remember: bool,
+        auth_method: &str,
+    ) -> Result<()> {
         if !matches!(auth_method, "password" | "key") || (remember && auth_method == "key") {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -317,19 +327,38 @@ impl Store {
         let mut c = self.connection()?;
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let count: i64 = tx.query_row("SELECT count(*) FROM ftp_profiles", [], |r| r.get(0))?;
-        if count >= 256 { return Err(rusqlite::Error::InvalidQuery); }
+        if count >= 256 {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         tx.execute("INSERT INTO ftp_profiles(id,name,host,port,username,remember_password,security_mode,local_directory,remote_directory) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![p.id,p.name,p.host,p.port,p.username,p.remember_password,p.security_mode,p.local_directory,p.remote_directory])?;
         tx.commit()
     }
 
-    pub fn ftp_profile_update(&self, id: &str, name: &str, remember: bool, local: &str, remote: &str) -> Result<()> {
+    pub fn ftp_profile_update(
+        &self,
+        id: &str,
+        name: &str,
+        remember: bool,
+        local: &str,
+        remote: &str,
+    ) -> Result<()> {
         let n = self.connection()?.execute("UPDATE ftp_profiles SET name=?2,remember_password=?3,local_directory=?4,remote_directory=?5 WHERE id=?1",params![id,name,remember,local,remote])?;
-        if n == 1 { Ok(()) } else { Err(rusqlite::Error::QueryReturnedNoRows) }
+        if n == 1 {
+            Ok(())
+        } else {
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        }
     }
 
     pub fn ftp_profile_delete(&self, id: &str) -> Result<()> {
-        let n = self.connection()?.execute("DELETE FROM ftp_profiles WHERE id=?1",[id])?;
-        if n == 1 { Ok(()) } else { Err(rusqlite::Error::QueryReturnedNoRows) }
+        let n = self
+            .connection()?
+            .execute("DELETE FROM ftp_profiles WHERE id=?1", [id])?;
+        if n == 1 {
+            Ok(())
+        } else {
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        }
     }
 
     pub fn settings(&self) -> Result<Settings> {
@@ -396,23 +425,35 @@ mod tests {
     use super::*;
     #[test]
     fn ftp_profiles_persist_across_reopen() {
-        let dir = std::env::temp_dir().join(format!("netstudio-ftp-{}",uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("netstudio-ftp-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("test.db");
         let store = Store::initialize(&path).unwrap();
-        let p = FtpProfile { local_directory:String::new(),remote_directory:String::new(),security_mode:"explicit".into(),id:"fixture".into(),name:"Lab FTP".into(),host:"192.0.2.10".into(),port:21,username:"test".into(),remember_password:false };
+        let p = FtpProfile {
+            local_directory: String::new(),
+            remote_directory: String::new(),
+            security_mode: "explicit".into(),
+            id: "fixture".into(),
+            name: "Lab FTP".into(),
+            host: "192.0.2.10".into(),
+            port: 21,
+            username: "test".into(),
+            remember_password: false,
+        };
         store.ftp_profile_insert(&p).unwrap();
-        store.ftp_profile_update(&p.id,"Renamed",true,"C:\\Lab","/incoming").unwrap();
+        store
+            .ftp_profile_update(&p.id, "Renamed", true, "C:\\Lab", "/incoming")
+            .unwrap();
         drop(store);
         let store = Store::initialize(&path).unwrap();
         let saved = store.ftp_profile(&p.id).unwrap().unwrap();
-        assert_eq!(saved.name,"Renamed");
+        assert_eq!(saved.name, "Renamed");
         assert!(saved.remember_password);
-        assert_eq!(saved.host,p.host);
-        assert_eq!(saved.security_mode,"explicit");
-        assert_eq!(saved.local_directory,"C:\\Lab");
-        assert_eq!(saved.remote_directory,"/incoming");
-        assert_eq!(store.ftp_profiles().unwrap().len(),1);
+        assert_eq!(saved.host, p.host);
+        assert_eq!(saved.security_mode, "explicit");
+        assert_eq!(saved.local_directory, "C:\\Lab");
+        assert_eq!(saved.remote_directory, "/incoming");
+        assert_eq!(store.ftp_profiles().unwrap().len(), 1);
         store.ftp_profile_delete(&p.id).unwrap();
         assert!(store.ftp_profiles().unwrap().is_empty());
         drop(store);
@@ -473,7 +514,10 @@ mod tests {
             auth_method: "key".into(),
         };
         store.ssh_profile_insert(&p).unwrap();
-        assert_eq!(store.ssh_profile(&p.id).unwrap().unwrap().auth_method, "key");
+        assert_eq!(
+            store.ssh_profile(&p.id).unwrap().unwrap().auth_method,
+            "key"
+        );
         store
             .ssh_profile_update(&p.id, "Lab renamed", true, "password")
             .unwrap();
@@ -487,7 +531,9 @@ mod tests {
         assert_eq!(saved.auth_method, "password");
         assert_eq!(saved.host, p.host);
         assert!(store.ssh_profile_update(&p.id, "Lab", true, "key").is_err());
-        store.ssh_profile_update(&p.id, "Lab", false, "key").unwrap();
+        store
+            .ssh_profile_update(&p.id, "Lab", false, "key")
+            .unwrap();
         let key = store.ssh_profile(&p.id).unwrap().unwrap();
         assert_eq!(key.auth_method, "key");
         assert!(!key.remember_password);
@@ -560,19 +606,38 @@ mod tests {
     }
     #[test]
     fn scan_retention_preserves_active_records_and_caps_terminal_records() {
-        let dir = std::env::temp_dir().join(format!("netstudio-retention-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("netstudio-retention-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let store = Store::initialize(&dir.join("test.db")).unwrap();
         store.save_job("active", "running", "{}").unwrap();
         for i in 0..25 {
-            store.save_job(&format!("done-{i}"), "completed", "{}").unwrap();
+            store
+                .save_job(&format!("done-{i}"), "completed", "{}")
+                .unwrap();
         }
         let connection = store.connection().unwrap();
-        let count: i64 = connection.query_row("SELECT count(*) FROM jobs WHERE state='completed'", [], |r| r.get(0)).unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM jobs WHERE state='completed'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(count, MAX_COMPLETED_SCAN_RECORDS as i64);
-        let active: i64 = connection.query_row("SELECT count(*) FROM jobs WHERE id='active'", [], |r| r.get(0)).unwrap();
+        let active: i64 = connection
+            .query_row("SELECT count(*) FROM jobs WHERE id='active'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(active, 1);
-        assert!(store.save_job("too-big", "completed", &"x".repeat(MAX_SCAN_SNAPSHOT_BYTES + 1)).is_err());
+        assert!(store
+            .save_job(
+                "too-big",
+                "completed",
+                &"x".repeat(MAX_SCAN_SNAPSHOT_BYTES + 1)
+            )
+            .is_err());
         drop(connection);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -580,7 +645,8 @@ mod tests {
     #[test]
     fn every_schema_version_upgrades_without_losing_existing_metadata() {
         for version in 0..=SCHEMA_VERSION {
-            let dir = std::env::temp_dir().join(format!("netstudio-schema-{}", uuid::Uuid::new_v4()));
+            let dir =
+                std::env::temp_dir().join(format!("netstudio-schema-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir(&dir).unwrap();
             let path = dir.join("test.db");
             {
@@ -593,7 +659,8 @@ mod tests {
                     c.execute(
                         "INSERT INTO settings(key,value_json) VALUES('appearance',?1)",
                         [r#"{"locale":"en","theme":"dark"}"#],
-                    ).unwrap();
+                    )
+                    .unwrap();
                 }
                 if version >= 3 {
                     c.execute("INSERT INTO ssh_profiles(id,name,host,port,username,fingerprint,remember_password) VALUES('ssh','Lab SSH','192.0.2.1',22,'tester','fixture',1)", []).unwrap();
@@ -606,12 +673,19 @@ mod tests {
             let reopened = Store::initialize(&path).unwrap();
             {
                 let c = reopened.connection().unwrap();
-                let actual: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+                let actual: i64 = c
+                    .pragma_query_value(None, "user_version", |r| r.get(0))
+                    .unwrap();
                 assert_eq!(actual, SCHEMA_VERSION);
-                let integrity: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+                let integrity: String = c
+                    .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+                    .unwrap();
                 assert_eq!(integrity, "ok");
             }
-            assert_eq!(store.settings().unwrap().locale, if version >= 1 { "en" } else { "ru" });
+            assert_eq!(
+                store.settings().unwrap().locale,
+                if version >= 1 { "en" } else { "ru" }
+            );
             if version >= 3 {
                 let p = reopened.ssh_profile("ssh").unwrap().unwrap();
                 assert_eq!(p.auth_method, "password");
@@ -632,19 +706,28 @@ mod tests {
 
     #[test]
     fn future_schema_is_rejected_and_failed_migration_rolls_back() {
-        let dir = std::env::temp_dir().join(format!("netstudio-schema-fail-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("netstudio-schema-fail-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let future = dir.join("future.db");
         {
             let c = Connection::open(&future).unwrap();
-            c.execute_batch("CREATE TABLE sentinel(value TEXT); INSERT INTO sentinel VALUES('keep');").unwrap();
-            c.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+            c.execute_batch(
+                "CREATE TABLE sentinel(value TEXT); INSERT INTO sentinel VALUES('keep');",
+            )
+            .unwrap();
+            c.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
         }
         assert!(Store::initialize(&future).is_err());
         {
             let c = Connection::open(&future).unwrap();
-            let version: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
-            let sentinel: String = c.query_row("SELECT value FROM sentinel", [], |r| r.get(0)).unwrap();
+            let version: i64 = c
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
+            let sentinel: String = c
+                .query_row("SELECT value FROM sentinel", [], |r| r.get(0))
+                .unwrap();
             assert_eq!(version, SCHEMA_VERSION + 1);
             assert_eq!(sentinel, "keep");
         }
@@ -657,12 +740,17 @@ mod tests {
             }
             c.pragma_update(None, "user_version", 7).unwrap();
             // The first statement in migration 8 succeeds; the second must fail.
-            c.execute_batch("ALTER TABLE ftp_profiles ADD COLUMN remote_directory TEXT NOT NULL DEFAULT '';").unwrap();
+            c.execute_batch(
+                "ALTER TABLE ftp_profiles ADD COLUMN remote_directory TEXT NOT NULL DEFAULT '';",
+            )
+            .unwrap();
         }
         assert!(Store::initialize(&broken).is_err());
         {
             let c = Connection::open(&broken).unwrap();
-            let version: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+            let version: i64 = c
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
             let local_column: i64 = c.query_row(
                 "SELECT count(*) FROM pragma_table_info('ftp_profiles') WHERE name='local_directory'",
                 [], |r| r.get(0),

@@ -4,19 +4,19 @@ use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use uuid::Uuid;
 
-pub mod firewall_policy;
-pub mod firewall_transaction;
-pub mod firewall_journal;
-pub mod firewall_guard;
-pub mod firewall_protocol;
-pub mod firewall_native_plan;
+pub mod adapt_connectivity;
 pub mod adapt_preflight;
 pub mod adapt_watchdog;
-pub mod adapt_connectivity;
-pub mod pktmon_session;
+pub mod firewall_guard;
+pub mod firewall_journal;
+pub mod firewall_native_plan;
+pub mod firewall_policy;
+pub mod firewall_protocol;
+pub mod firewall_transaction;
 pub mod pktmon_command;
-pub mod pktmon_journal;
 pub mod pktmon_files;
+pub mod pktmon_journal;
+pub mod pktmon_session;
 
 pub const LEASE_SECONDS: u32 = 90;
 

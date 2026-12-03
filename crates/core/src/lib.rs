@@ -3,9 +3,9 @@ pub mod capture_plan;
 pub mod lab_protocol;
 pub mod network_transaction;
 pub mod rdap;
-pub mod whois;
 pub mod subnet;
 pub mod tcp_stream;
+pub mod whois;
 
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

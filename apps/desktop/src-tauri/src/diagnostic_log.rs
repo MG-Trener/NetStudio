@@ -4,7 +4,10 @@ use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::PathBuf,
-    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::State;
@@ -226,17 +229,33 @@ fn safe_build(value: &str) -> bool {
     value == "local-unknown" || (value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 fn safe_event(line: &str) -> Option<serde_json::Value> {
-    if line.len() > 2048 { return None; }
+    if line.len() > 2048 {
+        return None;
+    }
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
     let command = v["command"].as_str()?;
     let build = v["build"].as_str()?;
     let session = uuid::Uuid::parse_str(v["session"].as_str()?).ok()?;
     let version = v["version"].as_str()?;
-    if !allowed(command) || !safe_build(build) || session.is_nil()
-        || version.is_empty() || version.len() > 32
-        || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.') { return None; }
-    let os = match v["os"].as_str()? { "windows" => "windows", "linux" => "linux", _ => "other" };
-    let arch = match v["arch"].as_str()? { "x86_64" => "x86_64", "aarch64" => "aarch64", _ => "other" };
+    if !allowed(command)
+        || !safe_build(build)
+        || session.is_nil()
+        || version.is_empty()
+        || version.len() > 32
+        || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    {
+        return None;
+    }
+    let os = match v["os"].as_str()? {
+        "windows" => "windows",
+        "linux" => "linux",
+        _ => "other",
+    };
+    let arch = match v["arch"].as_str()? {
+        "x86_64" => "x86_64",
+        "aarch64" => "aarch64",
+        _ => "other",
+    };
     let channel = match v["channel"].as_str() {
         Some("locked-preview") => "locked-preview",
         Some("locked-offline-preview") => "locked-offline-preview",
@@ -267,7 +286,8 @@ impl Log {
             return;
         }
         let result = (|| -> std::io::Result<()> {
-            crate::local_files::existing(&self.dir).map_err(|_| std::io::Error::other("Invalid log directory"))?;
+            crate::local_files::existing(&self.dir)
+                .map_err(|_| std::io::Error::other("Invalid log directory"))?;
             let path = self.path();
             regular_log(&path)?;
             let utc = SystemTime::now()
@@ -298,21 +318,30 @@ impl Log {
 impl LogState {
     pub fn new(dir: PathBuf) -> Self {
         let failed = fs::create_dir_all(&dir).is_err();
-        let s = Self(Arc::new(Mutex::new(Log {
-            dir,
-            enabled: true,
-            session: uuid::Uuid::new_v4().to_string(),
-            failed,
-        })), Arc::new(AtomicU64::new(0)));
+        let s = Self(
+            Arc::new(Mutex::new(Log {
+                dir,
+                enabled: true,
+                session: uuid::Uuid::new_v4().to_string(),
+                failed,
+            })),
+            Arc::new(AtomicU64::new(0)),
+        );
         s.event("application", "start", 0, "none");
         s
     }
     pub fn event(&self, command: &str, state: &str, elapsed: u64, err: &str) {
-        if !allowed(command) { return; }
+        if !allowed(command) {
+            return;
+        }
         if let Ok(mut g) = self.0.try_lock() {
             g.record(command, state, elapsed, err);
         } else {
-            let _ = self.1.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
+            let _ = self
+                .1
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                    Some(n.saturating_add(1))
+                });
         }
     }
 }
@@ -344,29 +373,48 @@ pub fn diagnostic_report(state: State<'_, LogState>) -> Result<String, ErrorDto>
     let mut events = String::new();
     let mut omitted = 0u64;
     let mut read_failed = false;
-    for name in ["netstudio-diagnostics.previous.jsonl", "netstudio-diagnostics.jsonl"] {
+    for name in [
+        "netstudio-diagnostics.previous.jsonl",
+        "netstudio-diagnostics.jsonl",
+    ] {
         let path = g.dir.join(name);
         match regular_log(&path) {
             Ok(false) => continue,
-            Err(_) => { read_failed = true; continue; }
+            Err(_) => {
+                read_failed = true;
+                continue;
+            }
             Ok(true) => {}
         }
         let mut bytes = Vec::new();
-        if fs::File::open(&path).and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes)).is_err() {
-            read_failed = true; continue;
+        if fs::File::open(&path)
+            .and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes))
+            .is_err()
+        {
+            read_failed = true;
+            continue;
         }
-        if bytes.len() as u64 > LIMIT { read_failed = true; bytes.truncate(LIMIT as usize); }
+        if bytes.len() as u64 > LIMIT {
+            read_failed = true;
+            bytes.truncate(LIMIT as usize);
+        }
         for line in bytes.split_inclusive(|b| *b == b'\n') {
             let event = if line.ends_with(b"\n") {
                 std::str::from_utf8(line).ok().and_then(safe_event)
-            } else { None };
+            } else {
+                None
+            };
             if let Some(event) = event {
                 let encoded = event.to_string();
                 if events.len() + encoded.len() + 1 > (2 * LIMIT) as usize {
-                    omitted += 1; continue;
+                    omitted += 1;
+                    continue;
                 }
-                events.push_str(&encoded); events.push('\n');
-            } else { omitted += 1; }
+                events.push_str(&encoded);
+                events.push('\n');
+            } else {
+                omitted += 1;
+            }
         }
     }
     let mut report = serde_json::json!({
@@ -374,7 +422,8 @@ pub fn diagnostic_report(state: State<'_, LogState>) -> Result<String, ErrorDto>
         "session":g.session,"loggingEnabled":g.enabled,"writeFailed":g.failed,
         "droppedEvents":state.1.load(Ordering::Relaxed),
         "exportOmittedRecords":omitted,"exportReadFailed":read_failed
-    }).to_string();
+    })
+    .to_string();
     report.push('\n');
     report.push_str(&events);
     Ok(report)
@@ -388,7 +437,9 @@ pub fn diagnostic_clear(state: State<'_, LogState>) -> Result<(), ErrorDto> {
         "netstudio-diagnostics.previous.jsonl",
     ] {
         let path = g.dir.join(name);
-        if !regular_log(&path).map_err(|_| ErrorDto::storage())? { continue; }
+        if !regular_log(&path).map_err(|_| ErrorDto::storage())? {
+            continue;
+        }
         match fs::remove_file(path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -409,7 +460,7 @@ mod tests {
         assert!(!output.contains("192.168.50.3"));
         assert_eq!(event["phase"], "unknown");
         assert_eq!(event["code"], "other");
-        assert!(safe_event(&line.replace("local-unknown","secret")).is_none());
+        assert!(safe_event(&line.replace("local-unknown", "secret")).is_none());
         assert!(safe_event("{invalid").is_none());
     }
     #[test]

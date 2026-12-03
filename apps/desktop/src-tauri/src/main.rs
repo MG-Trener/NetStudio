@@ -11,13 +11,13 @@ mod ftp_profiles;
 mod local_files;
 mod ping;
 mod pktmon;
-mod subnet_ping;
 mod profiles;
 mod rdap;
-mod whois;
 mod remote;
-mod trace;
 mod speed;
+mod subnet_ping;
+mod trace;
+mod whois;
 
 use netstudio_application::Probe;
 use netstudio_core::{ErrorDto, IpCalculation, ScanMode, ScanRequest};
@@ -165,10 +165,20 @@ fn job_page(job: &Job, requested_page: usize, only_open: bool) -> JobPage {
     let page = requested_page.min(page_count - 1);
     let first = page * SCAN_PAGE_SIZE;
     let results = if only_open {
-        job.open_indices.iter().skip(first).take(SCAN_PAGE_SIZE)
-            .filter_map(|&index| job.results.get(index)).cloned().collect()
+        job.open_indices
+            .iter()
+            .skip(first)
+            .take(SCAN_PAGE_SIZE)
+            .filter_map(|&index| job.results.get(index))
+            .cloned()
+            .collect()
     } else {
-        job.results.iter().skip(first).take(SCAN_PAGE_SIZE).cloned().collect()
+        job.results
+            .iter()
+            .skip(first)
+            .take(SCAN_PAGE_SIZE)
+            .cloned()
+            .collect()
     };
     JobPage {
         id: job.id.clone(),
@@ -325,7 +335,9 @@ async fn port_scan_start(
     let (ack, reply) = tokio::sync::oneshot::channel();
     let task_id = id.clone();
     tauri::async_runtime::spawn(async move {
-        let persisted = tokio::task::spawn_blocking(move || store.save_job(&initial_id, "running", &initial)).await;
+        let persisted =
+            tokio::task::spawn_blocking(move || store.save_job(&initial_id, "running", &initial))
+                .await;
         if !matches!(persisted, Ok(Ok(()))) {
             if let Ok(mut guard) = state.current.lock() {
                 if let Some(running) = guard.as_mut().filter(|r| r.job.id == task_id) {

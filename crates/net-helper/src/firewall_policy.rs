@@ -1,7 +1,7 @@
 //! Pure lifecycle guard for a future trusted firewall helper.
 //! No Windows API, persistence, elevation or IPC is implemented here.
-use std::net::Ipv4Addr;
 use serde::{Deserialize, Serialize};
+use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -138,15 +138,33 @@ mod tests {
             .unwrap()
             .unwrap();
         let disabled = desired_state(
-            &spec, Operation::Disable, Some(&created), Some(&created), false,
-        ).unwrap().unwrap();
+            &spec,
+            Operation::Disable,
+            Some(&created),
+            Some(&created),
+            false,
+        )
+        .unwrap()
+        .unwrap();
         assert!(!disabled.enabled);
         let enabled = desired_state(
-            &spec, Operation::Enable, Some(&disabled), Some(&disabled), false,
-        ).unwrap().unwrap();
+            &spec,
+            Operation::Enable,
+            Some(&disabled),
+            Some(&disabled),
+            false,
+        )
+        .unwrap()
+        .unwrap();
         assert!(enabled.enabled);
         assert_eq!(
-            desired_state(&spec, Operation::Delete, Some(&enabled), Some(&enabled), false),
+            desired_state(
+                &spec,
+                Operation::Delete,
+                Some(&enabled),
+                Some(&enabled),
+                false
+            ),
             Ok(None)
         );
     }
@@ -154,12 +172,36 @@ mod tests {
     #[test]
     fn refuses_foreign_changed_and_uncertain_rules() {
         let spec = fixture();
-        let current = RuleState { spec: spec.clone(), enabled: true };
-        assert_eq!(desired_state(&spec, Operation::Delete, None, Some(&current), false), Err(Refusal::MissingOwnership));
-        assert_eq!(desired_state(&spec, Operation::Create, None, Some(&current), false), Err(Refusal::ExistingRule));
-        let changed = RuleState { enabled: false, ..current.clone() };
-        assert_eq!(desired_state(&spec, Operation::Disable, Some(&current), Some(&changed), false), Err(Refusal::ChangedOrMissing));
-        assert_eq!(desired_state(&spec, Operation::Create, None, None, true), Err(Refusal::UncertainPreviousOperation));
+        let current = RuleState {
+            spec: spec.clone(),
+            enabled: true,
+        };
+        assert_eq!(
+            desired_state(&spec, Operation::Delete, None, Some(&current), false),
+            Err(Refusal::MissingOwnership)
+        );
+        assert_eq!(
+            desired_state(&spec, Operation::Create, None, Some(&current), false),
+            Err(Refusal::ExistingRule)
+        );
+        let changed = RuleState {
+            enabled: false,
+            ..current.clone()
+        };
+        assert_eq!(
+            desired_state(
+                &spec,
+                Operation::Disable,
+                Some(&current),
+                Some(&changed),
+                false
+            ),
+            Err(Refusal::ChangedOrMissing)
+        );
+        assert_eq!(
+            desired_state(&spec, Operation::Create, None, None, true),
+            Err(Refusal::UncertainPreviousOperation)
+        );
     }
 
     #[test]

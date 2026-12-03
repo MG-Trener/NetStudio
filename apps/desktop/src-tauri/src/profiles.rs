@@ -185,7 +185,9 @@ pub async fn ssh_profile_create(
     if !matches!(p.auth_method.as_str(), "password" | "key")
         || (p.auth_method == "key" && p.remember_password)
     {
-        return Err(ErrorDto::validation("Invalid profile authentication method"));
+        return Err(ErrorDto::validation(
+            "Invalid profile authentication method",
+        ));
     }
     if !request.verified
         || !remote::valid_fingerprint(&p.fingerprint)
@@ -228,7 +230,10 @@ pub async fn ssh_profile_create(
                 .as_ref()
                 .ok_or_else(|| ErrorDto::validation("Password required"))?;
             save_secret(&p, secret.as_str())?;
-            if store.ssh_profile_update(&p.id, &p.name, true, "password").is_err() {
+            if store
+                .ssh_profile_update(&p.id, &p.name, true, "password")
+                .is_err()
+            {
                 remove_secret(&p)?;
                 return Err(ErrorDto::storage());
             }
@@ -260,7 +265,9 @@ pub async fn ssh_profile_update(
             || (auth_method == "key" && matches!(&mode, PasswordMode::Replace))
             || (auth_method == "key" && p.remember_password && matches!(&mode, PasswordMode::Keep))
         {
-            return Err(ErrorDto::validation("Select a compatible authentication and password mode"));
+            return Err(ErrorDto::validation(
+                "Select a compatible authentication and password mode",
+            ));
         }
         match mode {
             PasswordMode::Keep => {}

@@ -147,11 +147,18 @@ pub struct Candidate {
 
 #[cfg(any(windows, test))]
 fn candidate_name(id: &str) -> bool {
-    let Some(uuid) = id.strip_prefix("NetStudio-") else { return false; };
-    uuid.len() == 36 && uuid.bytes().enumerate().all(|(i,b)| {
-        if [8,13,18,23].contains(&i) { b == b'-' }
-        else { b.is_ascii_hexdigit() }
-    }) && uuid != "00000000-0000-0000-0000-000000000000"
+    let Some(uuid) = id.strip_prefix("NetStudio-") else {
+        return false;
+    };
+    uuid.len() == 36
+        && uuid.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+        && uuid != "00000000-0000-0000-0000-000000000000"
 }
 
 #[cfg(any(windows, test))]
@@ -184,12 +191,15 @@ pub async fn inspect_candidate(id: &str) -> Result<Option<Candidate>, ReadError>
     if !candidate_name(id) {
         return Err(ReadError::InvalidOutput);
     }
-    let root = std::path::PathBuf::from(
-        std::env::var_os("SystemRoot").ok_or(ReadError::Unsupported)?
-    );
-    if !root.is_absolute() { return Err(ReadError::Unsupported); }
+    let root =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or(ReadError::Unsupported)?);
+    if !root.is_absolute() {
+        return Err(ReadError::Unsupported);
+    }
     let exe = root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    if !exe.is_file() { return Err(ReadError::Unsupported); }
+    if !exe.is_file() {
+        return Err(ReadError::Unsupported);
+    }
     // Read the store successfully before declaring absence. Never suppress
     // provider failures as "not found". No interpolation into PowerShell code.
     let script = r#"
@@ -225,9 +235,17 @@ $rows=@(foreach($r in $matches){
 ConvertTo-Json -InputObject ([pscustomobject]@{rules=$rows}) -Depth 5 -Compress
 "#;
     let raw = crate::diagnostics::run_with_env(
-        exe, &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        exe,
+        &[
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ],
         &[("NETSTUDIO_FIREWALL_CANDIDATE", id)],
-    ).await?;
+    )
+    .await?;
     decode_candidate(&raw, id)
 }
 
@@ -242,7 +260,12 @@ mod candidate_tests {
     const ID: &str = "NetStudio-00112233-4455-6677-8899-aabbccddeeff";
     #[test]
     fn candidate_scope_and_absence() {
-        for id in ["*", "NetStudio-*", "NetStudio-00000000-0000-0000-0000-000000000000", "NetStudio-00112233-4455-6677-8899-aabbccddeef;"] {
+        for id in [
+            "*",
+            "NetStudio-*",
+            "NetStudio-00000000-0000-0000-0000-000000000000",
+            "NetStudio-00112233-4455-6677-8899-aabbccddeef;",
+        ] {
             assert!(!candidate_name(id));
             assert!(decode_candidate(r#"{"rules":[]}"#, id).is_err());
         }

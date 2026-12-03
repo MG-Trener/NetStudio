@@ -380,7 +380,13 @@ pub async fn discovery_start(
                 let mut tasks = tokio::task::JoinSet::new();
                 for &ip in group {
                     let cached = observed(&current, &request, ip);
-                    tasks.spawn(probe_address(request.source, ip, cached, cancel.clone(), start));
+                    tasks.spawn(probe_address(
+                        request.source,
+                        ip,
+                        cached,
+                        cancel.clone(),
+                        start,
+                    ));
                 }
                 // Drain every worker, even on cancellation or failure. Dropping a
                 // blocking SendARP join handle would not stop the native call.
@@ -424,7 +430,9 @@ pub async fn discovery_start(
             s.message = match terminal {
                 "limited" => Some("Time budget reached; results are partial"),
                 "failed" => Some("Native discovery worker failed"),
-                "scope_changed" => Some("Network scope changed or inventory unavailable; results are partial"),
+                "scope_changed" => {
+                    Some("Network scope changed or inventory unavailable; results are partial")
+                }
                 _ => None,
             };
         });

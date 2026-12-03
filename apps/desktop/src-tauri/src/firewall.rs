@@ -90,11 +90,18 @@ fn profile_match(value: &str, profile: Profile) -> Match {
         if part.eq_ignore_ascii_case("any") || part.eq_ignore_ascii_case(profile.name()) {
             return Match::Possible;
         }
-        if !["Domain", "Private", "Public"].iter().any(|p| part.eq_ignore_ascii_case(p)) {
+        if !["Domain", "Private", "Public"]
+            .iter()
+            .any(|p| part.eq_ignore_ascii_case(p))
+        {
             unknown = true;
         }
     }
-    if unknown { Match::Unknown } else { Match::No }
+    if unknown {
+        Match::Unknown
+    } else {
+        Match::No
+    }
 }
 fn protocol_match(value: &str, protocol: Protocol) -> Match {
     let value = value.trim();
@@ -102,8 +109,20 @@ fn protocol_match(value: &str, protocol: Protocol) -> Match {
         return Match::Possible;
     }
     match value.to_ascii_lowercase().as_str() {
-        "tcp" | "6" => if matches!(protocol, Protocol::Tcp) { Match::Possible } else { Match::No },
-        "udp" | "17" => if matches!(protocol, Protocol::Udp) { Match::Possible } else { Match::No },
+        "tcp" | "6" => {
+            if matches!(protocol, Protocol::Tcp) {
+                Match::Possible
+            } else {
+                Match::No
+            }
+        }
+        "udp" | "17" => {
+            if matches!(protocol, Protocol::Udp) {
+                Match::Possible
+            } else {
+                Match::No
+            }
+        }
         "icmpv4" | "icmpv6" | "1" | "58" => Match::No,
         _ => Match::Unknown,
     }
@@ -112,13 +131,19 @@ fn ports_match(values: &[String], port: u16) -> Match {
     let mut unknown = values.is_empty();
     for value in values {
         let value = value.trim();
-        if value.eq_ignore_ascii_case("any") { return Match::Possible; }
+        if value.eq_ignore_ascii_case("any") {
+            return Match::Possible;
+        }
         if let Ok(single) = value.parse::<u16>() {
-            if single == port { return Match::Possible; }
+            if single == port {
+                return Match::Possible;
+            }
         } else if let Some((from, to)) = value.split_once('-') {
             match (from.parse::<u16>(), to.parse::<u16>()) {
                 (Ok(a), Ok(b)) if a <= b => {
-                    if (a..=b).contains(&port) { return Match::Possible; }
+                    if (a..=b).contains(&port) {
+                        return Match::Possible;
+                    }
                 }
                 _ => unknown = true,
             }
@@ -126,22 +151,33 @@ fn ports_match(values: &[String], port: u16) -> Match {
             unknown = true;
         }
     }
-    if unknown { Match::Unknown } else { Match::No }
+    if unknown {
+        Match::Unknown
+    } else {
+        Match::No
+    }
 }
 fn rule_match(rule: &Rule, request: &Request) -> Match {
-    if rule.enabled.eq_ignore_ascii_case("false")
-        || rule.direction.eq_ignore_ascii_case("outbound") {
+    if rule.enabled.eq_ignore_ascii_case("false") || rule.direction.eq_ignore_ascii_case("outbound")
+    {
         return Match::No;
     }
     let p = profile_match(&rule.profile, request.profile);
-    if p == Match::No { return Match::No; }
-    if !rule.filters_known { return Match::Unknown; }
+    if p == Match::No {
+        return Match::No;
+    }
+    if !rule.filters_known {
+        return Match::Unknown;
+    }
     let proto = protocol_match(&rule.protocol, request.protocol);
     let ports = ports_match(&rule.local_ports, request.port);
-    if proto == Match::No || ports == Match::No { return Match::No; }
+    if proto == Match::No || ports == Match::No {
+        return Match::No;
+    }
     if [p, proto, ports].contains(&Match::Unknown)
         || !rule.enabled.eq_ignore_ascii_case("true")
-        || !rule.direction.eq_ignore_ascii_case("inbound") {
+        || !rule.direction.eq_ignore_ascii_case("inbound")
+    {
         Match::Unknown
     } else {
         Match::Possible
@@ -191,7 +227,10 @@ fn prepare(s: &Inventory, r: Request) -> Result<Plan, ErrorDto> {
     if s.truncated || s.filters_incomplete {
         blockers.push("inventory_partial");
     }
-    let mut matches = s.profiles.iter().filter(|p| p.name.eq_ignore_ascii_case(r.profile.name()));
+    let mut matches = s
+        .profiles
+        .iter()
+        .filter(|p| p.name.eq_ignore_ascii_case(r.profile.name()));
     let profile = matches.next();
     if matches.next().is_some() {
         blockers.push("profile_ambiguous");
@@ -222,25 +261,49 @@ fn prepare(s: &Inventory, r: Request) -> Result<Plan, ErrorDto> {
     let mut related_rules = Vec::new();
     for rule in &s.rules {
         let evidence = rule_match(rule, &r);
-        if evidence == Match::No { continue; }
+        if evidence == Match::No {
+            continue;
+        }
         let block = rule.action.eq_ignore_ascii_case("block");
         let allow = rule.action.eq_ignore_ascii_case("allow");
-        if block { possible_blocks += 1; }
-        if allow { possible_allows += 1; }
-        if evidence == Match::Unknown || (!block && !allow) { unknown_conditions += 1; }
+        if block {
+            possible_blocks += 1;
+        }
+        if allow {
+            possible_allows += 1;
+        }
+        if evidence == Match::Unknown || (!block && !allow) {
+            unknown_conditions += 1;
+        }
         related_rules.push(RelatedRule {
-            id: rule.id.clone(), name: rule.name.clone(), action: rule.action.clone(),
-            profile: rule.profile.clone(), protocol: rule.protocol.clone(),
+            id: rule.id.clone(),
+            name: rule.name.clone(),
+            action: rule.action.clone(),
+            profile: rule.profile.clone(),
+            protocol: rule.protocol.clone(),
             local_ports: rule.local_ports.clone(),
-            evidence: if evidence == Match::Unknown { "unknown" } else { "possible" },
+            evidence: if evidence == Match::Unknown {
+                "unknown"
+            } else {
+                "possible"
+            },
         });
     }
     // Put potentially blocking and uncertain rules before allow rules.
-    related_rules.sort_by_key(|rule| (!rule.action.eq_ignore_ascii_case("block"), rule.evidence != "unknown"));
+    related_rules.sort_by_key(|rule| {
+        (
+            !rule.action.eq_ignore_ascii_case("block"),
+            rule.evidence != "unknown",
+        )
+    });
     let related_truncated = related_rules.len() > 100;
     related_rules.truncate(100);
-    if possible_blocks > 0 { blockers.push("review_block_rules"); }
-    if unknown_conditions > 0 { blockers.push("review_unknown_rules"); }
+    if possible_blocks > 0 {
+        blockers.push("review_block_rules");
+    }
+    if unknown_conditions > 0 {
+        blockers.push("review_unknown_rules");
+    }
     Ok(Plan {
         id: format!("NetStudio-{}", uuid::Uuid::new_v4()),
         protocol: r.protocol,
@@ -304,15 +367,26 @@ mod tests {
     #[test]
     fn matching_excludes_only_known_contradictions() {
         let mut request = Request {
-            protocol: Protocol::Tcp, port: 9507, profile: Profile::Private,
-            remote_address: "192.168.50.3".into(), description: "fixture".into(),
+            protocol: Protocol::Tcp,
+            port: 9507,
+            profile: Profile::Private,
+            remote_address: "192.168.50.3".into(),
+            description: "fixture".into(),
         };
         let mut rule = Rule {
-            id: "fixture".into(), name: "fixture".into(), enabled: "True".into(),
-            direction: "Inbound".into(), action: "Block".into(), profile: "Private".into(),
-            source_type: "Local".into(), policy_source: "PersistentStore".into(),
-            protocol: "6".into(), local_ports: vec!["9500-9510".into()],
-            remote_ports: vec![], local_addresses: vec![], remote_addresses: vec![],
+            id: "fixture".into(),
+            name: "fixture".into(),
+            enabled: "True".into(),
+            direction: "Inbound".into(),
+            action: "Block".into(),
+            profile: "Private".into(),
+            source_type: "Local".into(),
+            policy_source: "PersistentStore".into(),
+            protocol: "6".into(),
+            local_ports: vec!["9500-9510".into()],
+            remote_ports: vec![],
+            local_addresses: vec![],
+            remote_addresses: vec![],
             filters_known: true,
         };
         assert_eq!(rule_match(&rule, &request), Match::Possible);
@@ -332,14 +406,28 @@ mod tests {
     #[test]
     fn unknown_and_duplicate_profiles_are_blockers() {
         let p = firewall::Profile {
-            name:"Private".into(),enabled:"True".into(),default_inbound:"Block".into(),
-            default_outbound:"Allow".into(),allow_local_rules:"NotConfigured".into(),
-            allow_inbound_rules:"Unknown".into(),
+            name: "Private".into(),
+            enabled: "True".into(),
+            default_inbound: "Block".into(),
+            default_outbound: "Allow".into(),
+            allow_local_rules: "NotConfigured".into(),
+            allow_inbound_rules: "Unknown".into(),
         };
-        let inventory = Inventory { profiles:vec![p.clone(),p],rules:vec![],total:0,truncated:false,filters_incomplete:false };
-        let request = Request {protocol:Protocol::Tcp,port:9507,profile:Profile::Private,
-            remote_address:"192.168.50.3".into(),description:"fixture".into()};
-        let plan = prepare(&inventory,request).unwrap();
+        let inventory = Inventory {
+            profiles: vec![p.clone(), p],
+            rules: vec![],
+            total: 0,
+            truncated: false,
+            filters_incomplete: false,
+        };
+        let request = Request {
+            protocol: Protocol::Tcp,
+            port: 9507,
+            profile: Profile::Private,
+            remote_address: "192.168.50.3".into(),
+            description: "fixture".into(),
+        };
+        let plan = prepare(&inventory, request).unwrap();
         assert!(plan.blockers.contains(&"profile_ambiguous"));
         assert!(plan.blockers.contains(&"local_rules_unknown"));
         assert!(plan.blockers.contains(&"inbound_rules_unknown"));

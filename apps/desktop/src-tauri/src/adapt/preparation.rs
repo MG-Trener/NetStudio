@@ -69,36 +69,70 @@ fn baseline_check(saved: &Preparation, current: &Inventory) -> BaselineCheck {
         rows
     }
     let addresses = |s: &Inventory| {
-        sorted(s.addresses.iter().map(|a| (a.index, a.ip.clone(), a.prefix)).collect())
+        sorted(
+            s.addresses
+                .iter()
+                .map(|a| (a.index, a.ip.clone(), a.prefix))
+                .collect(),
+        )
     };
     let routes = |s: &Inventory| {
-        sorted(s.routes.iter().map(|r| (r.index, r.destination.clone(), r.gateway.clone(), r.metric)).collect())
+        sorted(
+            s.routes
+                .iter()
+                .map(|r| (r.index, r.destination.clone(), r.gateway.clone(), r.metric))
+                .collect(),
+        )
     };
     let adapters = |s: &Inventory| {
-        sorted(s.adapters.iter().map(|a| (
-            a.index, a.guid.clone(), a.name.clone(), a.mac.clone(), a.physical,
-            a.dhcp.clone(), sorted(a.dns.clone()),
-        )).collect())
+        sorted(
+            s.adapters
+                .iter()
+                .map(|a| {
+                    (
+                        a.index,
+                        a.guid.clone(),
+                        a.name.clone(),
+                        a.mac.clone(),
+                        a.physical,
+                        a.dhcp.clone(),
+                        sorted(a.dns.clone()),
+                    )
+                })
+                .collect(),
+        )
     };
-    let adapter_identity_matches = current.adapters.iter().any(|a|
-        a.index == saved.index && a.guid == saved.adapter_guid && a.physical
-    );
-    let candidate_absent = !current.addresses.iter().any(|a|
-        a.ip.parse::<Ipv4Addr>().ok() == Some(saved.candidate)
-    );
+    let adapter_identity_matches = current
+        .adapters
+        .iter()
+        .any(|a| a.index == saved.index && a.guid == saved.adapter_guid && a.physical);
+    let candidate_absent = !current
+        .addresses
+        .iter()
+        .any(|a| a.ip.parse::<Ipv4Addr>().ok() == Some(saved.candidate));
     let addresses_match = addresses(&saved.before) == addresses(current);
     let routes_match = routes(&saved.before) == routes(current);
     let adapter_settings_match = adapters(&saved.before) == adapters(current);
     let state = if current.truncated || saved.before.truncated {
         "unknown"
-    } else if adapter_identity_matches && candidate_absent && addresses_match
-        && routes_match && adapter_settings_match {
+    } else if adapter_identity_matches
+        && candidate_absent
+        && addresses_match
+        && routes_match
+        && adapter_settings_match
+    {
         "matches_baseline"
     } else {
         "different"
     };
-    BaselineCheck { state, adapter_identity_matches, candidate_absent,
-        addresses_match, routes_match, adapter_settings_match }
+    BaselineCheck {
+        state,
+        adapter_identity_matches,
+        candidate_absent,
+        addresses_match,
+        routes_match,
+        adapter_settings_match,
+    }
 }
 
 fn now() -> Result<i64, ErrorDto> {
@@ -232,17 +266,33 @@ fn review(saved: Preparation, current: &Inventory) -> Result<Review, ErrorDto> {
     };
     let baseline_check = baseline_check(&saved, current);
     let mut trial_blockers = Vec::new();
-    if state != "prepared" { trial_blockers.push("proposal_not_current"); }
-    if !(24..=30).contains(&saved.prefix) { trial_blockers.push("trial_prefix_unsupported"); }
-    if baseline_check.state != "matches_baseline" { trial_blockers.push("baseline_not_matched"); }
+    if state != "prepared" {
+        trial_blockers.push("proposal_not_current");
+    }
+    if !(24..=30).contains(&saved.prefix) {
+        trial_blockers.push("trial_prefix_unsupported");
+    }
+    if baseline_check.state != "matches_baseline" {
+        trial_blockers.push("baseline_not_matched");
+    }
     // Same conservative policy is used by the isolated helper, which must
     // obtain its own fresh snapshot before any future native lease operation.
-    if let Ok(guid) = saved.adapter_guid.trim_matches(['{','}']).parse::<uuid::Uuid>() {
+    if let Ok(guid) = saved
+        .adapter_guid
+        .trim_matches(['{', '}'])
+        .parse::<uuid::Uuid>()
+    {
         let check = netstudio_platform::adapt::trial::check(
-            current, guid, saved.candidate, saved.target, saved.prefix,
+            current,
+            guid,
+            saved.candidate,
+            saved.target,
+            saved.prefix,
         );
         for blocker in check.blockers {
-            if !trial_blockers.contains(&blocker) { trial_blockers.push(blocker); }
+            if !trial_blockers.contains(&blocker) {
+                trial_blockers.push(blocker);
+            }
         }
     } else {
         trial_blockers.push("trial_identity");

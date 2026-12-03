@@ -31,7 +31,10 @@ pub struct QueryResult {
 
 impl QueryResult {
     fn unavailable(state: &'static str) -> Self {
-        Self { state, output: None }
+        Self {
+            state,
+            output: None,
+        }
     }
 }
 
@@ -47,12 +50,17 @@ pub struct CapabilityHints {
 
 // Token presence is only a hint, not a syntax, permission or ownership check.
 fn capability_hints(output: Option<&str>) -> CapabilityHints {
-    let words = output.unwrap_or("").split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-        .map(str::to_ascii_lowercase).collect::<Vec<_>>();
+    let words = output
+        .unwrap_or("")
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>();
     let has = |word: &str| words.iter().any(|w| w == word);
     CapabilityHints {
-        start_mentioned: has("start"), stop_mentioned: has("stop"),
-        filter_mentioned: has("filter"), convert_mentioned: has("etl2pcap"),
+        start_mentioned: has("start"),
+        stop_mentioned: has("stop"),
+        filter_mentioned: has("filter"),
+        convert_mentioned: has("etl2pcap"),
         native_verified: false,
     }
 }
@@ -90,7 +98,8 @@ async fn read_query(path: &std::path::Path, query: Query) -> QueryResult {
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(6),
         crate::diagnostics::run_with_env(path.to_path_buf(), query.args(), &[]),
-    ).await;
+    )
+    .await;
     match result {
         Ok(Ok(output)) if output.len() <= 256 * 1024 => QueryResult {
             state: "ok",
@@ -134,7 +143,14 @@ pub async fn inventory() -> Inventory {
     #[cfg(not(target_os = "windows"))]
     {
         // Keep fixed query contract compiled on non-Windows without invoking it.
-        let _ = [Query::Help, Query::Status, Query::Filters, Query::Components, Query::Counters].map(Query::args);
+        let _ = [
+            Query::Help,
+            Query::Status,
+            Query::Filters,
+            Query::Components,
+            Query::Counters,
+        ]
+        .map(Query::args);
         unavailable("unsupported")
     }
 }
@@ -155,10 +171,20 @@ mod tests {
     #[test]
     fn help_is_only_a_hint_not_authorization() {
         let hints = capability_hints(Some("Start | STOP | filter | etl2pcap"));
-        assert!(hints.start_mentioned && hints.stop_mentioned && hints.filter_mentioned && hints.convert_mentioned);
+        assert!(
+            hints.start_mentioned
+                && hints.stop_mentioned
+                && hints.filter_mentioned
+                && hints.convert_mentioned
+        );
         assert!(!hints.native_verified);
         let hints = capability_hints(Some("restart nonstop filters etl2pcap-extra"));
-        assert!(!hints.start_mentioned && !hints.stop_mentioned && !hints.filter_mentioned && !hints.convert_mentioned);
+        assert!(
+            !hints.start_mentioned
+                && !hints.stop_mentioned
+                && !hints.filter_mentioned
+                && !hints.convert_mentioned
+        );
     }
 
     #[test]

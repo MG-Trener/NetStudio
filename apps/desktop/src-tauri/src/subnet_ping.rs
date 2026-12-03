@@ -71,12 +71,20 @@ fn unavailable() -> ErrorDto {
 }
 #[tauri::command]
 pub fn subnet_ping_get(state: State<'_, SubnetPingState>) -> Result<Option<Snapshot>, ErrorDto> {
-    Ok(state.0.lock().map_err(|_| unavailable())?.as_ref().map(|job| job.snapshot.clone()))
+    Ok(state
+        .0
+        .lock()
+        .map_err(|_| unavailable())?
+        .as_ref()
+        .map(|job| job.snapshot.clone()))
 }
 #[tauri::command]
 pub fn subnet_ping_cancel(id: String, state: State<'_, SubnetPingState>) -> Result<(), ErrorDto> {
     let mut guard = state.0.lock().map_err(|_| unavailable())?;
-    let job = guard.as_mut().filter(|job| job.snapshot.id == id).ok_or_else(unavailable)?;
+    let job = guard
+        .as_mut()
+        .filter(|job| job.snapshot.id == id)
+        .ok_or_else(unavailable)?;
     if job.snapshot.state == "running" {
         job.snapshot.state = "cancelling";
         job.cancel.cancel();
@@ -84,7 +92,10 @@ pub fn subnet_ping_cancel(id: String, state: State<'_, SubnetPingState>) -> Resu
     Ok(())
 }
 #[tauri::command]
-pub fn subnet_ping_start(request: Request, state: State<'_, SubnetPingState>) -> Result<String, ErrorDto> {
+pub fn subnet_ping_start(
+    request: Request,
+    state: State<'_, SubnetPingState>,
+) -> Result<String, ErrorDto> {
     let ips = targets(&request)?;
     if !ping::available() {
         return Err(ErrorDto::validation("System ICMP adapter unavailable"));
@@ -94,11 +105,20 @@ pub fn subnet_ping_start(request: Request, state: State<'_, SubnetPingState>) ->
     let state = state.inner().clone();
     {
         let mut guard = state.0.lock().map_err(|_| unavailable())?;
-        if guard.as_ref().is_some_and(|job| matches!(job.snapshot.state, "running" | "cancelling")) {
+        if guard
+            .as_ref()
+            .is_some_and(|job| matches!(job.snapshot.state, "running" | "cancelling"))
+        {
             return Err(ErrorDto::validation("Subnet discovery already active"));
         }
         *guard = Some(Job {
-            snapshot: Snapshot { id: id.clone(), cidr: request.cidr, total: ips.len(), state: "running", rows: Vec::new() },
+            snapshot: Snapshot {
+                id: id.clone(),
+                cidr: request.cidr,
+                total: ips.len(),
+                state: "running",
+                rows: Vec::new(),
+            },
             cancel: cancel.clone(),
         });
     }
@@ -109,13 +129,22 @@ pub fn subnet_ping_start(request: Request, state: State<'_, SubnetPingState>) ->
         let mut failed = false;
         loop {
             while tasks.len() < 8 && !cancel.is_cancelled() {
-                let Some(ip) = remaining.next() else { break; };
+                let Some(ip) = remaining.next() else {
+                    break;
+                };
                 let token = cancel.clone();
                 tasks.spawn(async move {
-                    ping::probe(IpAddr::V4(ip), 1000, &token).await.map(|result| Row { ip: ip.to_string(), result })
+                    ping::probe(IpAddr::V4(ip), 1000, &token)
+                        .await
+                        .map(|result| Row {
+                            ip: ip.to_string(),
+                            result,
+                        })
                 });
             }
-            let Some(result) = tasks.join_next().await else { break; };
+            let Some(result) = tasks.join_next().await else {
+                break;
+            };
             match result {
                 Ok(Some(row)) => {
                     if let Ok(mut guard) = state.0.lock() {
@@ -125,12 +154,21 @@ pub fn subnet_ping_start(request: Request, state: State<'_, SubnetPingState>) ->
                     }
                 }
                 Ok(None) => {}
-                Err(_) => { failed = true; cancel.cancel(); }
+                Err(_) => {
+                    failed = true;
+                    cancel.cancel();
+                }
             }
         }
         if let Ok(mut guard) = state.0.lock() {
             if let Some(job) = guard.as_mut().filter(|job| job.snapshot.id == job_id) {
-                job.snapshot.state = if failed { "failed" } else if cancel.is_cancelled() { "cancelled" } else { "completed" };
+                job.snapshot.state = if failed {
+                    "failed"
+                } else if cancel.is_cancelled() {
+                    "cancelled"
+                } else {
+                    "completed"
+                };
             }
         };
     });
@@ -142,7 +180,10 @@ mod tests {
     use super::*;
     #[test]
     fn private_bounded_hosts_only() {
-        let mut request = Request { cidr: "192.168.50.106/24".into(), authorized: true };
+        let mut request = Request {
+            cidr: "192.168.50.106/24".into(),
+            authorized: true,
+        };
         let ips = targets(&request).unwrap();
         assert_eq!(ips.len(), 254);
         assert_eq!(ips[0], Ipv4Addr::new(192, 168, 50, 1));

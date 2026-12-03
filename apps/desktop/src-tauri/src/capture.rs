@@ -1,7 +1,13 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
-use netstudio_core::{capture::{parse, Capture, MAX_CAPTURE_BYTES}, ErrorDto};
+use netstudio_core::{
+    capture::{parse, Capture, MAX_CAPTURE_BYTES},
+    ErrorDto,
+};
+use std::{
+    sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant},
+};
 use tauri::State;
-use std::{sync::{Arc, Mutex, Weak}, time::{Duration, Instant}};
 
 #[path = "capture_cache.rs"]
 mod cache;
@@ -23,7 +29,11 @@ pub struct CaptureState(Arc<tokio::sync::Semaphore>, CaptureCache, Arc<ImportSlo
 
 impl Default for CaptureState {
     fn default() -> Self {
-        Self(Arc::new(tokio::sync::Semaphore::new(1)), Mutex::new(None), Arc::new(Mutex::new(None)))
+        Self(
+            Arc::new(tokio::sync::Semaphore::new(1)),
+            Mutex::new(None),
+            Arc::new(Mutex::new(None)),
+        )
     }
 }
 
@@ -44,9 +54,15 @@ async fn expire_import(slot: Weak<ImportSlot>, id: String) {
     let mut delay = IMPORT_IDLE_LIMIT;
     loop {
         tokio::time::sleep(delay).await;
-        let Some(slot) = slot.upgrade() else { return; };
-        let Ok(mut guard) = slot.lock() else { return; };
-        let Some(import) = guard.as_ref().filter(|i| i.id == id) else { return; };
+        let Some(slot) = slot.upgrade() else {
+            return;
+        };
+        let Ok(mut guard) = slot.lock() else {
+            return;
+        };
+        let Some(import) = guard.as_ref().filter(|i| i.id == id) else {
+            return;
+        };
         delay = IMPORT_IDLE_LIMIT.saturating_sub(import.last_activity.elapsed());
         if delay.is_zero() {
             drop(guard.take());
@@ -57,7 +73,11 @@ async fn expire_import(slot: Weak<ImportSlot>, id: String) {
 }
 
 fn import_conflict() -> ErrorDto {
-    ErrorDto { code: "conflict", message: "Capture import busy, closed or replaced", retryable: true }
+    ErrorDto {
+        code: "conflict",
+        message: "Capture import busy, closed or replaced",
+        retryable: true,
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -71,20 +91,40 @@ pub struct ImportProgress {
 }
 
 #[tauri::command]
-pub fn capture_import_begin(size: usize, state: State<'_, CaptureState>) -> Result<String, ErrorDto> {
+pub fn capture_import_begin(
+    size: usize,
+    state: State<'_, CaptureState>,
+) -> Result<String, ErrorDto> {
     let reader = Reader::new(size).map_err(ErrorDto::validation)?;
     let mut slot = state.2.lock().map_err(|_| import_conflict())?;
-    let permit = state.0.clone().try_acquire_owned().map_err(|_| import_conflict())?;
+    let permit = state
+        .0
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| import_conflict())?;
     cache::clear(&state.1)?;
     let id = uuid::Uuid::new_v4().to_string();
-    *slot = Some(Import { id: id.clone(), last_activity: Instant::now(), reader, permit });
+    *slot = Some(Import {
+        id: id.clone(),
+        last_activity: Instant::now(),
+        reader,
+        permit,
+    });
     drop(slot);
-    drop(tauri::async_runtime::spawn(expire_import(Arc::downgrade(&state.2), id.clone())));
+    drop(tauri::async_runtime::spawn(expire_import(
+        Arc::downgrade(&state.2),
+        id.clone(),
+    )));
     Ok(id)
 }
 
 #[tauri::command]
-pub fn capture_import_append(id: String, offset: usize, data: String, state: State<'_, CaptureState>) -> Result<ImportProgress, ErrorDto> {
+pub fn capture_import_append(
+    id: String,
+    offset: usize,
+    data: String,
+    state: State<'_, CaptureState>,
+) -> Result<ImportProgress, ErrorDto> {
     let mut slot = state.2.lock().map_err(|_| import_conflict())?;
     if slot.as_ref().is_none_or(|import| import.id != id) {
         return Err(import_conflict());
@@ -94,9 +134,14 @@ pub fn capture_import_append(id: String, offset: usize, data: String, state: Sta
         if data.len() > MAX_CHUNK.div_ceil(3) * 4 {
             return Err(ErrorDto::validation("Capture chunk exceeds 256 KiB"));
         }
-        let bytes = STANDARD.decode(data).map_err(|_| ErrorDto::validation("Invalid capture encoding"))?;
+        let bytes = STANDARD
+            .decode(data)
+            .map_err(|_| ErrorDto::validation("Invalid capture encoding"))?;
         let import = slot.as_mut().ok_or_else(import_conflict)?;
-        import.reader.feed(offset, &bytes).map_err(ErrorDto::validation)?;
+        import
+            .reader
+            .feed(offset, &bytes)
+            .map_err(ErrorDto::validation)?;
         import.last_activity = Instant::now();
         Ok(ImportProgress {
             id: import.id.clone(),
@@ -106,12 +151,17 @@ pub fn capture_import_append(id: String, offset: usize, data: String, state: Sta
             limited: import.reader.limited(),
         })
     })();
-    if result.is_err() { drop(slot.take()); }
+    if result.is_err() {
+        drop(slot.take());
+    }
     result
 }
 
 #[tauri::command]
-pub async fn capture_import_finish(id: String, state: State<'_, CaptureState>) -> Result<Summary, ErrorDto> {
+pub async fn capture_import_finish(
+    id: String,
+    state: State<'_, CaptureState>,
+) -> Result<Summary, ErrorDto> {
     let import = {
         let mut slot = state.2.lock().map_err(|_| import_conflict())?;
         if slot.as_ref().is_none_or(|import| import.id != id) {
@@ -122,8 +172,12 @@ pub async fn capture_import_finish(id: String, state: State<'_, CaptureState>) -
     let (capture, _permit) = tokio::task::spawn_blocking(move || {
         let capture = import.reader.finish().map_err(ErrorDto::validation)?;
         Ok::<_, ErrorDto>((capture, import.permit))
-    }).await.map_err(|_| ErrorDto {
-        code: "internal", message: "Capture finalization worker failed", retryable: false,
+    })
+    .await
+    .map_err(|_| ErrorDto {
+        code: "internal",
+        message: "Capture finalization worker failed",
+        retryable: false,
     })??;
     cache::replace(&state.1, capture)
 }
@@ -138,7 +192,10 @@ pub fn capture_import_abort(id: String, state: State<'_, CaptureState>) -> Resul
 }
 
 #[tauri::command]
-pub async fn capture_parse(data: String, state: State<'_, CaptureState>) -> Result<Summary, ErrorDto> {
+pub async fn capture_parse(
+    data: String,
+    state: State<'_, CaptureState>,
+) -> Result<Summary, ErrorDto> {
     // Only explicitly selected bytes, never an arbitrary path or shell command.
     if data.len() > MAX_CAPTURE_BYTES.div_ceil(3) * 4 {
         return Err(ErrorDto::validation("Capture exceeds 8 MiB limit"));
@@ -150,11 +207,14 @@ pub async fn capture_parse(data: String, state: State<'_, CaptureState>) -> Resu
     })?;
     cache::clear(&state.1)?;
     let (capture, _permit) = tokio::task::spawn_blocking(move || {
-        let bytes = STANDARD.decode(data)
+        let bytes = STANDARD
+            .decode(data)
             .map_err(|_| ErrorDto::validation("Invalid capture encoding"))?;
         let capture = parse(&bytes).map_err(ErrorDto::validation)?;
         Ok::<_, ErrorDto>((capture, permit))
-    }).await.map_err(|_| ErrorDto {
+    })
+    .await
+    .map_err(|_| ErrorDto {
         code: "internal",
         message: "Capture import worker failed",
         retryable: false,
@@ -168,15 +228,20 @@ pub async fn capture_lab_analyze(
     state: State<'_, CaptureState>,
 ) -> Result<netstudio_core::lab_protocol::PairAnalysis, ErrorDto> {
     let permit = state.0.clone().try_acquire_owned().map_err(|_| ErrorDto {
-        code: "conflict", message: "Capture analysis already running", retryable: true,
+        code: "conflict",
+        message: "Capture analysis already running",
+        retryable: true,
     })?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         netstudio_core::lab_protocol::analyze_request(request)
     })
-        .await.map_err(|_| ErrorDto {
-            code: "internal", message: "Protocol analysis worker failed", retryable: false,
-        })?
+    .await
+    .map_err(|_| ErrorDto {
+        code: "internal",
+        message: "Protocol analysis worker failed",
+        retryable: false,
+    })?
 }
 
 // Conversion uses only app-generated paths and fixed native argv, never a
@@ -203,17 +268,31 @@ pub struct ConvertedSummary {
 }
 
 #[tauri::command]
-pub fn capture_page(id: String, page: usize, protocol: String, query: String, state: State<'_, CaptureState>) -> Result<cache::Page, ErrorDto> {
+pub fn capture_page(
+    id: String,
+    page: usize,
+    protocol: String,
+    query: String,
+    state: State<'_, CaptureState>,
+) -> Result<cache::Page, ErrorDto> {
     cache::page(&state.1, &id, page, &protocol, &query)
 }
 
 #[tauri::command]
-pub fn capture_packet(id: String, number: usize, state: State<'_, CaptureState>) -> Result<serde_json::Value, ErrorDto> {
+pub fn capture_packet(
+    id: String,
+    number: usize,
+    state: State<'_, CaptureState>,
+) -> Result<serde_json::Value, ErrorDto> {
     cache::packet(&state.1, &id, number)
 }
 
 #[tauri::command]
-pub fn capture_stream(id: String, number: usize, state: State<'_, CaptureState>) -> Result<serde_json::Value, ErrorDto> {
+pub fn capture_stream(
+    id: String,
+    number: usize,
+    state: State<'_, CaptureState>,
+) -> Result<serde_json::Value, ErrorDto> {
     cache::stream(&state.1, &id, number)
 }
 
@@ -231,7 +310,12 @@ fn converter_args(mode: EtlMode, component_id: Option<u32>) -> Result<Vec<String
     if component_id == Some(0) {
         return Err(ErrorDto::validation("Component ID must be positive"));
     }
-    let mut args = vec!["etl2pcap".into(), "input.etl".into(), "--out".into(), "output.pcapng".into()];
+    let mut args = vec![
+        "etl2pcap".into(),
+        "input.etl".into(),
+        "--out".into(),
+        "output.pcapng".into(),
+    ];
     if matches!(mode, EtlMode::Drops) {
         args.push("--drop-only".into());
     }
@@ -245,18 +329,32 @@ fn converter_args(mode: EtlMode, component_id: Option<u32>) -> Result<Vec<String
 mod etl {
     use super::*;
     use crate::local_files;
-    use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, process::Stdio, time::{Duration, Instant}};
+    use std::{
+        fs,
+        io::{Read, Write},
+        path::{Path, PathBuf},
+        process::Stdio,
+        time::{Duration, Instant},
+    };
     use tauri::Manager;
 
     fn fail(message: &'static str) -> ErrorDto {
-        ErrorDto { code: "conversion_failed", message, retryable: true }
+        ErrorDto {
+            code: "conversion_failed",
+            message,
+            retryable: true,
+        }
     }
 
     fn check_output(path: &Path) -> Result<bool, ErrorDto> {
         match fs::symlink_metadata(path) {
-            Ok(meta) if local_files::is_link(&meta) || !meta.is_file() => Err(fail("Unexpected conversion output type")),
+            Ok(meta) if local_files::is_link(&meta) || !meta.is_file() => {
+                Err(fail("Unexpected conversion output type"))
+            }
             Ok(meta) if meta.len() > MAX_CAPTURE_BYTES as u64 => Err(ErrorDto {
-                code: "output_limit", message: "Converted PCAPNG exceeds 8 MiB analyzer limit", retryable: false,
+                code: "output_limit",
+                message: "Converted PCAPNG exceeds 8 MiB analyzer limit",
+                retryable: false,
             }),
             Ok(_) => Ok(true),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -267,29 +365,54 @@ mod etl {
     const TERMINATION_UNKNOWN: &str = "conversion_termination_unknown";
 
     async fn run(dir: &Path, args: &[String]) -> Result<Capture, ErrorDto> {
-        if !local_files::existing(dir)?.is_dir() { return Err(fail("Invalid conversion directory")); }
-        let root = std::env::var_os("SystemRoot").map(PathBuf::from)
-            .filter(|p| p.is_absolute()).ok_or_else(|| fail("Windows system directory unavailable"))?;
+        if !local_files::existing(dir)?.is_dir() {
+            return Err(fail("Invalid conversion directory"));
+        }
+        let root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| fail("Windows system directory unavailable"))?;
         let exe = root.join("System32").join("pktmon.exe");
         if !exe.is_file() {
-            return Err(ErrorDto { code: "unsupported", message: "Pktmon executable not found", retryable: false });
+            return Err(ErrorDto {
+                code: "unsupported",
+                message: "Pktmon executable not found",
+                retryable: false,
+            });
         }
         let output = dir.join("output.pcapng");
-        if check_output(&output)? { return Err(fail("Conversion output already exists")); }
+        if check_output(&output)? {
+            return Err(fail("Conversion output already exists"));
+        }
         let mut child = tokio::process::Command::new(exe)
-            .args(args).current_dir(dir)
+            .args(args)
+            .current_dir(dir)
             .creation_flags(0x0800_0000)
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-            .kill_on_drop(true).spawn().map_err(|_| fail("Cannot start Pktmon converter"))?;
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|_| fail("Cannot start Pktmon converter"))?;
         let start = Instant::now();
         let result = loop {
-            if let Err(e) = check_output(&output) { break Err(e); }
+            if let Err(e) = check_output(&output) {
+                break Err(e);
+            }
             if start.elapsed() >= Duration::from_secs(30) {
-                break Err(ErrorDto { code: "timeout", message: "ETL conversion timed out", retryable: true });
+                break Err(ErrorDto {
+                    code: "timeout",
+                    message: "ETL conversion timed out",
+                    retryable: true,
+                });
             }
             match child.try_wait() {
                 Ok(Some(status)) if status.success() => break Ok(()),
-                Ok(Some(_)) => break Err(fail("Pktmon conversion failed; check ETL format and Windows support")),
+                Ok(Some(_)) => {
+                    break Err(fail(
+                        "Pktmon conversion failed; check ETL format and Windows support",
+                    ))
+                }
                 Ok(None) => tokio::time::sleep(Duration::from_millis(100)).await,
                 Err(_) => break Err(fail("Cannot determine converter status")),
             }
@@ -297,65 +420,118 @@ mod etl {
         if let Err(e) = result {
             // Stop only the child process we spawned, never the global capture.
             let _ = child.start_kill();
-            if !matches!(tokio::time::timeout(Duration::from_secs(5), child.wait()).await, Ok(Ok(_))) {
-                return Err(ErrorDto { code: TERMINATION_UNKNOWN, message: "Converter termination not confirmed; temporary files may remain", retryable: false });
+            if !matches!(
+                tokio::time::timeout(Duration::from_secs(5), child.wait()).await,
+                Ok(Ok(_))
+            ) {
+                return Err(ErrorDto {
+                    code: TERMINATION_UNKNOWN,
+                    message: "Converter termination not confirmed; temporary files may remain",
+                    retryable: false,
+                });
             }
             return Err(e);
         }
-        if !check_output(&output)? { return Err(fail("Converter did not create PCAPNG")); }
+        if !check_output(&output)? {
+            return Err(fail("Converter did not create PCAPNG"));
+        }
         local_files::existing(&output)?;
         let file = fs::File::open(&output).map_err(|_| fail("Cannot read converted PCAPNG"))?;
         let mut bytes = Vec::new();
-        file.take(MAX_CAPTURE_BYTES as u64 + 1).read_to_end(&mut bytes)
+        file.take(MAX_CAPTURE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
             .map_err(|_| fail("Cannot read converted PCAPNG"))?;
-        if bytes.len() > MAX_CAPTURE_BYTES { return Err(ErrorDto::validation("Converted PCAPNG exceeds 8 MiB")); }
-        if !bytes.starts_with(&[0x0a, 0x0d, 0x0d, 0x0a]) { return Err(fail("Converter output is not PCAPNG")); }
+        if bytes.len() > MAX_CAPTURE_BYTES {
+            return Err(ErrorDto::validation("Converted PCAPNG exceeds 8 MiB"));
+        }
+        if !bytes.starts_with(&[0x0a, 0x0d, 0x0d, 0x0a]) {
+            return Err(fail("Converter output is not PCAPNG"));
+        }
         parse(&bytes).map_err(ErrorDto::validation)
     }
 
-    pub async fn convert(app: tauri::AppHandle, data: String, mode: EtlMode, component_id: Option<u32>) -> Result<Converted, ErrorDto> {
+    pub async fn convert(
+        app: tauri::AppHandle,
+        data: String,
+        mode: EtlMode,
+        component_id: Option<u32>,
+    ) -> Result<Converted, ErrorDto> {
         let args = converter_args(mode, component_id)?;
-        let bytes = STANDARD.decode(data).map_err(|_| ErrorDto::validation("Invalid ETL encoding"))?;
+        let bytes = STANDARD
+            .decode(data)
+            .map_err(|_| ErrorDto::validation("Invalid ETL encoding"))?;
         if bytes.is_empty() || bytes.len() > MAX_CAPTURE_BYTES {
             return Err(ErrorDto::validation("ETL must contain 1 byte to 8 MiB"));
         }
-        let root = app.path().app_data_dir().map_err(|_| fail("Application directory unavailable"))?;
-        let root = local_files::checked_path(root.to_str().ok_or_else(|| fail("Invalid application directory"))?)?;
-        if !local_files::existing(&root)?.is_dir() { return Err(fail("Invalid application directory")); }
+        let root = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| fail("Application directory unavailable"))?;
+        let root = local_files::checked_path(
+            root.to_str()
+                .ok_or_else(|| fail("Invalid application directory"))?,
+        )?;
+        if !local_files::existing(&root)?.is_dir() {
+            return Err(fail("Invalid application directory"));
+        }
         let dir = root.join(format!("capture-convert-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir).map_err(|_| fail("Cannot create exclusive conversion directory"))?;
         let input = dir.join("input.etl");
         let output = dir.join("output.pcapng");
         let result = async {
-            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&input)
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&input)
                 .map_err(|_| fail("Cannot create ETL staging file"))?;
-            file.write_all(&bytes).map_err(|_| fail("Cannot write ETL staging file"))?;
-            file.sync_all().map_err(|_| fail("Cannot sync ETL staging file"))?;
+            file.write_all(&bytes)
+                .map_err(|_| fail("Cannot write ETL staging file"))?;
+            file.sync_all()
+                .map_err(|_| fail("Cannot sync ETL staging file"))?;
             drop(file);
             drop(bytes);
             local_files::existing(&input)?;
             run(&dir, &args).await
-        }.await;
+        }
+        .await;
         // Do not attempt cleanup when process termination is uncertain.
-        if result.as_ref().err().is_some_and(|e| e.code == TERMINATION_UNKNOWN) {
-            return result.map(|capture| Converted { capture, cleanup_warning: true });
+        if result
+            .as_ref()
+            .err()
+            .is_some_and(|e| e.code == TERMINATION_UNKNOWN)
+        {
+            return result.map(|capture| Converted {
+                capture,
+                cleanup_warning: true,
+            });
         }
         let mut cleanup_warning = false;
         if local_files::existing(&dir).is_ok_and(|meta| meta.is_dir()) {
             for path in [&input, &output] {
                 match fs::symlink_metadata(path) {
                     Ok(meta) if meta.is_file() && !local_files::is_link(&meta) => {
-                        if fs::remove_file(path).is_err() { cleanup_warning = true; }
+                        if fs::remove_file(path).is_err() {
+                            cleanup_warning = true;
+                        }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     _ => cleanup_warning = true,
                 }
             }
-            if fs::remove_dir(&dir).is_err() { cleanup_warning = true; }
-        } else { cleanup_warning = true; }
+            if fs::remove_dir(&dir).is_err() {
+                cleanup_warning = true;
+            }
+        } else {
+            cleanup_warning = true;
+        }
         match result {
-            Ok(capture) => Ok(Converted { capture, cleanup_warning }),
-            Err(_) if cleanup_warning => Err(fail("Conversion failed and temporary cleanup was not confirmed")),
+            Ok(capture) => Ok(Converted {
+                capture,
+                cleanup_warning,
+            }),
+            Err(_) if cleanup_warning => Err(fail(
+                "Conversion failed and temporary cleanup was not confirmed",
+            )),
             Err(e) => Err(e),
         }
     }
@@ -373,18 +549,27 @@ pub async fn capture_convert_etl(
         return Err(ErrorDto::validation("ETL exceeds 8 MiB limit"));
     }
     let _permit = state.0.try_acquire().map_err(|_| ErrorDto {
-        code: "conflict", message: "Capture import already running", retryable: true,
+        code: "conflict",
+        message: "Capture import already running",
+        retryable: true,
     })?;
     cache::clear(&state.1)?;
     #[cfg(windows)]
     {
         let converted = etl::convert(app, data, mode, component_id).await?;
-        Ok(ConvertedSummary { capture: cache::replace(&state.1, converted.capture)?, cleanup_warning: converted.cleanup_warning })
+        Ok(ConvertedSummary {
+            capture: cache::replace(&state.1, converted.capture)?,
+            cleanup_warning: converted.cleanup_warning,
+        })
     }
     #[cfg(not(windows))]
     {
         let _ = (app, data, mode, component_id);
-        Err(ErrorDto { code: "unsupported", message: "ETL conversion requires Windows Pktmon", retryable: false })
+        Err(ErrorDto {
+            code: "unsupported",
+            message: "ETL conversion requires Windows Pktmon",
+            retryable: false,
+        })
     }
 }
 
@@ -393,8 +578,14 @@ mod conversion_tests {
     use super::*;
     #[test]
     fn only_fixed_paths_and_typed_options() {
-        assert_eq!(converter_args(EtlMode::Packets, None).unwrap().join(" "), "etl2pcap input.etl --out output.pcapng");
-        assert_eq!(converter_args(EtlMode::Drops, Some(42)).unwrap().join(" "), "etl2pcap input.etl --out output.pcapng --drop-only --component-id 42");
+        assert_eq!(
+            converter_args(EtlMode::Packets, None).unwrap().join(" "),
+            "etl2pcap input.etl --out output.pcapng"
+        );
+        assert_eq!(
+            converter_args(EtlMode::Drops, Some(42)).unwrap().join(" "),
+            "etl2pcap input.etl --out output.pcapng --drop-only --component-id 42"
+        );
         assert!(converter_args(EtlMode::Packets, Some(0)).is_err());
     }
 }

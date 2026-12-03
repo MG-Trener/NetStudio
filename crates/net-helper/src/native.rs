@@ -14,7 +14,10 @@ use windows_sys::{
             },
             Ndis::NET_LUID_LH,
         },
-        Networking::WinSock::{IpDadStatePreferred, IpDadStateTentative, IpDadStateDuplicate, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN},
+        Networking::WinSock::{
+            IpDadStateDuplicate, IpDadStatePreferred, IpDadStateTentative, AF_INET, IN_ADDR,
+            IN_ADDR_0, SOCKADDR_IN,
+        },
     },
 };
 
