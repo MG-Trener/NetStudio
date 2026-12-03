@@ -7,7 +7,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex},
     time::{Duration, Instant},
 };
 use tauri::State;
@@ -155,10 +155,19 @@ struct ConnectionSlot {
 pub struct RemoteState {
     slots: Arc<Mutex<HashMap<String, Arc<ConnectionSlot>>>>,
     connect_gate: Arc<Mutex<()>>,
+    stopping: Arc<AtomicBool>,
 }
 
 impl RemoteState {
+    fn ensure_running(&self) -> Result<(), ErrorDto> {
+        if self.stopping.load(Ordering::Acquire) {
+            return Err(error("cancelled", "Application is closing"));
+        }
+        Ok(())
+    }
+
     fn slot(&self, id: &str) -> Result<Arc<ConnectionSlot>, ErrorDto> {
+        self.ensure_running()?;
         if uuid::Uuid::parse_str(id).is_err() {
             return Err(ErrorDto::validation("Invalid SSH connection ID"));
         }
@@ -171,6 +180,7 @@ impl RemoteState {
     }
 
     pub fn stop_on_exit(&self) {
+        self.stopping.store(true, Ordering::Release);
         if let Ok(slots) = self.slots.lock() {
             for slot in slots.values() {
                 slot.transfer.stop_on_exit();
@@ -352,6 +362,7 @@ pub async fn ssh_fingerprint(
             .connect_gate
             .try_lock()
             .map_err(|_| error("busy", "Another SSH connection is opening"))?;
+        remote.ensure_running()?;
         fingerprint(&handshake(&endpoint)?)
     })
     .await
@@ -427,6 +438,7 @@ async fn connect_authenticated(
             .connect_gate
             .try_lock()
             .map_err(|_| error("busy", "Another SSH connection is opening"))?;
+        state.ensure_running()?;
         if state
             .slots
             .lock()
@@ -449,6 +461,7 @@ async fn connect_authenticated(
         // libssh2 channels on one Session share a transport lock. Authenticate
         // a separate TCP/SSH transport now, without retaining a reconnect secret.
         // Publish neither connection if the second transport fails.
+        state.ensure_running()?;
         let terminal_session =
             authenticate_pinned(&endpoint, &username, &authentication, &expected).map_err(|e| {
                 if e.code == "host_key_mismatch" {
@@ -481,11 +494,12 @@ async fn connect_authenticated(
             transfer: transfer::TransferState::default(),
             search: search::SearchState::default(),
         });
-        state
-            .slots
-            .lock()
-            .map_err(|_| error("internal", "SSH registry unavailable"))?
-            .insert(info.id.clone(), slot);
+        let mut slots = state.slots.lock()
+            .map_err(|_| error("internal", "SSH registry unavailable"))?;
+        // Recheck under the registry lock so a connection finishing during
+        // shutdown cannot publish a new slot after stop_on_exit drains jobs.
+        state.ensure_running()?;
+        slots.insert(info.id.clone(), slot);
         Ok(info)
     })
     .await
@@ -847,6 +861,16 @@ pub async fn ssh_terminal_close(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_rejects_new_remote_work() {
+        let remote = RemoteState::default();
+        assert!(remote.ensure_running().is_ok());
+        remote.stop_on_exit();
+        remote.stop_on_exit();
+        assert!(remote.ensure_running().is_err());
+        assert!(remote.slot(&uuid::Uuid::new_v4().to_string()).is_err());
+    }
 
     #[test]
     fn registry_requires_exact_connection_ids() {
