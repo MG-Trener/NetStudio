@@ -1,3 +1,4 @@
+import {CopyTextButton,Pager} from './ui-common';
 import {useState} from 'react';
 import {LabProtocolPanel} from './lab-protocol-panel';
 import {hexRows,streamText,type CaptureSummary,type TcpStream} from './capture-model';
@@ -39,8 +40,8 @@ export function TcpStreamPanel({data,detail,selectedId,onSelect,tr}:Props){
       {range?.kind==='data'?<>
         <div className="actions"><button className={format==='text'?'primary':''} onClick={()=>setFormat('text')}>{tr('Текст / управляющие байты','Text / control bytes')}</button><button className={format==='hex'?'primary':''} onClick={()=>setFormat('hex')}>HEX</button></div>
         <p className="muted">{tr('Смещение в направлении','Direction offset')}: {range.offset+current*PAGE} · {tr('Байт на странице','Page bytes')}: {bytes.length}</p>
-        <pre style={{whiteSpace:format==='hex'?'pre':'pre-wrap',overflowWrap:'anywhere',overflow:'auto',maxHeight:'24rem'}}>{format==='hex'?hexRows(bytes):streamText(bytes)}</pre>
-        <div className="actions"><button disabled={current===0} onClick={()=>setPage(current-1)}>←</button><span>{current+1} / {pages}</span><button disabled={current+1>=pages} onClick={()=>setPage(current+1)}>→</button></div>
+        <CopyTextButton tr={tr} label={tr("Копировать показанный фрагмент","Copy displayed fragment")} text={format==='hex'?hexRows(bytes):streamText(bytes)}/><pre style={{whiteSpace:format==='hex'?'pre':'pre-wrap',overflowWrap:'anywhere',overflow:'auto',maxHeight:'24rem'}}>{format==='hex'?hexRows(bytes):streamText(bytes)}</pre>
+        <Pager page={current} count={pages} onChange={setPage} tr={tr}/>
       </>:<p className="error">{tr('Данные отсутствуют или противоречат друг другу. Диапазон не заполнен искусственными байтами.','Data is missing or conflicting. No artificial bytes are inserted.')}</p>}
       </>:<p className="muted">{tr('Нет доступных данных этого направления.','No available data in this direction.')}</p>}
       <LabProtocolPanel key={stream.id} stream={stream} tr={tr}/>
