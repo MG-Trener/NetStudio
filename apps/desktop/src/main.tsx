@@ -5,7 +5,7 @@ import {ResultTable,Pager,TaskProgress,TaskNotice} from './ui-common';
 import {formatScanTime,scanRate,scanEta} from './scan-metrics';
 import {parseHosts,parsePorts,MAX_SCAN_ENDPOINTS,scanPreview} from './validation';
 import {initialLayout,loadLayout,openPanel,type PanelId} from './layout';
-import {panels,moduleOrder,quickOrder,canonicalPanel,panelReadiness} from './panels';
+import {panels,navigationGroups,canonicalPanel,panelReadiness} from './panels';
 import {toolHelp} from './tool-help';
 import {PingPanel,usePing} from './ping-panel';
 import {SubnetPing} from './subnet-ping';
@@ -176,10 +176,14 @@ function App(){
       <button aria-pressed={selected==='logs'} title={toolHelp('logs',settings.locale)} onClick={()=>open('logs')}>{tr('Диагностический отчёт','Diagnostic report')}</button>
     </div></header>
     <aside className="studio-sidebar" aria-label={tr('Инструменты NetStudio','NetStudio tools')}><button className={'nav home'+(!selected?' selected':'')} aria-current={!selected?'page':undefined} title={tr('Вернуться к пустой рабочей области','Return to the empty workspace')} onClick={reset}>⌂ {tr('Рабочее пространство','Workspace')}</button>
-      <div className="section-label">{tr('МОДУЛИ','MODULES')}</div>
-      {moduleOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} onClick={()=>open(id)} aria-current={selected===canonicalPanel(id)?'page':undefined} className={'nav module-nav module-'+id+(selected===canonicalPanel(id)?' selected':'')}><span className="module-symbol">{panels[id].symbol}</span><span><strong>{name(id)}</strong><small>{detail(id)}{readiness(id)?' · '+readiness(id):''}</small></span></button>)}
-      <div className="section-label">{tr('БЫСТРЫЕ ИНСТРУМЕНТЫ','QUICK TOOLS')}</div>
-      {quickOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} className={'nav quick-nav'+(selected===canonicalPanel(id)?' selected':'')} aria-current={selected===canonicalPanel(id)?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span><span className="nav-text">{name(id)}{readiness(id)&&<small className="nav-readiness">{readiness(id)}</small>}</span></button>)}
+      {navigationGroups.map(group=><div className="nav-group" key={group.id} role="group" aria-label={tr(group.ru,group.en)}>
+        <div className="section-label">{tr(group.ru,group.en)}</div>
+        {group.tools.map(id=><button key={id} title={toolHelp(id,settings.locale)} onClick={()=>open(id)} aria-current={selected===canonicalPanel(id)?'page':undefined} className={'nav compact-nav'+(selected===canonicalPanel(id)?' selected':'')}>
+          <span className="module-symbol" aria-hidden="true">{panels[id].symbol}</span>
+          <span className="nav-text">{name(id)}</span>
+          {readiness(id)&&<span className="nav-state" title={readiness(id)??undefined}>{readiness(id)}</span>}
+        </button>)}
+      </div>)}
     </aside>
     <main className="studio-main">
       <div className="work-context-bar"><strong>{tr('Рабочее пространство','Workspace')}</strong><span>{tr('Инструменты /','Tools /')} {selected?name(selected):tr('Выберите инструмент','Select a tool')}</span></div>

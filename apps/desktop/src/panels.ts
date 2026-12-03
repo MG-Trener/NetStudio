@@ -25,6 +25,14 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','ftp','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','adapt','trace','whois','speed','firewall'];
+// One navigation entry per canonical workspace. Unimplemented tools remain
+// explicitly labeled planned; the approved reference is a visual direction.
+export const navigationGroups: {id:string;ru:string;en:string;tools:PanelId[]}[] = [
+  {id:'network',ru:'Сеть',en:'Network',tools:['scan','adapt','ping','trace','whois','speed']},
+  {id:'remote',ru:'Удалённый доступ',en:'Remote access',tools:['remote','ftp']},
+  {id:'integration',ru:'Интеграция',en:'Integration',tools:['packet','protocol','api']},
+  {id:'system',ru:'Система',en:'System',tools:['diagnostics','firewall','monitor','database']},
+];
 export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','ftp','profiles','adapt','firewall','logs','packet','pktmon','speed'];
 
 // Aliases launch a canonical workspace; they never create another mounted tool.

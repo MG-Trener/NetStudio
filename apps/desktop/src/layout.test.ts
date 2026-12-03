@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {moduleOrder,implementedPanels,panels,canonicalPanel,panelReadiness,quickOrder} from './panels';
+import {moduleOrder,implementedPanels,panels,canonicalPanel,panelReadiness,quickOrder,navigationGroups} from './panels';
 import {initialLayout,restoreLayout,openPanel,visiblePanels,panelIds,loadLayout} from './layout';
 describe('single workspace tool',()=>{
   it('resolves aliases to one canonical tool and reports incomplete tools truthfully',()=>{
@@ -13,6 +13,14 @@ describe('single workspace tool',()=>{
     expect(panelReadiness('remote')).toBe('source');
     expect(panelReadiness('ftp')).toBe('source');
     for(const id of [...moduleOrder,...quickOrder])expect(panels[canonicalPanel(id)]).toBeDefined();
+  });
+  it('groups every visible tool once and excludes retired navigation',()=>{
+    const ids=navigationGroups.flatMap(group=>group.tools);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(ids.map(canonicalPanel)).size).toBe(ids.length);
+    expect([...ids].sort()).toEqual([...moduleOrder,...quickOrder].sort());
+    for(const id of ['ip','dns','pktmon','logs'])expect(ids).not.toContain(id);
+    expect(navigationGroups.find(group=>group.id==='network')?.tools).toContain('adapt');
   });
   it('keeps FTP independent of Remote Manager',()=>{
     expect(moduleOrder).toContain('ftp');

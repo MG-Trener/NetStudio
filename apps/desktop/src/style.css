@@ -177,3 +177,20 @@
 .network-tool .job-line{font-variant-numeric:tabular-nums}
 .network-tool .task-progress{margin:6px 0 10px}
 @media(max-width:850px){.network-parameters,.ping-options{grid-template-columns:minmax(0,1fr)}.network-tabs{padding:6px 12px 0}}
+
+/* Approved compact engineering shell. Keep current workspaces and terminal
+   cell sizing intact; only navigation/chrome and shared surface density. */
+:root{--nav-surface:#182532;--nav-selected:#214355;--nav-text:#e2edf8}
+:root[data-theme=light]{--nav-surface:#e9eff4;--nav-selected:#d3e5f5;--nav-text:#152a3b}
+@media(prefers-color-scheme:light){:root[data-theme=system]{--nav-surface:#e9eff4;--nav-selected:#d3e5f5;--nav-text:#152a3b}}
+.studio-sidebar{background:var(--bg);padding:8px;min-width:0}
+.studio-sidebar .nav-group{margin:10px 0 0}
+.studio-sidebar .nav-group .section-label{padding:0;border:0;margin:0 4px 6px;text-transform:uppercase;letter-spacing:.6px;font-size:10px}
+.studio-sidebar .compact-nav{margin:0 0 4px;padding:5px 7px;gap:6px;min-height:32px;border-radius:5px;background:var(--nav-surface);color:var(--nav-text);align-items:center;font-size:12px}
+.studio-sidebar .compact-nav .module-symbol{font-size:15px;min-width:18px;flex-shrink:0}
+.studio-sidebar .compact-nav .nav-text{line-height:1.35}
+.studio-sidebar .compact-nav .nav-state{font-size:9px;line-height:1.25;color:var(--muted);max-width:65px;overflow-wrap:anywhere;text-align:right}
+.studio-sidebar .compact-nav[aria-current=page]{background:var(--nav-selected);border-color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+.studio-top .brand small{display:inline;font-variant-numeric:tabular-nums}
+@media(max-width:850px){.studio-sidebar .compact-nav{flex-wrap:wrap;gap:4px}.studio-sidebar .compact-nav .nav-state{max-width:none;margin-left:22px;text-align:left}.studio-top .brand{font-size:17px;gap:6px}.studio-top .brand small{font-size:9px}}
+@media(forced-colors:active){.studio-sidebar .compact-nav[aria-current=page]{outline:2px solid Highlight}}
