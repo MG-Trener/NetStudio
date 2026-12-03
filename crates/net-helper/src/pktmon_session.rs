@@ -1,7 +1,7 @@
 //! Isolated Pktmon ownership/lifecycle model. No subprocess, file or network I/O.
 //! Pktmon is system-global. Only independently verified native identity and
 //! durable helper-owned intent may authorize stop or filter removal.
-use netstudio_core::capture_plan::{prepare, Request};
+use netstudio_core::capture_plan::{prepare, Plan, Request};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +46,7 @@ pub struct Baseline {
 #[derive(Debug)]
 pub struct Session {
     identity: Identity,
+    plan: Plan,
     phase: Phase,
     duration_ms: u64,
     last_ms: u64,
@@ -56,11 +57,13 @@ const ACTION_BUDGET_MS: u64 = 6_000;
 impl Session {
     pub fn new(request: Request, now: u64) -> Result<Self, Failure> {
         let plan = prepare(request).map_err(|_| Failure::Invalid)?;
-        Ok(Self { identity: Identity::new(Uuid::new_v4()), phase: Phase::Prepared,
-            duration_ms: u64::from(plan.duration_seconds)*1000, last_ms: now,
+        let duration_ms = u64::from(plan.duration_seconds)*1000;
+        Ok(Self { identity: Identity::new(Uuid::new_v4()), plan, phase: Phase::Prepared,
+            duration_ms, last_ms: now,
             deadline: None, action_deadline: None })
     }
     pub fn identity(&self) -> &Identity { &self.identity }
+    pub(crate) fn plan(&self) -> &Plan { &self.plan }
     pub fn phase(&self) -> Phase { self.phase }
     pub fn deadline(&self) -> Option<u64> { self.deadline }
     fn recovery(&mut self) { self.phase=Phase::RecoveryRequired; self.action_deadline=None; }

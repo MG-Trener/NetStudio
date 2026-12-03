@@ -37,10 +37,33 @@ impl QueryResult {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CapabilityHints {
+    pub start_mentioned: bool,
+    pub stop_mentioned: bool,
+    pub filter_mentioned: bool,
+    pub convert_mentioned: bool,
+    pub native_verified: bool,
+}
+
+// Token presence is only a hint, not a syntax, permission or ownership check.
+fn capability_hints(output: Option<&str>) -> CapabilityHints {
+    let words = output.unwrap_or("").split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .map(str::to_ascii_lowercase).collect::<Vec<_>>();
+    let has = |word: &str| words.iter().any(|w| w == word);
+    CapabilityHints {
+        start_mentioned: has("start"), stop_mentioned: has("stop"),
+        filter_mentioned: has("filter"), convert_mentioned: has("etl2pcap"),
+        native_verified: false,
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Inventory {
     pub availability: &'static str,
     pub capture_mode: &'static str,
     pub help: QueryResult,
+    pub capability_hints: CapabilityHints,
     pub status: QueryResult,
     pub filters: QueryResult,
     pub components: QueryResult,
@@ -52,6 +75,7 @@ fn unavailable(state: &'static str) -> Inventory {
         availability: state,
         capture_mode: "unavailable",
         help: QueryResult::unavailable(state),
+        capability_hints: capability_hints(None),
         status: QueryResult::unavailable(state),
         filters: QueryResult::unavailable(state),
         components: QueryResult::unavailable(state),
@@ -94,10 +118,13 @@ pub async fn inventory() -> Inventory {
         }
         // At most five sequential six-second reads. Keep successful partial
         // evidence if a later query fails, including timeout or lack of rights.
+        let help = read_query(&path, Query::Help).await;
+        let capability_hints = capability_hints(help.output.as_deref());
         Inventory {
             availability: "present",
             capture_mode: "inventory_only",
-            help: read_query(&path, Query::Help).await,
+            help,
+            capability_hints,
             status: read_query(&path, Query::Status).await,
             filters: read_query(&path, Query::Filters).await,
             components: read_query(&path, Query::Components).await,
@@ -123,6 +150,15 @@ mod tests {
         assert_eq!(Query::Filters.args(), &["filter", "list"]);
         assert_eq!(Query::Components.args(), &["list", "--json"]);
         assert_eq!(Query::Counters.args(), &["counters", "--json"]);
+    }
+
+    #[test]
+    fn help_is_only_a_hint_not_authorization() {
+        let hints = capability_hints(Some("Start | STOP | filter | etl2pcap"));
+        assert!(hints.start_mentioned && hints.stop_mentioned && hints.filter_mentioned && hints.convert_mentioned);
+        assert!(!hints.native_verified);
+        let hints = capability_hints(Some("restart nonstop filters etl2pcap-extra"));
+        assert!(!hints.start_mentioned && !hints.stop_mentioned && !hints.filter_mentioned && !hints.convert_mentioned);
     }
 
     #[test]
