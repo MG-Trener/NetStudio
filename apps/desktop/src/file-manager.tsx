@@ -4,7 +4,7 @@ import {errorText} from './ipc';
 import {makeMutation,enqueue,MAX_QUEUE,type FileOperation,type Mutation,type TransferPlan} from './file-actions';
 type Entry={name:string;kind:string;size:number|null;modified?:number|null;permissions?:string|null;path?:string};
 type Listing={path:string;parent?:string|null;rows:Entry[];truncated:boolean;skipped:number};
-type Snapshot={id:string;state:string;bytes:number;total:number|null;elapsedMs:number;message:string|null;cleanupWarning:boolean;filesDone?:number|null;filesTotal?:number|null;partialDirectory?:boolean;partialName?:string|null;resumedBytes?:number|null};
+type Snapshot={id:string;state:string;bytes:number;total:number|null;elapsedMs:number;message:string|null;cleanupWarning:boolean;filesDone?:number|null;filesTotal?:number|null;partialDirectory?:boolean;partialName?:string|null;resumedBytes?:number|null;phase?:string};
 type Direction=TransferPlan['direction'];
 type Plan=TransferPlan;
 type MutationReply={state:'completed'|'uncertain';message:string};
@@ -255,8 +255,9 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
       {selection?.kind==='directory'&&<button disabled={blocked} onClick={()=>void list(isLocal?selection.path??path:posixJoin(listing?.path??path,selection.name))}>{tr('Открыть выбранный каталог','Open selected directory')}</button>}
     </section>;
   }
-  const speed=snapshot&&snapshot.elapsedMs>0?Math.max(0,snapshot.bytes-(snapshot.resumedBytes??0))/(snapshot.elapsedMs/1000):0;
-  const eta=snapshot&&snapshot.total!==null&&speed>0?Math.max(0,Math.ceil((snapshot.total-snapshot.bytes)/speed)):null;
+  const measuring=snapshot?.state==='running'&&snapshot.phase==='transferring';
+  const speed=measuring&&snapshot.elapsedMs>0?Math.max(0,snapshot.bytes-(snapshot.resumedBytes??0))/(snapshot.elapsedMs/1000):0;
+  const eta=measuring&&snapshot.total!==null&&speed>0?Math.max(0,Math.ceil((snapshot.total-snapshot.bytes)/speed)):null;
   return <section className="file-manager">
     <p className="muted">{tr('Выберите файл или папку и каталог назначения. Двойной щелчок открывает каталог. Передача не перезаписывает существующие файлы; ссылки не открываются автоматически.','Select a file or folder and destination directory. Double-click opens a directory. Transfers never intentionally overwrite existing files; links are not opened automatically.')}</p>
     <div className="file-panes">{pane('local')}{pane('remote')}</div>
@@ -282,13 +283,14 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
     </div>}
     {snapshot&&<div className="transfer-plan"><div className="job-line"><strong>{({running:tr('Передача','Transferring'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),failed:tr('Ошибка','Failed'),cancelled:tr('Отменено','Cancelled')} as Record<string,string>)[snapshot.state]??snapshot.state}</strong><span>{bytes(snapshot.bytes)} / {bytes(snapshot.total)}</span></div>
       {snapshot.total===null?<progress/>:<progress max={Math.max(1,snapshot.total)} value={snapshot.total===0&&snapshot.state==='completed'?1:snapshot.bytes}/>}
-      <p className="muted">{bytes(speed)}/s · {tr('Осталось примерно','Estimated remaining')}: {eta===null?'—':eta+' s'}</p>
+      <p className="muted">{measuring?bytes(speed)+'/s':'—'} · {tr('Осталось примерно','Estimated remaining')}: {eta===null?'—':eta+' s'}</p>
+      {active(snapshot)&&<p role="status" className="muted">{({preparing:tr('Подготовка','Preparing'),verifying_prefix:tr('Проверка сохранённой части по серверу','Verifying retained prefix against server'),transferring:tr('Передача данных','Transferring data'),verifying:tr('Проверка и публикация файла','Verifying and publishing file')} as Record<string,string>)[snapshot.phase??'preparing']??snapshot.phase}</p>}
       {snapshot.resumedBytes!=null&&<p role="status">{tr('Повторно использовано после проверки','Reused after verification')}: {bytes(snapshot.resumedBytes)}</p>}
       {snapshot.partialName&&!active(snapshot)&&snapshot.state!=='completed'&&lastPlan.current?.id===snapshot.id&&lastPlan.current.plan.direction==='download'&&lastPlan.current.plan.resumable&&<button disabled={blocked} onClick={()=>{const previous=lastPlan.current;if(previous?.id===snapshot.id&&snapshot.partialName){setMutation(null);setNewFolder(null);setPlan({...previous.plan,resumeFrom:snapshot.partialName});}}}>{tr('Подготовить докачку этого файла','Prepare resume of this file')}</button>}
       {snapshot.partialName&&<p role="status">{tr('Локальный временный файл в каталоге назначения','Local temporary file in destination directory')}: <code>{snapshot.partialName}</code>{!active(snapshot)&&' · '+tr('Сохраните имя для ручной докачки; файл может потребовать проверки или удаления.','Keep this name for manual resume; inspect or remove the file if needed.')}</p>}
       {snapshot.filesTotal!=null&&<p role="status">{tr('Файлы','Files')}: {snapshot.filesDone??0}/{snapshot.filesTotal}</p>}
        {snapshot.partialDirectory&&!active(snapshot)&&<p className="error" role="alert">{tr('Возможно, осталась частично скопированная папка. Проверьте назначение вручную; автоматического удаления или продолжения нет.','A partial destination folder may remain. Inspect it manually; no automatic deletion or resume.')}</p>}
-       {snapshot.message&&<p role="alert">{snapshot.message}</p>}{snapshot.cleanupWarning&&<p className="error">{tr('Не удалось подтвердить удаление временного файла .netstudio-*.part. Проверьте каталог вручную.','Temporary .netstudio-*.part cleanup could not be confirmed. Inspect the directory manually.')}</p>}
+       {snapshot.message&&<p role="alert">{snapshot.message}</p>}{snapshot.cleanupWarning&&<p className="error">{tr('Временный файл .netstudio-*.part мог остаться, либо публикация не подтверждена. Проверьте каталог вручную.','Temporary .netstudio-*.part may remain, or publication was not confirmed. Inspect the directory manually.')}</p>}
       <button disabled={snapshot.state!=='running'} onClick={()=>void cancel()}>{tr('Отменить передачу','Cancel transfer')}</button>
     </div>}
     {error&&<p className="error" role="alert">{error}</p>}
