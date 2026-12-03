@@ -101,20 +101,23 @@ export function FtpPanel({visible,ready,tr}:Props){
   async function startOne(direction:'upload'|'download'){
     if(blocked||batchGate.current||queueRef.current.length)return;
     const item=plan(direction);
-    if(item)await run(()=>item);
+    if(item){const ok=await run(()=>item);if(ok)await refreshAfterTransfer(item.action==='download',item.action==='upload_local');}
   }
+  const lastTransferClean=useRef(false);
   async function startQueue(){
     if(blocked||running.current||batchGate.current||!connected||!queueRef.current.length)return;
     batchGate.current=true;batchStop.current=false;setBatchRunning(true);setBatchStatus('');
     const count=queueRef.current.length;
-    let completed=0;
+    let completed=0,downloaded=false,uploaded=false;
     try{
       while(queueRef.current.length&&!batchStop.current){
         const item=queueRef.current[0];
         const ok=await run(()=>item,true);
         if(!ok)break;
         completed++;
+        downloaded||=item.action==='download';uploaded||=item.action==='upload_local';
         replaceQueue(queueRef.current.slice(1));
+        if(!lastTransferClean.current)break;
       }
     }finally{
       const skipped=count-completed;
@@ -122,6 +125,7 @@ export function FtpPanel({visible,ready,tr}:Props){
       replaceQueue([]);
       batchGate.current=false;setBatchRunning(false);
       setBatchStatus(tr('Очередь: завершено ','Queue: completed ')+completed+'/'+count+(skipped?' · '+tr('Остальные сняты с очереди; проверьте результат прерванной операции.','Remaining items removed; inspect interrupted operation outcome.'):''));
+      if(!batchStop.current&&lastTransferClean.current&&completed===count)await refreshAfterTransfer(downloaded,uploaded);
     }
   }
   useEffect(()=>{
@@ -136,6 +140,11 @@ export function FtpPanel({visible,ready,tr}:Props){
     void poll();
     return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
   },[transferId,pending]);
+  async function refreshAfterTransfer(downloaded:boolean,uploaded:boolean){
+    // A listing failure must not turn an acknowledged transfer into a retry.
+    if(downloaded&&local?.path)await listLocal(local.path);
+    if(uploaded)await run(()=>({action:'list'}));
+  }
   async function listLocal(target?:string){
     if(!ready||localGate.current||running.current||sitesGate.current||batchGate.current)return;
     localGate.current=true;setLocalPending(true);setLocalError('');
@@ -216,6 +225,7 @@ export function FtpPanel({visible,ready,tr}:Props){
     running.current=true;cancelRequested.current=false;sentToBackend.current=false;setPending(true);setError('');setNotice('');
     let sent=false;
     let activeId:string|null=null;
+    lastTransferClean.current=false;
     try{
       const request=await make();
       if(cancelRequested.current){setNotice(tr('Операция отменена до передачи данных.','Operation cancelled before transfer.'));return false;}
@@ -245,7 +255,7 @@ export function FtpPanel({visible,ready,tr}:Props){
       if(sent){setConnected(false);setListing(null);setRemoteSelected(null);setMutation(null);setConsent(false);if(!inBatch)replaceQueue([]);}
       return false;
     }finally{
-      if(activeId){try{const value=await invoke<TransferProgress|null>('ftp_transfer_progress');if(value?.id===activeId){setProgress(value);setProgressError('');}}catch(e){setProgressError(errorText(e));}}
+      if(activeId){try{const value=await invoke<TransferProgress|null>('ftp_transfer_progress');if(value?.id===activeId){setProgress(value);setProgressError('');lastTransferClean.current=value.state==='completed'&&!value.cleanupWarning;}}catch(e){setProgressError(errorText(e));}}
       setPassword('');setPending(false);running.current=false;sentToBackend.current=false;
     }
   }
