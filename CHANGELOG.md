@@ -18,3 +18,7 @@
 ## Version policy
 
 Numeric SemVer: minor for feature groups, patch for corrections after handoff, major for stable incompatible changes. Unreleased versions can accumulate changes. Never reuse a handed-over version for changed sources. Record full source commit, CI run or local packaging provenance, artifact hashes and actual validation in the handoff record. Run check:version before packaging. Version does not replace commit SHA. No automatic build or release.
+
+## MOXAWIK 0.12.3 static reference recovered
+
+Owner supplied MOXAWIK-0.12.3-Setup-PersonalOffline-x64.exe, SHA-256 dc35bec1767737cdebe3d4091e0b2787b3b1e54224dcedec84ad1949dbb49267. Static LZMA2 decoding of Inno Setup 7.1.1 recovered managed assembly resources including original NetworkConfig.ps1. No executable or script ran. Findings and integration constraints in docs/moxawik-network-reference.md. Original logic uses ActiveStore replacement with original/per-attempt snapshots, GUID binding, DAD checks, per-adapter mutex and restore. Preserve useful transaction semantics, do not copy destructive whole-interface clearing into NetStudio's additional-IP path. Source reference only; actual native implementation and verification remain pending. No build, CI, live network change or binary upload.
