@@ -64,7 +64,7 @@ pub fn remove_filter(session: &Session, _directory: &Path) -> Result<Preview, Re
 /// Before running, verify ETL identity, regular file, bounded size and absent
 /// destination in the protected directory. No live session reads.
 pub fn convert(session: &Session, directory: &Path) -> Result<Preview, Refusal> {
-    if session.phase() != Phase::Finished { return Err(Refusal::WrongPhase); }
+    if session.phase() != Phase::Finished || !session.capture_verified() { return Err(Refusal::WrongPhase); }
     let args = vec!["etl2pcap".into(), session.identity().etl_basename.clone(),
         "--out".into(), format!("{}.pcapng", session.identity().id.simple()),
         "--component-id".into(), session.plan().component_id.to_string()];
@@ -114,6 +114,12 @@ mod tests {
         // Synthetic verified cleanup only; no native command executed.
         s.removed(8,V,V).unwrap();
         assert!(convert(&s,&d).unwrap().arguments.contains(&"--component-id".into()));
+    }
+    #[test]
+    fn cancelled_before_recording_cannot_convert() {
+        let mut s=session();let d=dir(&s);
+        s.stop_requested(1);
+        assert_eq!(convert(&s,&d),Err(Refusal::WrongPhase));
     }
     #[test]
     fn recovery_never_yields_global_commands() {

@@ -15,6 +15,8 @@ pub mod adapt_watchdog;
 pub mod adapt_connectivity;
 pub mod pktmon_session;
 pub mod pktmon_command;
+pub mod pktmon_journal;
+pub mod pktmon_files;
 
 pub const LEASE_SECONDS: u32 = 90;
 

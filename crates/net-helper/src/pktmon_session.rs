@@ -3,8 +3,10 @@
 //! durable helper-owned intent may authorize stop or filter removal.
 use netstudio_core::capture_plan::{prepare, Plan, Request};
 use uuid::Uuid;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Phase {
     Prepared, AddingFilter, FilterReady, Starting, Capturing,
     StopRequired, Stopping, FilterCleanupRequired, RemovingFilter,
@@ -52,6 +54,7 @@ pub struct Session {
     last_ms: u64,
     deadline: Option<u64>,
     action_deadline: Option<u64>,
+    capture_verified: bool,
 }
 const ACTION_BUDGET_MS: u64 = 6_000;
 impl Session {
@@ -60,11 +63,12 @@ impl Session {
         let duration_ms = u64::from(plan.duration_seconds)*1000;
         Ok(Self { identity: Identity::new(Uuid::new_v4()), plan, phase: Phase::Prepared,
             duration_ms, last_ms: now,
-            deadline: None, action_deadline: None })
+            deadline: None, action_deadline: None, capture_verified: false })
     }
     pub fn identity(&self) -> &Identity { &self.identity }
     pub(crate) fn plan(&self) -> &Plan { &self.plan }
     pub fn phase(&self) -> Phase { self.phase }
+    pub fn capture_verified(&self) -> bool { self.capture_verified }
     pub fn deadline(&self) -> Option<u64> { self.deadline }
     fn recovery(&mut self) { self.phase=Phase::RecoveryRequired; self.action_deadline=None; }
     pub fn tick(&mut self, now: u64) -> Phase {
@@ -129,7 +133,7 @@ impl Session {
         if session!=Evidence::Verified||filter!=Evidence::Verified{
             self.recovery();return Err(Failure::Recovery);
         }
-        self.action_deadline=None;self.phase=Phase::Capturing;Ok(())
+        self.action_deadline=None;self.capture_verified=true;self.phase=Phase::Capturing;Ok(())
     }
     /// A disconnect or explicit stop never implies ownership.
     pub fn stop_requested(&mut self,now:u64)->Phase{
