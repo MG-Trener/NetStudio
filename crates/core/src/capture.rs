@@ -2,6 +2,8 @@
 use serde::Serialize;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+pub mod streaming;
+
 pub const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PACKETS: usize = 2000;
 const MAX_BLOCKS: usize = 20000;
