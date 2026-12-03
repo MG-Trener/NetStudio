@@ -58,6 +58,7 @@ pub struct Snapshot {
     partial_directory: bool,
     partial_name: Option<String>,
     resumed_bytes: Option<u64>,
+    phase: &'static str,
 }
 
 struct Job {
@@ -136,6 +137,9 @@ impl Control<'_> {
             s.elapsed_ms = self.start.elapsed().as_millis().min(u64::MAX as u128) as u64;
         });
     }
+    fn phase(&self, phase: &'static str) {
+        self.state.update(self.id, |s| s.phase = phase);
+    }
     fn cleanup_warning(&self) {
         self.state.update(self.id, |s| s.cleanup_warning = true);
     }
@@ -159,6 +163,7 @@ fn copy_exact(
     ctl: &Control<'_>,
 ) -> Result<[u8; 32], ErrorDto> {
     ctl.total(total)?;
+    ctl.phase("transferring");
     let mut bytes = 0u64;
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
@@ -270,6 +275,7 @@ fn upload(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), Error
         .map_err(|_| error("sftp", "Cannot create exclusive remote temporary file"))?;
     let result = (|| {
         copy_exact(&mut source, &mut file, total, ctl)?;
+        ctl.phase("verifying");
         file.close()
             .map_err(|_| error("sftp", "Remote file close failed"))?;
         let actual = sftp
@@ -296,8 +302,13 @@ fn upload(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), Error
             })
     })();
     drop(file);
-    if result.is_err() && sftp.unlink(temp).is_err() {
-        ctl.cleanup_warning();
+    if let Err(ref e) = result {
+        // A failed rename response does not prove that publication failed.
+        // Preserve the possible staging path for manual inspection, as for
+        // remote copy. Do not issue another remote mutation in this case.
+        if e.code == "publish" || sftp.unlink(temp).is_err() {
+            ctl.cleanup_warning();
+        }
     }
     result
 }
@@ -407,6 +418,7 @@ fn verify_prefix(
     length: u64,
     ctl: &Control<'_>,
 ) -> Result<(), ErrorDto> {
+    ctl.phase("verifying_prefix");
     let mut remaining = length;
     let mut remote_bytes = [0u8; 64 * 1024];
     let mut local_bytes = [0u8; 64 * 1024];
@@ -536,6 +548,7 @@ fn download_resumable(
             expected_size: Some(total - offset),
         };
         copy_exact(&mut source, &mut staging, total - offset, &rest_ctl)?;
+        ctl.phase("verifying");
         staging
             .sync_all()
             .map_err(|_| local_files::fail("Local file sync failed"))?;
@@ -687,6 +700,7 @@ fn copy_remote(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), 
         source
             .close()
             .map_err(|_| error("sftp", "Copy source close failed"))?;
+        ctl.phase("verifying");
         verify_remote(sftp, temp, total, digest, ctl)?;
         let after = sftp
             .lstat(source_path)
@@ -1175,6 +1189,7 @@ pub fn sftp_transfer_start(
                 partial_directory: false,
                 partial_name: None,
                 resumed_bytes: None,
+                phase: "preparing",
             },
             cancel: cancel.clone(),
         });
@@ -1219,6 +1234,7 @@ pub fn sftp_transfer_start(
         .unwrap_or_else(|_| Err(error("internal", "Transfer worker failed")));
         state.update(&task_id, |s| {
             s.elapsed_ms = start.elapsed().as_millis().min(u64::MAX as u128) as u64;
+            s.phase = "finished";
             match outcome {
                 Ok(()) => s.state = "completed",
                 Err(e) => {
