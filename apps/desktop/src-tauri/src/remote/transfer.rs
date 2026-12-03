@@ -348,6 +348,7 @@ fn download(sftp: &Sftp, request: &Request, ctl: &Control<'_>) -> Result<(), Err
         .map_err(|_| local_files::fail("Cannot create exclusive local temporary file"))?;
     let result = (|| {
         copy_exact(&mut source, &mut file, total, ctl)?;
+        ctl.phase("verifying");
         file.sync_all()
             .map_err(|_| local_files::fail("Local file sync failed"))?;
         let after = sftp
