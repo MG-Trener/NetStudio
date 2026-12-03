@@ -1,3 +1,4 @@
+use netstudio_core::ScanMode;
 use serde::{Deserialize, Serialize};
 use std::{
     io::ErrorKind,
@@ -66,11 +67,23 @@ pub async fn scan(
     endpoints: Vec<SocketAddr>,
     timeout: Duration,
     cancel: CancellationToken,
+    progress: impl FnMut(&Probe) + Send,
+) -> ScanOutcome {
+    scan_with_mode(endpoints, timeout, ScanMode::Standard, cancel, progress).await
+}
+
+/// Fixed load presets cap both concurrent sockets and the launch rate.
+/// No retry, automatic escalation, or probing outside the provided targets.
+pub async fn scan_with_mode(
+    endpoints: Vec<SocketAddr>,
+    timeout: Duration,
+    mode: ScanMode,
+    cancel: CancellationToken,
     mut progress: impl FnMut(&Probe) + Send,
 ) -> ScanOutcome {
     if endpoints.is_empty()
         || endpoints.len() > netstudio_core::MAX_SCAN_ENDPOINTS
-        || !(1000..=3000).contains(&timeout.as_millis())
+        || !(500..=5000).contains(&timeout.as_millis())
     {
         return ScanOutcome {
             results: Vec::new(),
@@ -82,12 +95,26 @@ pub async fn scan(
     let mut tasks = JoinSet::new();
     let mut results = Vec::new();
     let mut failed = false;
+    let launch_interval = Duration::from_millis(mode.launch_interval_ms());
+    let mut last_launch: Option<Instant> = None;
     loop {
-        while tasks.len() < 32 && !cancel.is_cancelled() {
+        while tasks.len() < mode.parallelism() && !cancel.is_cancelled() {
             let Some(endpoint) = remaining.next() else {
                 break;
             };
+            if let Some(previous) = last_launch {
+                let wait = launch_interval.saturating_sub(previous.elapsed());
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => break,
+                    _ = tokio::time::sleep(wait) => {}
+                }
+            }
+            if cancel.is_cancelled() {
+                break;
+            }
             tasks.spawn(probe(endpoint, timeout, cancel.clone()));
+            last_launch = Some(Instant::now());
         }
         if tasks.is_empty() {
             break;
@@ -160,7 +187,7 @@ mod tests {
         let endpoint = listener.local_addr().unwrap();
         drop(listener);
         // Windows can report connection refusal after the one-second probe deadline.
-        // Use the maximum supported scanner timeout for this native integration test.
+        // Use a longer supported scanner timeout for this native integration test.
         let result = scan(
             vec![endpoint],
             Duration::from_secs(3),
