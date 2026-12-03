@@ -1,7 +1,19 @@
 import {describe,it,expect} from 'vitest';
-import {moduleOrder,implementedPanels,panels} from './panels';
+import {moduleOrder,implementedPanels,panels,canonicalPanel,panelReadiness,quickOrder} from './panels';
 import {initialLayout,restoreLayout,openPanel,visiblePanels,panelIds,loadLayout} from './layout';
 describe('single workspace tool',()=>{
+  it('resolves aliases to one canonical tool and reports incomplete tools truthfully',()=>{
+    expect(canonicalPanel('pktmon')).toBe('packet');
+    expect(canonicalPanel('sftp')).toBe('remote');
+    expect(canonicalPanel('profiles')).toBe('remote');
+    expect(canonicalPanel('netstat')).toBe('diagnostics');
+    for(const id of panelIds)expect(canonicalPanel(canonicalPanel(id))).toBe(canonicalPanel(id));
+    for(const id of ['protocol','api','monitor','database','speed'] as const)expect(panelReadiness(id)).toBe('planned');
+    for(const id of ['adapt','firewall','packet','pktmon','whois'] as const)expect(panelReadiness(id)).toBe('partial');
+    expect(panelReadiness('remote')).toBe('source');
+    expect(panelReadiness('ftp')).toBe('source');
+    for(const id of [...moduleOrder,...quickOrder])expect(panels[canonicalPanel(id)]).toBeDefined();
+  });
   it('keeps FTP independent of Remote Manager',()=>{
     expect(moduleOrder).toContain('ftp');
     expect(implementedPanels).toContain('ftp');

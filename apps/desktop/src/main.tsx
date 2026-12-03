@@ -5,7 +5,7 @@ import {ResultTable,Pager,TaskProgress} from './ui-common';
 import {formatScanTime,scanRate,scanEta} from './scan-metrics';
 import {parseHosts,parsePorts,MAX_SCAN_ENDPOINTS} from './validation';
 import {initialLayout,loadLayout,openPanel,type PanelId} from './layout';
-import {panels,moduleOrder,quickOrder} from './panels';
+import {panels,moduleOrder,quickOrder,canonicalPanel,panelReadiness} from './panels';
 import {toolHelp} from './tool-help';
 import {PingPanel,usePing} from './ping-panel';
 import {SubnetPing} from './subnet-ping';
@@ -124,11 +124,12 @@ function App(){
     try{await api.saveSettings(next);setSettings(next);}catch(e){setError(errorText(e));}finally{setSettingsPending(false);}
   }
   const resultRows=(snapshot:Job)=><><ResultTable tr={tr} label={tr('Результаты сканирования TCP','TCP scan results')} headers={[tr('Адрес и порт','Endpoint'),tr('Состояние','State'),tr('Время, мс','Elapsed, ms')]} rows={snapshot.results.map(p=>[p.endpoint,stateLabel(p.state),p.elapsed_ms])} cellClass={(row,column)=>column===0?'mono':column===1?'state '+snapshot.results[row].state:undefined}/>{snapshot.page_count>1&&<Pager page={snapshot.page} count={snapshot.page_count} onChange={setScanPage} tr={tr}/>}</>;
-  const open=(requested:PanelId)=>{const id=requested==='sftp'||requested==='profiles'?'remote':requested==='netstat'?'diagnostics':requested==='pktmon'?'packet':requested;setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
+  const open=(requested:PanelId)=>{const id=canonicalPanel(requested);setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
   const reset=()=>{setLayout(initialLayout());};
   const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
   const detail=(id:PanelId)=>settings.locale==='ru'?panels[id].detailRu:panels[id].detail;
   const selected=layout.selected;
+  const readiness=(id:PanelId)=>{const state=panelReadiness(id);return state==='planned'?tr('Запланировано','Planned'):state==='partial'?tr('Частично','Partial'):null;};
   function renderPanel(id:PanelId){
     switch(id){
       case 'ftp':return <FtpPanel visible={selected==='ftp'} ready={ready} tr={tr}/>;
@@ -168,9 +169,9 @@ function App(){
     </div></header>
     <aside className="studio-sidebar"><button className="nav home" title={tr('Вернуться к пустой рабочей области','Return to the empty workspace')} onClick={reset}>⌂ {tr('Рабочее пространство','Workspace')}</button>
       <div className="section-label">{tr('МОДУЛИ','MODULES')}</div>
-      {moduleOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} onClick={()=>open(id)} className={'nav module-nav module-'+id+(layout.selected===id?' selected':'')}><span className="module-symbol">{panels[id].symbol}</span><span><strong>{name(id)}</strong><small>{detail(id)}</small></span></button>)}
+      {moduleOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} onClick={()=>open(id)} className={'nav module-nav module-'+id+(layout.selected===id?' selected':'')}><span className="module-symbol">{panels[id].symbol}</span><span><strong>{name(id)}</strong><small>{detail(id)}{readiness(id)?' · '+readiness(id):''}</small></span></button>)}
       <div className="section-label">{tr('БЫСТРЫЕ ИНСТРУМЕНТЫ','QUICK TOOLS')}</div>
-      {quickOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} className={'nav quick-nav'+(selected===id?' selected':'')} aria-current={selected===id?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{name(id)}</button>)}
+      {quickOrder.map(id=><button key={id} title={toolHelp(id,settings.locale)} className={'nav quick-nav'+(selected===canonicalPanel(id)?' selected':'')} aria-current={selected===canonicalPanel(id)?'page':undefined} onClick={()=>open(id)}><span className="module-symbol">{panels[id].symbol}</span>{name(id)}{readiness(id)?' · '+readiness(id):''}</button>)}
     </aside>
     <main className="studio-main">
       <div className="work-context-bar"><strong>{tr('Рабочее пространство','Workspace')}</strong><span>{tr('Инструменты /','Tools /')} {selected?name(selected):tr('Выберите инструмент','Select a tool')}</span></div>
