@@ -28,16 +28,26 @@ export function TaskProgress({value,total,tr,label}:{value:number;total:number|n
   const done=Number.isFinite(value)?Math.max(0,value):0;
   return <div className="task-progress"><progress aria-label={label} max={known?total!:1} value={known?Math.min(done,total!):undefined}/><span className="muted">{known?Math.floor(Math.min(done,total!)*100/total!)+'%':tr('Объём неизвестен','Total unknown')}</span></div>;
 }
-export function ResultTable({headers,rows,tr,label,scope='page',sortable=true}:{headers:readonly string[];rows:readonly (readonly Cell[])[];tr:Tr;label:string;scope?:'page'|'all';sortable?:boolean}){
+export function ResultTable({headers,rows,tr,label,scope='page',sortable=true,cellClass}:{headers:readonly string[];rows:readonly (readonly Cell[])[];tr:Tr;label:string;scope?:'page'|'all';sortable?:boolean;cellClass?:(row:number,column:number)=>string|undefined}){
   const [sort,setSort]=useState<Sort|null>(null);
+  const [menu,setMenu]=useState<{x:number;y:number;cell:string;rowText:string}|null>(null);
+  const menuRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!menu)return;
+    const dismiss=(event:PointerEvent)=>{if(!menuRef.current?.contains(event.target as Node))setMenu(null);};
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setMenu(null);};
+    window.addEventListener('pointerdown',dismiss);window.addEventListener('keydown',escape);
+    return()=>{window.removeEventListener('pointerdown',dismiss);window.removeEventListener('keydown',escape);};
+  },[menu]);
   const displayed=sortedRows(rows,sort);
   function toggle(column:number){
-    setSort(old=>old?.column!==column?{column,direction:'asc'}:old.direction==='asc'?{column,direction:'desc'}:null);
+    setMenu(null);setSort(old=>old?.column!==column?{column,direction:'asc'}:old.direction==='asc'?{column,direction:'desc'}:null);
   }
   return <div className="result-table">
     <div className="result-tools"><CopyTextButton text={rows.length?tableTsv(headers,displayed.map(r=>r.cells)):''} tr={tr} label={scope==='page'?tr('Копировать страницу','Copy page'):tr('Копировать таблицу','Copy table')}/>{sortable&&<span className="muted">{scope==='page'?tr('Сортировка текущей страницы','Sort current page'):tr('Сортировка таблицы','Sort table')}</span>}</div>
     <div className="table-scroll"><table aria-label={label}><thead><tr>{headers.map((h,i)=><th key={i} aria-sort={sort?.column===i?(sort.direction==='asc'?'ascending':'descending'):'none'}>{sortable?<button type="button" className="sort-heading" title={tr('Сортировать по столбцу','Sort by column')+': '+h} onClick={()=>toggle(i)}>{h}{sort?.column===i?(sort.direction==='asc'?' ↑':' ↓'):''}</button>:h}</th>)}</tr></thead>
-    <tbody>{displayed.map(({cells,index})=><tr key={index}>{cells.map((cell,i)=><td key={i}>{cell===null||cell===''?'—':cell}</td>)}</tr>)}</tbody></table>
+    <tbody>{displayed.map(({cells,index})=><tr key={index}>{cells.map((cell,i)=><td key={i} className={cellClass?.(index,i)} onContextMenu={e=>{if(window.getSelection()?.toString())return;e.preventDefault();setMenu({x:Math.max(0,Math.min(e.clientX,window.innerWidth-240)),y:Math.max(0,Math.min(e.clientY,window.innerHeight-150)),cell:String(cell??''),rowText:tableTsv(headers,[cells])});}}>{cell===null||cell===''?'—':cell}</td>)}</tr>)}</tbody></table>
     {!rows.length&&<p className="muted">{tr('Нет строк','No rows')}</p>}</div>
+    {menu&&<div ref={menuRef} className="result-context-menu" style={{left:menu.x,top:menu.y}} role="group" aria-label={tr('Копирование результата','Copy result')}><CopyTextButton key={'cell:'+menu.cell} tr={tr} text={menu.cell} label={tr('Копировать ячейку','Copy cell')}/><CopyTextButton key={'row:'+menu.rowText} tr={tr} text={menu.rowText} label={tr('Копировать строку с заголовками','Copy row with headers')}/><button type="button" onClick={()=>setMenu(null)}>{tr('Закрыть','Close')}</button></div>}
   </div>;
 }
