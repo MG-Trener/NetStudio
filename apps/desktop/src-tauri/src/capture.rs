@@ -70,7 +70,7 @@ pub fn capture_import_append(id: String, offset: usize, data: String, state: Sta
             limited: import.reader.limited(),
         })
     })();
-    if result.is_err() { slot.take(); }
+    if result.is_err() { drop(slot.take()); }
     result
 }
 
@@ -96,7 +96,7 @@ pub async fn capture_import_finish(id: String, state: State<'_, CaptureState>) -
 pub fn capture_import_abort(id: String, state: State<'_, CaptureState>) -> Result<(), ErrorDto> {
     let mut slot = state.2.lock().map_err(|_| import_conflict())?;
     if slot.as_ref().is_some_and(|import| import.id == id) {
-        slot.take();
+        drop(slot.take());
     }
     Ok(())
 }
@@ -185,7 +185,7 @@ pub fn capture_stream(id: String, number: usize, state: State<'_, CaptureState>)
 pub fn capture_clear(state: State<'_, CaptureState>) -> Result<(), ErrorDto> {
     let mut slot = state.2.lock().map_err(|_| import_conflict())?;
     // Explicit close also releases an interrupted chunk import.
-    slot.take();
+    drop(slot.take());
     let _permit = state.0.try_acquire().map_err(|_| import_conflict())?;
     cache::clear(&state.1)
 }
