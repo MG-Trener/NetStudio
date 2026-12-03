@@ -13,6 +13,9 @@ export type TransferPlan={direction:'upload'|'download'|'remote_copy';localPath:
 export const MAX_QUEUE=32;
 export function enqueue(queue:TransferPlan[],plan:TransferPlan):TransferPlan[]|null{
   if(queue.length>=MAX_QUEUE||plan.resumable||plan.resumeFrom)return null;
-  if(queue.some(p=>p.direction===plan.direction&&p.localPath===plan.localPath&&p.remotePath===plan.remotePath&&p.remoteSource===plan.remoteSource&&!!p.recursive===!!plan.recursive))return null;
+  // Reject colliding destination names even if the source differs.
+  // Windows paths are compared case-insensitively; Debian paths retain case.
+  const destination=(p:TransferPlan)=>p.direction==='download'?'local:'+p.localPath.replace(/\//g,'\\').toLowerCase():'remote:'+p.remotePath;
+  if(queue.some(p=>destination(p)===destination(plan)))return null;
   return [...queue,{...plan}];
 }
