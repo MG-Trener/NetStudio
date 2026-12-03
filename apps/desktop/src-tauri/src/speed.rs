@@ -153,6 +153,17 @@ pub fn speed_start(request:Request,state:State<'_,SpeedState>)->Result<String,Er
 mod tests{
     use super::*;
     #[test]
+    fn debian_peer_wire_fixture(){
+        let code=Uuid::parse_str("00112233-4455-6677-8899-aabbccddeeff").unwrap();
+        let expected:[u8;29]=[
+            0x4e,0x53,0x54,0x31,0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,
+            0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff,0x01,
+            0x00,0x00,0x00,0x00,0x00,0x80,0x00,0x00,
+        ];
+        assert_eq!(header(code,Direction::Download,8*MIB),expected);
+        assert_eq!(parse_header(&expected,code).unwrap(),(Direction::Download,8*MIB));
+    }
+    #[test]
     fn scope_and_wire_limits(){
         let code=Uuid::new_v4();let h=header(code,Direction::Upload,8*MIB);
         assert_eq!(parse_header(&h,code).unwrap(),(Direction::Upload,8*MIB));
