@@ -3,9 +3,9 @@ import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 type Hit={path:string;line:number|null;snippet:string|null};
 type Snapshot={id:string;state:string;entries:number;files:number;bytes:number;skipped:number;depthLimited:boolean;hits:Hit[];message:string|null};
-type Props={connectionId:string;busy:boolean;onBusy:(v:boolean)=>void;openEditor:(path:string)=>void;tr:(ru:string,en:string)=>string};
+type Props={connectionId:string;visible:boolean;busy:boolean;onBusy:(v:boolean)=>void;openEditor:(path:string)=>void;tr:(ru:string,en:string)=>string};
 const active=(s:Snapshot|null)=>!!s&&['running','cancelling'].includes(s.state);
-export function RemoteSearch({connectionId,busy,onBusy,openEditor,tr}:Props){
+export function RemoteSearch({connectionId,visible,busy,onBusy,openEditor,tr}:Props){
   const [root,setRoot]=useState('/var/log');
   const [query,setQuery]=useState('');
   const [mode,setMode]=useState<'name'|'content'>('name');
@@ -18,11 +18,15 @@ export function RemoteSearch({connectionId,busy,onBusy,openEditor,tr}:Props){
   const [error,setError]=useState('');
   const id=useRef('');
   const gate=useRef(false);
+  const [pollEpoch,setPollEpoch]=useState(0);
+  const shown=useRef(visible);
+  shown.current=visible;
   const locked=busy||pending||active(snapshot);
   useEffect(()=>{
     let stopped=false;
     let timer:number|undefined;
     async function poll(){
+      if(stopped||!id.current)return;
       try{
         if(id.current){
           const value=await invoke<Snapshot|null>('remote_search_get',{connectionId});
@@ -32,17 +36,18 @@ export function RemoteSearch({connectionId,busy,onBusy,openEditor,tr}:Props){
           }
         }
       }catch(e){if(!stopped)setError(errorText(e));}
-      finally{if(!stopped)timer=window.setTimeout(()=>void poll(),500);}
+      finally{if(!stopped&&id.current)timer=window.setTimeout(()=>void poll(),shown.current?500:1500);}
     }
     void poll();
     return()=>{stopped=true;if(timer!==undefined)window.clearTimeout(timer);};
-  },[connectionId,onBusy]);
+  },[connectionId,onBusy,pollEpoch]);
   async function start(){
     if(gate.current||locked||!confirmed)return;
     gate.current=true;setPending(true);setError('');setConfirmed(false);onBusy(true);
     try{
       const value=await invoke<string>('remote_search_start',{request:{connectionId,root:root.trim(),query,mode,regex,caseSensitive,maxDepth,confirmed}});
       id.current=value;
+      setPollEpoch(v=>v+1);
       setSnapshot({id:value,state:'running',entries:0,files:0,bytes:0,skipped:0,depthLimited:false,hits:[],message:null});
     }catch(e){onBusy(false);setError(errorText(e));}
     finally{gate.current=false;setPending(false);}
