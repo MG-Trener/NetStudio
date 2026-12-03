@@ -18,12 +18,12 @@ mod remote;
 mod trace;
 
 use netstudio_application::Probe;
-use netstudio_core::{ErrorDto, IpCalculation, ScanRequest};
+use netstudio_core::{ErrorDto, IpCalculation, ScanMode, ScanRequest};
 use netstudio_storage::{Settings, Store, TerminalSettings};
 use serde::Serialize;
 use std::{
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{Manager, State};
 use tokio_util::sync::CancellationToken;
@@ -35,6 +35,34 @@ struct Job {
     total: usize,
     results: Vec<Probe>,
     history_saved: bool,
+    #[serde(skip)]
+    counts: ScanCounts,
+    #[serde(skip)]
+    open_indices: Vec<usize>,
+    #[serde(skip)]
+    started: Instant,
+    #[serde(skip)]
+    elapsed_ms: u64,
+    mode: ScanMode,
+}
+impl Job {
+    fn push(&mut self, probe: Probe) {
+        if probe.state == netstudio_application::ProbeState::Open {
+            self.open_indices.push(self.results.len());
+        }
+        self.counts.add(&probe);
+        self.results.push(probe);
+    }
+    fn rebuild_index(&mut self) {
+        self.counts = ScanCounts::default();
+        self.open_indices.clear();
+        for (index, probe) in self.results.iter().enumerate() {
+            self.counts.add(probe);
+            if probe.state == netstudio_application::ProbeState::Open {
+                self.open_indices.push(index);
+            }
+        }
+    }
 }
 struct Running {
     job: Job,
@@ -88,13 +116,25 @@ fn capability_get() -> netstudio_platform::Capabilities {
 }
 const SCAN_PAGE_SIZE: usize = 100;
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 struct ScanCounts {
     open: usize,
     refused: usize,
     timeout: usize,
     unreachable: usize,
     unknown: usize,
+}
+impl ScanCounts {
+    fn add(&mut self, probe: &Probe) {
+        use netstudio_application::ProbeState;
+        match &probe.state {
+            ProbeState::Open => self.open += 1,
+            ProbeState::Refused => self.refused += 1,
+            ProbeState::Timeout => self.timeout += 1,
+            ProbeState::Unreachable => self.unreachable += 1,
+            ProbeState::Unknown => self.unknown += 1,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -109,46 +149,42 @@ struct JobPage {
     page_count: usize,
     only_open: bool,
     history_saved: bool,
+    elapsed_ms: u64,
+    mode: ScanMode,
 }
 
 fn job_page(job: &Job, requested_page: usize, only_open: bool) -> JobPage {
-    use netstudio_application::ProbeState;
-    let mut counts = ScanCounts::default();
-    for probe in &job.results {
-        match &probe.state {
-            ProbeState::Open => counts.open += 1,
-            ProbeState::Refused => counts.refused += 1,
-            ProbeState::Timeout => counts.timeout += 1,
-            ProbeState::Unreachable => counts.unreachable += 1,
-            ProbeState::Unknown => counts.unknown += 1,
-        }
-    }
     let matching = if only_open {
-        counts.open
+        job.open_indices.len()
     } else {
         job.results.len()
     };
     let page_count = matching.div_ceil(SCAN_PAGE_SIZE).max(1);
     let page = requested_page.min(page_count - 1);
-    let results = job
-        .results
-        .iter()
-        .filter(|probe| !only_open || probe.state == ProbeState::Open)
-        .skip(page * SCAN_PAGE_SIZE)
-        .take(SCAN_PAGE_SIZE)
-        .cloned()
-        .collect();
+    let first = page * SCAN_PAGE_SIZE;
+    let results = if only_open {
+        job.open_indices.iter().skip(first).take(SCAN_PAGE_SIZE)
+            .filter_map(|&index| job.results.get(index)).cloned().collect()
+    } else {
+        job.results.iter().skip(first).take(SCAN_PAGE_SIZE).cloned().collect()
+    };
     JobPage {
         id: job.id.clone(),
         state: job.state,
         total: job.total,
         completed: job.results.len(),
-        counts,
+        counts: job.counts.clone(),
         results,
         page,
         page_count,
         only_open,
         history_saved: job.history_saved,
+        elapsed_ms: if matches!(job.state, "running" | "cancelling") {
+            job.started.elapsed().as_millis() as u64
+        } else {
+            job.elapsed_ms
+        },
+        mode: job.mode,
     }
 }
 
@@ -159,7 +195,7 @@ mod scan_page_tests {
 
     #[test]
     fn pages_keep_global_counts_and_clamp_requested_page() {
-        let job = Job {
+        let mut job = Job {
             id: "fixture".into(),
             state: "completed",
             total: 250,
@@ -175,7 +211,13 @@ mod scan_page_tests {
                 })
                 .collect(),
             history_saved: true,
+            counts: ScanCounts::default(),
+            open_indices: Vec::new(),
+            started: Instant::now(),
+            elapsed_ms: 2500,
+            mode: ScanMode::Standard,
         };
+        job.rebuild_index();
         let all = job_page(&job, usize::MAX, false);
         assert_eq!(all.completed, 250);
         assert_eq!(all.page_count, 3);
@@ -198,6 +240,11 @@ mod scan_page_tests {
             total: 1,
             results: Vec::new(),
             history_saved: false,
+            counts: ScanCounts::default(),
+            open_indices: Vec::new(),
+            started: Instant::now(),
+            elapsed_ms: 0,
+            mode: ScanMode::Gentle,
         };
         let page = job_page(&job, 8, true);
         assert_eq!(page.page, 0);
@@ -248,6 +295,11 @@ async fn port_scan_start(
         total: endpoints.len(),
         results: Vec::new(),
         history_saved: false,
+        counts: ScanCounts::default(),
+        open_indices: Vec::new(),
+        started: Instant::now(),
+        elapsed_ms: 0,
+        mode: request.mode,
     };
     {
         let mut guard = state.current.lock().map_err(|_| internal())?;
@@ -278,9 +330,10 @@ async fn port_scan_start(
     tauri::async_runtime::spawn(async move {
         let progress_state = state.current.clone();
         let progress_id = task_id.clone();
-        let outcome = netstudio_application::scan(
+        let outcome = netstudio_application::scan_with_mode(
             endpoints,
             Duration::from_millis(request.timeout_ms),
+            request.mode,
             token.clone(),
             move |probe| {
                 if let Ok(mut guard) = progress_state.lock() {
@@ -288,7 +341,7 @@ async fn port_scan_start(
                         .as_mut()
                         .filter(|running| running.job.id == progress_id)
                     {
-                        running.job.results.push(probe.clone());
+                        running.job.push(probe.clone());
                     }
                 }
             },
@@ -308,8 +361,10 @@ async fn port_scan_start(
             } else {
                 "completed"
             };
+            running.job.elapsed_ms = running.job.started.elapsed().as_millis() as u64;
             running.job.state = "saving";
             running.job.results = outcome.results;
+            running.job.rebuild_index();
             let snapshot =
                 serde_json::json!({"total":running.job.total,"results":running.job.results})
                     .to_string();
