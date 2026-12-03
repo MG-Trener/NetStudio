@@ -110,3 +110,5 @@ FTP mutations use standard FTP commands over selected FTP/FTPS transport; requir
 Audit stabilization uses existing SQLite schema 8 and Windows vault, no new dependency. Idle status polling eliminated for four network checks; live/uncertain jobs continue reconciliation. Existing WebView2, SSH, FTP and capture memory lifecycles unchanged. Native verification pending.
 
 Audit network optimization source only: existing Tokio TCP connect and Windows SendARP/PowerShell ICMP adapters. No new packages. Native ARP calls cannot be cancelled mid-call; drain workers, 120 s soft discovery budget, inventory reread may extend completion. ICMP still uses OS routing; no source-bound ping. TCP mode launch intervals are minimum scheduler spacing, not measured network traffic rate.
+
+Transfer stabilization uses existing streaming 64 KiB buffers and no new dependencies or SQLite changes. SFTP phase/progress and listing reconciliation are source-only. FTPS remains protected and FTP cleartext warnings unchanged. No measured bandwidth gains, full cross-session resumable journal, FTP REST resume, or native verification.
