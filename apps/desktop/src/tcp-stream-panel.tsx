@@ -1,14 +1,14 @@
 import {useState} from 'react';
 import {LabProtocolPanel} from './lab-protocol-panel';
-import {hexRows,streamText,type TcpStreams} from './capture-model';
-type Props={data:TcpStreams;selectedId:number|null;onSelect:(id:number|null)=>void;tr:(ru:string,en:string)=>string};
+import {hexRows,streamText,type CaptureSummary,type TcpStream} from './capture-model';
+type Props={data:CaptureSummary['tcpStreams'];detail:TcpStream|null;selectedId:number|null;onSelect:(id:number|null)=>void;tr:(ru:string,en:string)=>string};
 const PAGE=256;
-export function TcpStreamPanel({data,selectedId,onSelect,tr}:Props){
+export function TcpStreamPanel({data,detail,selectedId,onSelect,tr}:Props){
   const [direction,setDirection]=useState<'aToB'|'bToA'>('aToB');
   const [format,setFormat]=useState<'text'|'hex'>('text');
   const [rangeIndex,setRangeIndex]=useState(0);
   const [page,setPage]=useState(0);
-  const stream=data.streams.find(s=>s.id===selectedId);
+  const stream=detail?.id===selectedId?detail:null;
   const view=stream?.[direction];
   const index=Math.min(rangeIndex,Math.max(0,(view?.ranges.length??0)-1));
   const range=view?.ranges[index];
@@ -24,6 +24,7 @@ export function TcpStreamPanel({data,selectedId,onSelect,tr}:Props){
     <p>{tr('Потоков','Streams')}: {data.streams.length} · {tr('Пропущено TCP-пакетов','Skipped TCP packets')}: {data.skippedTcpPackets}</p>
     {data.limited&&<p className="error" role="status">{tr('Достигнут лимит реконструкции: до 128 потоков, 32 КиБ на направление и 256 КиБ суммарного диапазона; часть данных не показана.','Reconstruction limit reached: 128 streams, 32 KiB per direction and 256 KiB total span; some data is omitted.')}</p>}
     <label>{tr('Соединение','Connection')}<select value={selectedId??''} onChange={e=>choose(e.target.value?Number(e.target.value):null)}><option value="">{tr('Выберите поток','Select stream')}</option>{data.streams.map(s=><option key={s.id} value={s.id}>#{s.id} · {s.endpointA} ↔ {s.endpointB} · {s.section}/{s.interface}</option>)}</select></label>
+    {selectedId!==null&&!stream&&<p className="muted">{tr('Данные потока ещё не получены.','Stream data not loaded yet.')}</p>}
     {stream&&view&&<>
       <div className="actions">
         <button className={direction==='aToB'?'primary':''} onClick={()=>selectDirection('aToB')}>A → B</button>
