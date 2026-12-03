@@ -288,10 +288,13 @@ impl Store {
         tx.commit()
     }
 
-    pub fn ssh_profile_update(&self, id: &str, name: &str, remember: bool) -> Result<()> {
+    pub fn ssh_profile_update(&self, id: &str, name: &str, remember: bool, auth_method: &str) -> Result<()> {
+        if !matches!(auth_method, "password" | "key") || (remember && auth_method == "key") {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         let n = self.connection()?.execute(
-            "UPDATE ssh_profiles SET name=?2,remember_password=?3,auth_method=CASE WHEN ?3 THEN 'password' ELSE auth_method END WHERE id=?1",
-            params![id, name, remember],
+            "UPDATE ssh_profiles SET name=?2,remember_password=?3,auth_method=?4 WHERE id=?1",
+            params![id, name, remember, auth_method],
         )?;
         if n == 1 {
             Ok(())
@@ -480,7 +483,7 @@ mod tests {
         store.ssh_profile_insert(&p).unwrap();
         assert_eq!(store.ssh_profile(&p.id).unwrap().unwrap().auth_method, "key");
         store
-            .ssh_profile_update(&p.id, "Lab renamed", true)
+            .ssh_profile_update(&p.id, "Lab renamed", true, "password")
             .unwrap();
         let saved = Store::initialize(&path)
             .unwrap()
@@ -491,6 +494,11 @@ mod tests {
         assert!(saved.remember_password);
         assert_eq!(saved.auth_method, "password");
         assert_eq!(saved.host, p.host);
+        assert!(store.ssh_profile_update(&p.id, "Lab", true, "key").is_err());
+        store.ssh_profile_update(&p.id, "Lab", false, "key").unwrap();
+        let key = store.ssh_profile(&p.id).unwrap().unwrap();
+        assert_eq!(key.auth_method, "key");
+        assert!(!key.remember_password);
         assert_eq!(store.ssh_profiles().unwrap().len(), 1);
         store.ssh_profile_delete(&p.id).unwrap();
         assert!(store.ssh_profiles().unwrap().is_empty());
