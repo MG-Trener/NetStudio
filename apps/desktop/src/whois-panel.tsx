@@ -28,7 +28,7 @@ export function WhoisPanel({ready,tr}:Props){
     <h3>{tr('Классический WHOIS (TCP/43)','Classic WHOIS (TCP/43)')}</h3>
     <p className="muted">{tr('RDAP предпочтителен. WHOIS не шифруется и не подтверждает подлинность ответа. Поддерживается ограниченный список реестров. По умолчанию только локальный кэш.','RDAP is preferred. WHOIS is unencrypted and does not authenticate replies. Limited registry list. Local cache by default.')}</p>
     <form onSubmit={e=>{e.preventDefault();void run();}}>
-      <label>{tr('IP или домен','IP or domain')}<input required maxLength={254} value={target} disabled={pending} onChange={e=>{setTarget(e.target.value);setResult(null);setOnline(false);}}/></label>
+      <label>{tr('IP или домен','IP or domain')}<input required maxLength={254} value={target} disabled={pending} onChange={e=>{setTarget(e.target.value);setResult(null);setError('');setOnline(false);}}/></label>
       <label className="check"><input type="checkbox" checked={online} disabled={pending} onChange={e=>setOnline(e.target.checked)}/>{tr('Разрешить незашифрованный запрос к IANA и указанному ею поддерживаемому реестру','Authorize plaintext lookup to IANA and its supported registry referral')}</label>
       <button className="primary" disabled={!ready||pending}>{online?tr('Запросить WHOIS','Query WHOIS'):tr('Проверить кэш WHOIS','Check WHOIS cache')}</button>
     </form>
