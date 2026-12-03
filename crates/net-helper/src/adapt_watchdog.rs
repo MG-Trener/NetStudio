@@ -42,6 +42,7 @@ pub struct Watchdog<B: TrialBackend> {
     dad_deadline: u64,
     connectivity_deadline: Option<u64>,
     last_tick: u64,
+    started_at: u64,
     last_observation: Option<u64>,
     critical_ssh_required: bool,
 }
@@ -52,7 +53,7 @@ impl<B: TrialBackend> Watchdog<B> {
         let dad_deadline=now_ms.checked_add(DAD_BUDGET_MS).ok_or("Clock overflow")?;
         let supervisor=Supervisor::begin(backend,trial,now_ms)?;
         Ok(Self{supervisor,phase:Phase::WaitingDad,dad_deadline,
-            connectivity_deadline:None,last_tick:now_ms,last_observation:None,critical_ssh_required})
+            connectivity_deadline:None,last_tick:now_ms,started_at:now_ms,last_observation:None,critical_ssh_required})
     }
     pub fn phase(&self)->Phase{self.phase}
     pub fn remaining_ms(&self, now_ms:u64)->u64{
@@ -85,7 +86,7 @@ impl<B: TrialBackend> Watchdog<B> {
             return self.finish(Reason::ConnectivityTimeout);
         }
         if let Some(o)=observation {
-            if o.at_ms>now || self.last_observation.is_some_and(|t|o.at_ms<t){
+            if o.at_ms<self.started_at || o.at_ms>now || self.last_observation.is_some_and(|t|o.at_ms<t){
                 return self.finish(Reason::ClockInvalid);
             }
             if now-o.at_ms>=EVIDENCE_MAX_AGE_MS{return self.finish(Reason::EvidenceStale);}

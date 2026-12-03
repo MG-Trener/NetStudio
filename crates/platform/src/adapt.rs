@@ -3,6 +3,7 @@ use crate::diagnostics::ReadError;
 use serde::{Deserialize, Serialize};
 
 pub mod trial;
+pub mod trial_review;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
