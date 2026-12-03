@@ -123,7 +123,7 @@ function App(){
     setSettingsPending(true);
     try{await api.saveSettings(next);setSettings(next);}catch(e){setError(errorText(e));}finally{setSettingsPending(false);}
   }
-  const resultRows=(snapshot:Job)=><><ResultTable tr={tr} label={tr('Результаты сканирования TCP','TCP scan results')} headers={[tr('Адрес и порт','Endpoint'),tr('Состояние','State'),tr('Время, мс','Elapsed, ms')]} rows={snapshot.results.map(p=>[p.endpoint,stateLabel(p.state),p.elapsed_ms])}/>{snapshot.page_count>1&&<Pager page={snapshot.page} count={snapshot.page_count} onChange={setScanPage} tr={tr}/>}</>;
+  const resultRows=(snapshot:Job)=><><ResultTable tr={tr} label={tr('Результаты сканирования TCP','TCP scan results')} headers={[tr('Адрес и порт','Endpoint'),tr('Состояние','State'),tr('Время, мс','Elapsed, ms')]} rows={snapshot.results.map(p=>[p.endpoint,stateLabel(p.state),p.elapsed_ms])} cellClass={(row,column)=>column===0?'mono':column===1?'state '+snapshot.results[row].state:undefined}/>{snapshot.page_count>1&&<Pager page={snapshot.page} count={snapshot.page_count} onChange={setScanPage} tr={tr}/>}</>;
   const open=(requested:PanelId)=>{const id=requested==='sftp'||requested==='profiles'?'remote':requested==='netstat'?'diagnostics':requested==='pktmon'?'packet':requested;setVisited(current=>current.includes(id)?current:[...current,id]);setLayout(current=>openPanel(current,id));};
   const reset=()=>{setLayout(initialLayout());};
   const name=(id:PanelId)=>settings.locale==='ru'?panels[id].ru:panels[id].en;
