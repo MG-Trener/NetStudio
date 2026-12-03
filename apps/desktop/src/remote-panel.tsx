@@ -59,7 +59,7 @@ export function RemotePanel({visible,ready,tr,profiles,profileId,chooseProfile,m
   const [error,setError]=useState('');
   const selectedProfile=profiles.find(p=>p.id===profileId);
   const [useSaved,setUseSaved]=useState(true);
-  useEffect(()=>{credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setAuthMethod(selectedProfile?.authMethod??'password');setObserved(null);setUseSaved(true);setError('');},[profileId]);
+  useEffect(()=>{credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setAuthMethod(selectedProfile?.authMethod??'password');setObserved(null);setUseSaved(true);setError('');},[profileId,selectedProfile?.authMethod,selectedProfile?.rememberPassword]);
   useEffect(()=>{if(!visible){credentialGeneration.current++;setPassword('');setPassphrase('');setKeyFile(null);if(keyInput.current)keyInput.current.value='';setObserved(null);}},[visible]);
   const keyMode=authMethod==='key';
   const credentialReady=keyMode?!!keyFile&&keyFile.size>0&&keyFile.size<=65536:!!(selectedProfile?.rememberPassword&&useSaved)||!!password;
