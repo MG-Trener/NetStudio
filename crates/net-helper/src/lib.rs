@@ -5,6 +5,7 @@ use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 pub mod firewall_policy;
+pub mod firewall_transaction;
 
 pub const LEASE_SECONDS: u32 = 90;
 

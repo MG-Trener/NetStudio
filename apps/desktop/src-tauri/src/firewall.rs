@@ -191,10 +191,11 @@ fn prepare(s: &Inventory, r: Request) -> Result<Plan, ErrorDto> {
     if s.truncated || s.filters_incomplete {
         blockers.push("inventory_partial");
     }
-    let profile = s
-        .profiles
-        .iter()
-        .find(|p| p.name.eq_ignore_ascii_case(r.profile.name()));
+    let mut matches = s.profiles.iter().filter(|p| p.name.eq_ignore_ascii_case(r.profile.name()));
+    let profile = matches.next();
+    if matches.next().is_some() {
+        blockers.push("profile_ambiguous");
+    }
     match profile {
         None => blockers.push("profile_unknown"),
         Some(p) => {
@@ -203,9 +204,13 @@ fn prepare(s: &Inventory, r: Request) -> Result<Plan, ErrorDto> {
             }
             if p.allow_local_rules.eq_ignore_ascii_case("false") {
                 blockers.push("local_rules_disallowed");
+            } else if !p.allow_local_rules.eq_ignore_ascii_case("true") {
+                blockers.push("local_rules_unknown");
             }
             if p.allow_inbound_rules.eq_ignore_ascii_case("false") {
                 blockers.push("inbound_rules_disallowed");
+            } else if !p.allow_inbound_rules.eq_ignore_ascii_case("true") {
+                blockers.push("inbound_rules_unknown");
             }
         }
     }
@@ -323,6 +328,22 @@ mod tests {
         rule.profile = "Any".into();
         rule.direction = "Outbound".into();
         assert_eq!(rule_match(&rule, &request), Match::No);
+    }
+    #[test]
+    fn unknown_and_duplicate_profiles_are_blockers() {
+        let p = firewall::Profile {
+            name:"Private".into(),enabled:"True".into(),default_inbound:"Block".into(),
+            default_outbound:"Allow".into(),allow_local_rules:"NotConfigured".into(),
+            allow_inbound_rules:"Unknown".into(),
+        };
+        let inventory = Inventory { profiles:vec![p.clone(),p],rules:vec![],total:0,truncated:false,filters_incomplete:false };
+        let request = Request {protocol:Protocol::Tcp,port:9507,profile:Profile::Private,
+            remote_address:"192.168.50.3".into(),description:"fixture".into()};
+        let plan = prepare(&inventory,request).unwrap();
+        assert!(plan.blockers.contains(&"profile_ambiguous"));
+        assert!(plan.blockers.contains(&"local_rules_unknown"));
+        assert!(plan.blockers.contains(&"inbound_rules_unknown"));
+        assert!(!plan.apply_available);
     }
     #[test]
     fn no_apply_even_for_valid_plan() {

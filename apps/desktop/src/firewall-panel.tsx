@@ -70,6 +70,9 @@ export function FirewallPanel({ready,tr}:Props){
   const detail=selected===null?null:snapshot?.rules[selected];
   const blockers:Record<string,string>={
     inventory_partial:tr('Снимок неполный или условия правил неизвестны.','Inventory incomplete or rule conditions unknown.'),
+    profile_ambiguous:tr('Получено несколько записей выбранного профиля.','Multiple records for the selected profile.'),
+    local_rules_unknown:tr('Разрешение локальных правил не подтверждено.','Local rule permission is unconfirmed.'),
+    inbound_rules_unknown:tr('Разрешение входящих правил не подтверждено.','Inbound rule permission is unconfirmed.'),
     profile_unknown:tr('Профиль не найден.','Profile not found.'),
     profile_disabled_or_unknown:tr('Профиль отключён или состояние неизвестно.','Profile disabled or unknown.'),
     local_rules_disallowed:tr('Политика не разрешает локальные правила.','Policy disallows local rules.'),
