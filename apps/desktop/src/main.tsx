@@ -1,9 +1,9 @@
-import React, {useEffect,useRef,useState} from 'react';
+import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {active,api,errorText,type Calculation,type Capability,type Job,type Settings,type ScanMode} from './ipc';
-import {ResultTable,Pager,TaskProgress} from './ui-common';
+import {ResultTable,Pager,TaskProgress,TaskNotice} from './ui-common';
 import {formatScanTime,scanRate,scanEta} from './scan-metrics';
-import {parseHosts,parsePorts,MAX_SCAN_ENDPOINTS} from './validation';
+import {parseHosts,parsePorts,MAX_SCAN_ENDPOINTS,scanPreview} from './validation';
 import {initialLayout,loadLayout,openPanel,type PanelId} from './layout';
 import {panels,moduleOrder,quickOrder,canonicalPanel,panelReadiness} from './panels';
 import {toolHelp} from './tool-help';
@@ -38,6 +38,7 @@ function App(){
   const [calc,setCalc]=useState<Calculation|null>(null);
   const [hosts,setHosts]=useState('127.0.0.1');
   const [ports,setPorts]=useState('22, 80, 443');
+  const preview=useMemo(()=>scanPreview(hosts,ports),[hosts,ports]);
   const [timeout,setTimeoutValue]=useState(1000);
   const [scanLoad,setScanLoad]=useState<ScanMode>('standard');
   const [onlyOpen,setOnlyOpen]=useState(true);
@@ -47,6 +48,8 @@ function App(){
   const [job,setJob]=useState<Job|null>(null);
   const [error,setError]=useState('');
   const [pending,setPending]=useState(false);
+  const [stopping,setStopping]=useState(false);
+  const [scanSyncLost,setScanSyncLost]=useState(false);
   const [settingsPending,setSettingsPending]=useState(false);
   const [ready,setReady]=useState(false);
   const [profiles,setProfiles]=useState<SshProfile[]>([]);
@@ -91,10 +94,10 @@ function App(){
       try{
         const j=await api.current(scanPage,onlyOpen);
         if(!disposed&&generation===scanGeneration.current){
-          setJob(j);
+          setJob(j);setScanSyncLost(false);
           if(active(j))schedule(layout.selected==='scan'&&scanMode==='tcp'?500:1200);
         }else if(!disposed)schedule(100);
-      }catch(e){if(!disposed){setError(errorText(e));schedule(2000);}}
+      }catch(e){if(!disposed&&generation===scanGeneration.current){setError(errorText(e));setScanSyncLost(true);schedule(2000);}else if(!disposed)schedule(100);}
       finally{requestInFlight.current=false;}
     };
     void poll();
@@ -105,7 +108,7 @@ function App(){
     try{setCalc(await api.calculate(input));}catch(e){setError(errorText(e));}
   }
   async function start(){
-    if(subnetBusy||pending||active(job)||scanMutation.current)return;
+    if(!ready||subnetBusy||pending||stopping||scanSyncLost||active(job)||scanMutation.current||preview.issue)return;
     scanMutation.current=true;scanGeneration.current++;
     setError('');setPending(true);setScanPage(0);
     try{
@@ -113,12 +116,12 @@ function App(){
       if(selectedHosts.length*selectedPorts.length>MAX_SCAN_ENDPOINTS)throw new Error(tr('Максимум 65535 комбинаций IP × порт за запуск. Полный диапазон — для одного IP.','Maximum 65535 IP × port combinations per run. Full range is available for one IP.'));
       await api.start({hosts:selectedHosts,ports:selectedPorts,timeoutMs:timeout,mode:scanLoad,authorized:true});
       setJob(await api.current(0,onlyOpen));
-    }catch(e){setError(errorText(e));}finally{scanMutation.current=false;setPending(false);setScanRefresh(v=>v+1);}
+    }catch(e){setError(errorText(e));setScanSyncLost(true);}finally{scanMutation.current=false;setPending(false);setScanRefresh(v=>v+1);}
   }
   async function stop(){
-    if(!job||scanMutation.current)return;
-    scanMutation.current=true;scanGeneration.current++;
-    try{await api.cancel(job.id);setJob(await api.current(scanPage,onlyOpen));}catch(e){setError(errorText(e));}finally{scanMutation.current=false;setScanRefresh(v=>v+1);}
+    if(!job||job.state!=='running'||scanMutation.current)return;
+    scanMutation.current=true;scanGeneration.current++;setStopping(true);setError('');
+    try{await api.cancel(job.id);setJob(await api.current(scanPage,onlyOpen));}catch(e){setError(errorText(e));setScanSyncLost(true);}finally{scanMutation.current=false;setStopping(false);setScanRefresh(v=>v+1);}
   }
   async function changeSettings(next:Settings){
     setSettingsPending(true);
@@ -149,17 +152,19 @@ function App(){
           {calc&&<dl className="results">{Object.entries({[tr('Сеть','Network')]:calc.network+'/'+calc.prefix,[tr('Маска','Netmask')]:calc.netmask,[tr('Broadcast','Broadcast')]:calc.broadcast,[tr('Первый адрес устройства','First host address')]:calc.first,[tr('Последний адрес устройства','Last host address')]:calc.last,[tr('Всего адресов','Total addresses')]:calc.address_count,[tr('Доступных IPv4','Usable IPv4')]:calc.usable_count}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value??'—'}</dd></div>)}</dl>}
         <details><summary>{tr('Дополнительные операции с подсетями','Advanced subnet operations')}</summary><IpAdvanced key={input} cidr={input} ready={ready} tr={tr}/></details>
         </section>;
-      case 'scan':return <div><div className="diag-tabs"><button className={scanMode==='tcp'?'selected':''} title={tr('Проверить доступность TCP-портов','Check reachable TCP ports')} disabled={subnetBusy} onClick={()=>setScanMode('tcp')}>{tr('Сканирование портов','Port scan')}</button><button className={scanMode==='subnet'?'selected':''} title={tr('Проверить, какие IP отвечают на Ping','Discover IPs responding to Ping')} disabled={pending||active(job)} onClick={()=>setScanMode('subnet')}>{tr('Поиск устройств в подсети','Subnet discovery')}</button></div><section className="panel" hidden={scanMode!=='tcp'}><h2>{tr('Сканер портов','Port scanner')}</h2><p className="muted">{tr('Проверка доступности TCP-портов на указанных разрешённых IP. До 65535 комбинаций IP × порт. Выберите нагрузку с учётом возможностей оборудования. Таймаут не означает, что устройство выключено или адрес свободен.','Check TCP ports on explicitly selected authorized IPs. Up to 65535 IP × port combinations. Select a load suitable for the equipment. A timeout does not prove that a device is offline or an address is free.')}</p>
-          <form onSubmit={e=>{e.preventDefault();void start();}} className="scan-form">
+      case 'scan':return <div><div className="diag-tabs network-tabs" role="group" aria-label={tr('Режим сканирования','Scan mode')}><button aria-pressed={scanMode==='tcp'} className={scanMode==='tcp'?'selected':''} title={tr('Проверить доступность TCP-портов','Check reachable TCP ports')} disabled={subnetBusy} onClick={()=>setScanMode('tcp')}>{tr('Сканирование портов','Port scan')}</button><button aria-pressed={scanMode==='subnet'} className={scanMode==='subnet'?'selected':''} title={tr('Проверить, какие IP отвечают на Ping','Discover IPs responding to Ping')} disabled={pending||stopping||scanSyncLost||active(job)} onClick={()=>setScanMode('subnet')}>{tr('Поиск устройств в подсети','Subnet discovery')}</button></div><section className="panel network-tool" hidden={scanMode!=='tcp'}><h2>{tr('Сканер портов','Port scanner')}</h2><p className="muted">{tr('Проверка доступности TCP-портов на указанных разрешённых IP. До 65535 комбинаций IP × порт. Выберите нагрузку с учётом возможностей оборудования. Таймаут не означает, что устройство выключено или адрес свободен.','Check TCP ports on explicitly selected authorized IPs. Up to 65535 IP × port combinations. Select a load suitable for the equipment. A timeout does not prove that a device is offline or an address is free.')}</p>
+          <form onSubmit={e=>{e.preventDefault();void start();}} className="scan-form network-form">
             <label>{tr('IP-адреса (через пробел или запятую)','IP addresses (space or comma separated)')}<textarea value={hosts} maxLength={16000} onChange={e=>{setHosts(e.target.value);}} disabled={pending||active(job)} spellCheck={false} required/></label>
             <label>{tr('Порты или диапазоны','Ports or ranges')}<input value={ports} maxLength={2000} onChange={e=>{setPorts(e.target.value);}} disabled={pending||active(job)} required/></label><div className="actions"><button type="button" title={tr('Все 65535 TCP-портов одного IP','All 65535 TCP ports of one IP')} disabled={pending||active(job)} onClick={()=>setPorts('1-65535')}>{tr('Все порты (1–65535)','All ports (1–65535)')}</button><button type="button" disabled={pending||active(job)} onClick={()=>setPorts('22, 80, 443, 5432, 8080, 8443, 9291')}>{tr('Частые порты','Common ports')}</button></div>
-            <label title={tr('Ограничивает число одновременных соединений и частоту запуска. Для старого оборудования выбирайте щадящий режим.','Limits concurrent sockets and launch rate. Choose gentle for older devices.')}>{tr('Нагрузка','Load')}<select value={scanLoad} disabled={pending||active(job)} onChange={e=>setScanLoad(e.target.value as ScanMode)}><option value="gentle">{tr('Щадящая · 8 соединений','Gentle · 8 connections')}</option><option value="standard">{tr('Стандартная · 32 соединения','Standard · 32 connections')}</option><option value="fast">{tr('Быстрая · 64 соединения','Fast · 64 connections')}</option></select></label>
+            <div className="network-preview" aria-label={tr('Объём задания','Scan workload')}>{'total' in preview&&<span>{tr('Адресов','Addresses')}: <strong>{preview.hosts}</strong> · {tr('Портов','Ports')}: <strong>{preview.ports}</strong> · {tr('Проверок','Probes')}: <strong>{preview.total.toLocaleString(settings.locale)}</strong></span>}{preview.issue&&<span className="field-error">{preview.issue==='hosts'?tr('Укажите от 1 до 256 IP-адресов.','Enter 1–256 IP addresses.'):preview.issue==='ports'?tr('Укажите порты или диапазоны 1–65535.','Enter ports or ranges 1–65535.'):tr('Лимит — 65 535 комбинаций за один запуск.','Limit: 65,535 combinations per run.')}</span>}</div>
+            <div className="network-parameters"><label title={tr('Ограничивает число одновременных соединений и частоту запуска. Для старого оборудования выбирайте щадящий режим.','Limits concurrent sockets and launch rate. Choose gentle for older devices.')}>{tr('Нагрузка','Load')}<select value={scanLoad} disabled={pending||active(job)} onChange={e=>setScanLoad(e.target.value as ScanMode)}><option value="gentle">{tr('Щадящая · 8 соединений','Gentle · 8 connections')}</option><option value="standard">{tr('Стандартная · 32 соединения','Standard · 32 connections')}</option><option value="fast">{tr('Быстрая · 64 соединения','Fast · 64 connections')}</option></select></label>
             {scanLoad==='fast'&&<p className="muted">{tr('Быстрый режим — только для оборудования, способного выдержать такую нагрузку.','Fast mode is for equipment able to sustain this load.')}</p>}
-            <label>{tr('Таймаут, мс','Timeout, ms')}<select value={timeout} onChange={e=>setTimeoutValue(Number(e.target.value))} disabled={pending||active(job)}>{[500,1000,2000,3000,5000].map(n=><option key={n}>{n}</option>)}</select></label>
-            <div className="actions"><button className="primary" disabled={!ready||!cap?.tcpConnect||pending||active(job)||subnetBusy}>{tr('Запустить','Start')}</button><button type="button" onClick={()=>void stop()} disabled={!job||job.state!=='running'}>{tr('Остановить','Stop')}</button></div>
+            <label>{tr('Таймаут, мс','Timeout, ms')}<select value={timeout} onChange={e=>setTimeoutValue(Number(e.target.value))} disabled={pending||active(job)}>{[500,1000,2000,3000,5000].map(n=><option key={n}>{n}</option>)}</select></label></div>
+            <div className="actions"><button className="primary" disabled={!ready||!cap?.tcpConnect||pending||stopping||scanSyncLost||active(job)||subnetBusy||!!preview.issue}>{tr('Запустить','Start')}</button><button type="button" onClick={()=>void stop()} disabled={stopping||pending||!job||job.state!=='running'}>{stopping?tr('Остановка…','Stopping…'):tr('Остановить','Stop')}</button></div>
           </form>
+          <TaskNotice tr={tr} pending={pending} stopping={stopping} recovering={scanSyncLost} state={job?.state}/>
           {job&&<><div className="job-line"><strong>{stateLabel(job.state)}</strong><span>{job.completed}/{job.total}</span></div><TaskProgress value={job.completed} total={job.total} tr={tr} label={tr("Прогресс сканирования","Scan progress")}/><p className="muted">{tr('Прошло','Elapsed')}: {formatScanTime(job.elapsed_ms)} · {tr('Скорость','Rate')}: {scanRate(job.completed,job.elapsed_ms)?.toFixed(1)??'—'} {tr('проверок/с','probes/s')}{job.state==='running'?' · '+tr('Осталось примерно','Estimated remaining')+': '+(scanEta(job.total,job.completed,job.elapsed_ms)===null?'—':formatScanTime(scanEta(job.total,job.completed,job.elapsed_ms)!)):''}</p>{!active(job)&&!job.history_saved&&<p role="alert" className="error">{tr('Не удалось сохранить техническую запись задания. Результат доступен в текущем окне.','Could not save the internal job record. Results remain available in the current view.')}</p>}<div className="actions"><strong>{tr('Открытых портов','Open ports')}: {job.counts.open}</strong><label className="check"><input type="checkbox" checked={onlyOpen} disabled={pending} onChange={e=>{setOnlyOpen(e.target.checked);setScanPage(0);}}/>{tr('Только открытые','Open only')}</label></div><div className="adapt-facts">{(['open','refused','timeout','unreachable','unknown'] as const).map(status=><div key={status}><small>{stateLabel(status)}</small><strong>{job.counts[status]}</strong></div>)}</div>{job.only_open===onlyOpen?resultRows(job):<p className="muted">{tr('Обновление результатов…','Updating results…')}</p>}</>}
-        </section><div hidden={scanMode!=='subnet'}><SubnetPing ready={ready} tr={tr} visible={selected==='scan'&&scanMode==='subnet'} busy={pending||active(job)} onBusy={setSubnetBusy} openAdapt={()=>open('adapt')}/></div></div>;
+        </section><div hidden={scanMode!=='subnet'}><SubnetPing ready={ready} tr={tr} visible={selected==='scan'&&scanMode==='subnet'} busy={pending||stopping||scanSyncLost||active(job)} onBusy={setSubnetBusy} openAdapt={()=>open('adapt')}/></div></div>;
       default:return <section className="planned-panel"><div className="planned-icon">{panels[id].symbol}</div><strong>{tr('Запланировано','Planned')} · {panels[id].stage}</strong><p className="muted">{detail(id)}</p><small>{tr('Дорожная карта: docs/roadmap.md','Roadmap: docs/roadmap.md')}</small></section>;
     }
   }
@@ -186,7 +191,7 @@ function App(){
         </article>
       </div>
     </main>
-    <footer className="studio-footer"><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):traceActive(trace.job)?'Trace: '+stateLabel(trace.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button onClick={()=>void stop()}>{tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}{trace.job?.state==='running'&&<button onClick={()=>void trace.stop()}>{tr('Стоп Trace','Stop Trace')}</button>}</div></footer>
+    <footer className="studio-footer"><div className="footer-status"><span className={'status-dot '+(!ready?'offline':'')}/>{ready?tr('Локальный режим','Local mode'):tr('IPC недоступен','IPC unavailable')}<span>{cap?cap.os+' / '+cap.arch:'—'}</span><span>{active(job)?stateLabel(job!.state):pingActive(ping.job)?'Ping: '+stateLabel(ping.job!.state):traceActive(trace.job)?'Trace: '+stateLabel(trace.job!.state):tr('Нет активного задания','No active job')}</span>{job?.state==='running'&&<button disabled={stopping||pending} onClick={()=>void stop()}>{stopping?tr('Остановка…','Stopping…'):tr('Стоп TCP','Stop TCP')}</button>}{ping.job?.state==='running'&&<button onClick={()=>void ping.stop()}>{tr('Стоп Ping','Stop Ping')}</button>}{trace.job?.state==='running'&&<button onClick={()=>void trace.stop()}>{tr('Стоп Trace','Stop Trace')}</button>}</div></footer>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

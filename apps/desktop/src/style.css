@@ -161,3 +161,19 @@
 @media(max-width:1000px){.tool-content .panel{padding:12px}.studio-top .brand small{display:none}.studio-top .top-controls{gap:5px}.studio-top .top-controls>button{max-width:175px;white-space:normal}.studio-sidebar .module-nav small{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.ui-status progress{animation:none}}
 @media(forced-colors:active){.nav[aria-current=page],.file-selected{outline:2px solid Highlight}.ui-status{border:1px solid CanvasText}}
+
+/* UI audit 1.19b — network workload, bounded result feedback. */
+.network-tabs{padding:8px 18px 0;margin:0;gap:6px}
+.network-tabs button{min-height:32px}
+.tool-content .network-tool .network-form{max-width:960px}
+.network-preview{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:9px 12px;border:1px solid var(--line);background:var(--ui-surface);border-radius:6px;font-variant-numeric:tabular-nums}
+.network-preview strong{color:var(--fg)}
+.network-preview .field-error{color:var(--ui-danger);overflow-wrap:anywhere}
+.network-parameters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px 12px}
+.network-parameters>p{grid-column:1/-1;margin:0}
+.network-tool .task-notice{margin:8px 0 12px}
+.network-tool .adapt-facts{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin:8px 0 12px}
+.network-tool .adapt-facts strong{font-size:18px;font-variant-numeric:tabular-nums}
+.network-tool .job-line{font-variant-numeric:tabular-nums}
+.network-tool .task-progress{margin:6px 0 10px}
+@media(max-width:850px){.network-parameters,.ping-options{grid-template-columns:minmax(0,1fr)}.network-tabs{padding:6px 12px 0}}

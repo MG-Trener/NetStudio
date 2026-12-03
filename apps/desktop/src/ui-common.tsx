@@ -51,3 +51,19 @@ export function ResultTable({headers,rows,tr,label,scope='page',sortable=true,ce
     {menu&&<div ref={menuRef} className="result-context-menu" style={{left:menu.x,top:menu.y}} role="group" aria-label={tr('Копирование результата','Copy result')}><CopyTextButton key={'cell:'+menu.cell} tr={tr} text={menu.cell} label={tr('Копировать ячейку','Copy cell')}/><CopyTextButton key={'row:'+menu.rowText} tr={tr} text={menu.rowText} label={tr('Копировать строку с заголовками','Copy row with headers')}/><button type="button" onClick={()=>setMenu(null)}>{tr('Закрыть','Close')}</button></div>}
   </div>;
 }
+
+// Common task feedback. Only a backend snapshot can establish completion.
+export function TaskNotice({tr,pending=false,stopping=false,recovering=false,state}:{tr:Tr;pending?:boolean;stopping?:boolean;recovering?:boolean;state?:string}){
+  const busy=pending||stopping||recovering||['running','cancelling','saving'].includes(state??'');
+  const text=recovering?tr('Состояние уточняется. Показанные данные могут быть предыдущим снимком.','Reconciling state. Displayed data may be a previous snapshot.'):
+    stopping||state==='cancelling'?tr('Запрошена остановка. Ожидаем подтверждения.','Stop requested. Awaiting confirmation.'):
+    pending?tr('Запрос обрабатывается.','Processing request.'):
+    state==='running'?tr('Задание выполняется.','Task is running.'):
+    state==='saving'?tr('Сохранение результата.','Saving result.'):
+    state==='completed'?tr('Задание завершено. См. результаты.','Task finished. See results.'):
+    state==='cancelled'?tr('Задание отменено. Результаты могут быть неполными.','Task cancelled. Results may be partial.'):
+    state==='failed'||state==='interrupted'?tr('Задание не завершено успешно.','Task did not finish successfully.'):
+    state?tr('Состояние:','State:')+' '+state:tr('Готово к запуску после заполнения параметров.','Ready to start after entering parameters.');
+  const tone=recovering||state==='failed'||state==='interrupted'||state==='cancelled'?'warning':busy?'busy':'neutral';
+  return <div className="ui-status task-notice" role="status" data-tone={tone}>{busy&&<progress aria-label={tr('Обработка задания','Task processing')}/>}<span>{text}</span></div>;
+}
