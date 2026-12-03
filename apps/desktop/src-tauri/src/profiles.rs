@@ -270,7 +270,6 @@ pub async fn ssh_profile_update(
                     .ok_or_else(|| ErrorDto::validation("Password required"))?;
                 save_secret(&p, secret.as_str())?;
                 p.remember_password = true;
-                p.auth_method = "password".into();
             }
             PasswordMode::Remove => {
                 remove_secret(&p)?;
