@@ -1,0 +1,21 @@
+# NetStudio UI audit — 1.19a
+
+## Evidence
+The supplied diagnostic report contains multiple builds. Current installer 141caa7 has 151 recorded events across two sessions: 3 validation errors (speed_start), 5 cancelled statuses, successful startup/IPC, successful saved SSH connection, FTP operations, port scan completion, Pktmon inventory and firewall inventory. Maximum diagnostics_read 4390 ms. Report metadata from current process has no dropped events, omitted records or read/write errors; not proof of complete history. No screenshots or field values. Earlier adapt_inventory failures and terminal contention belong to older builds and require separate reproduction. No claim that latest Speed Test measured successful throughput.
+
+## Design direction
+Preserve the current single selected tool, maximized startup, left navigation, empty workspace and independent remote tabs. No dashboard, duplicate navigation or mandatory internet. Compact professional desktop layout; local system fonts and assets. Meaningful status text with color only secondary, visible keyboard focus, predictable tool order, RU/EN labels and theme contrast. Don't hide safety warnings, silently repeat operations or represent plan-only functions as working.
+
+## Acceptance (not run)
+| Area | Criteria |
+|---|---|
+| Shell | 800×560, 1366×768, 1920×1080; 100/125/150% Windows scaling; no clipped primary controls; current navigation and focus readable |
+| Themes | light/dark/system; semantic warning/error and selected navigation readable; keyboard-only navigation; high-contrast mode |
+| Network tools | distinguish idle, running, cancelling, finished, empty, unavailable; clear target/port validation, no extra probes; sort/filter retained |
+| Speed Test | server then client, explicit allowed peer, valid UUID, field-specific refusal, no IPC for malformed inputs, cancellation and honest result |
+| Diagnostics | pending state while reading, retain previous snapshot visibly, errors do not imply empty data |
+| Remote Manager | terminal/MC cell geometry, function keys, resize, copy/paste, independent sessions, file lists and long paths, context menus, transfer progress |
+| Internal report | manual export remains enabled; progress, ready state, copy/download; explicit confirmed clear; no automatic upload |
+| Partial functions | clearly distinguish preparation/read-only/unsupported, no firewall mutation, adaptation or live capture implied |
+
+First implementation slice is source-only; do not call the entire UI audit complete. Visual review and Windows practical testing are required. Future UI work: unify tool headers, local status labels, collapsible advanced parameters, keyboard accessibility of result grids, file-manager width allocation, and consistent unsupported notices.

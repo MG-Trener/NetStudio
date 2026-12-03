@@ -98,3 +98,66 @@
 /* Shared result controls: opt-in, preserve terminal/editor mouse behavior. */
 .result-table{min-width:0}.result-tools,.result-pager,.copy-control{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.result-tools{justify-content:space-between;margin:8px 0}.result-pager{justify-content:center;margin:12px 0;font-variant-numeric:tabular-nums}.result-pager button{padding:4px 10px}.copy-control button{padding:5px 10px;font-size:12px}.copy-failure{color:var(--fg);font-size:12px;text-decoration:underline;text-decoration-color:#d77b70}.result-table .table-scroll{margin-top:8px}.result-table td{user-select:text;overflow-wrap:anywhere}.sort-heading{border:0;background:transparent;padding:0;text-align:left;font-weight:600;color:inherit;white-space:normal}.sort-heading:hover{color:var(--accent)}.task-progress{display:flex;align-items:center;gap:8px;min-width:0}.task-progress progress{flex:1;min-width:0;height:10px}.task-progress span{white-space:nowrap;font-variant-numeric:tabular-nums}.error{overflow-wrap:anywhere;white-space:pre-wrap;gap:8px}.error button{flex-shrink:0}.table-scroll td,.remote-preview pre,.monitor-section pre{user-select:text}
 .result-context-menu{position:fixed;z-index:1100;max-width:240px;display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);box-shadow:0 4px 16px #0005}.result-context-menu .copy-control{display:grid;gap:2px}.result-context-menu button{text-align:left}.result-context-menu .copy-control span:empty{display:none}
+
+/* UI audit 1.19a: dense desktop controls, semantic states and readable
+   results. Keep xterm/CodeMirror geometry and the single-tool workspace. */
+:root{--ui-surface:#14202c;--ui-hover:#223245;--ui-danger:#ffb2a8;--ui-warn:#f3ca86;--ui-success:#72dbb0}
+:root[data-theme=light]{--ui-surface:#f5f8fb;--ui-hover:#e4edf5;--ui-danger:#98291c;--ui-warn:#79500b;--ui-success:#126a47}
+@media(prefers-color-scheme:light){:root[data-theme=system]{--ui-surface:#f5f8fb;--ui-hover:#e4edf5;--ui-danger:#98291c;--ui-warn:#79500b;--ui-success:#126a47}}
+.studio-shell{font-size:13px}
+.studio-sidebar{padding:10px 8px}
+.studio-sidebar .nav{min-height:32px;line-height:1.35}
+.studio-sidebar .home:not(.selected){background:transparent}
+.studio-sidebar .nav:not(.selected):hover{background:var(--ui-hover)}
+.studio-sidebar .module-nav{align-items:flex-start;padding:8px;gap:8px}
+.studio-sidebar .module-nav strong{font-size:13px;line-height:1.35}
+.studio-sidebar .module-nav small{font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.studio-sidebar .quick-nav{font-size:12px;align-items:center}
+.studio-sidebar .nav>span:last-child{min-width:0}
+.nav-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.nav-readiness{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+.nav[aria-current=page]{border-color:var(--accent);background:var(--selected);box-shadow:inset 3px 0 var(--accent)}
+.studio-top .top-controls>button[aria-pressed=true]{border-color:var(--accent);background:var(--selected)}
+.workspace-tool .dock-heading{padding:8px 12px}
+.workspace-tool .dock-title{font-size:15px;line-height:1.4}
+.workspace-tool .dock-heading .context-link{font-size:18px;min-width:30px;min-height:30px}
+.tool-content .panel{padding:16px 18px;line-height:1.5}
+.tool-content h2{font-size:17px;line-height:1.35}
+.tool-content .muted{font-size:12px;line-height:1.5}
+.tool-content .scan-form{max-width:100%;gap:10px}
+.tool-content .scan-form label:not(.check){font-size:13px;min-width:0}
+.tool-content .form-row label{min-width:min(160px,100%)}
+.tool-content .scan-form input:not([type=checkbox]),.tool-content .scan-form select,.tool-content .scan-form textarea{width:100%;min-width:0}
+.tool-content .actions{flex-wrap:wrap;align-items:center}
+.tool-content .actions button{min-height:32px}
+.tool-content .check input{flex:0 0 auto}
+.tool-content .job-line{flex-wrap:wrap;gap:6px}
+.tool-content .error{display:flex;align-items:flex-start;color:var(--ui-danger);border-color:var(--ui-danger);background:var(--ui-surface)}
+.tool-content .results dd{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tool-content .diag-table td,.tool-content .result-table td{font-size:12px}
+.tool-content .result-table th,.tool-content .diag-table th{font-size:12px}
+.tool-content .result-table tbody tr:hover{background:var(--ui-hover)}
+.tool-content .file-selected{outline:1px solid var(--accent);outline-offset:-1px}
+.ui-status{display:flex;align-items:flex-start;gap:10px;min-height:36px;padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--ui-surface);line-height:1.45;overflow-wrap:anywhere}
+.ui-status strong{font-weight:650}
+.ui-status[data-tone=warning]{border-left:3px solid var(--ui-warn);color:var(--ui-warn)}
+.ui-status[data-tone=success]{border-left:3px solid var(--ui-success);color:var(--ui-success)}
+.ui-status[data-tone=busy]{border-left:3px solid var(--accent)}
+.ui-status progress{width:80px;height:8px;flex:0 0 80px;margin-top:6px}
+.ui-help{border:1px solid var(--line);border-radius:6px;background:var(--ui-surface);padding:10px 12px}
+.ui-help summary{cursor:pointer;font-weight:600}
+.ui-help ol{padding-left:20px;margin:8px 0 0}
+.ui-help li+li{margin-top:4px}
+.speed-panel .scan-form{max-width:940px}
+.speed-panel .field-error{color:var(--ui-danger);font-size:12px;line-height:1.4;margin:0}
+.speed-panel [aria-invalid=true]{border-color:var(--ui-danger)}
+.speed-panel .ui-help{max-width:940px}
+.speed-panel .job-line{font-variant-numeric:tabular-nums}
+.log-panel .report-actions{margin:0}
+.log-panel .report-preview{width:100%;min-height:180px;resize:vertical;font:12px/1.45 Consolas,monospace}
+.log-panel .report-meta{margin:0}
+.log-panel .report-meta dd{font-size:12px}
+.log-panel .clear-report{max-width:700px}
+@media(max-width:1000px){.tool-content .panel{padding:12px}.studio-top .brand small{display:none}.studio-top .top-controls{gap:5px}.studio-top .top-controls>button{max-width:175px;white-space:normal}.studio-sidebar .module-nav small{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.ui-status progress{animation:none}}
+@media(forced-colors:active){.nav[aria-current=page],.file-selected{outline:2px solid Highlight}.ui-status{border:1px solid CanvasText}}

@@ -36,7 +36,7 @@ export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
       setData(previous=>({...previous,[requested]:{snapshot,time:new Date().toISOString()}}));setPage(0);
     }catch(e){setError(errorText(e));}finally{setPending(false);}
   }
-  return <section className="panel diagnostics-panel">
+  return <section className="panel diagnostics-panel" aria-busy={pending}>
     <div className="diag-tabs" role="group" aria-label={tr('Диагностика','Diagnostics')}>
       {views.map(v=><button key={v} title={hints[v]} aria-pressed={view===v} className={view===v?'selected':''} disabled={pending} onClick={()=>{setView(v);setQuery('');setPage(0);setError('');}}>{names[v]}</button>)}
     </div>
@@ -46,6 +46,7 @@ export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
       <input aria-label={tr('Поиск','Search')} placeholder={tr('Фильтр таблицы','Filter table')} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
       {view==='connections'&&<label className="check"><input type="checkbox" checked={listen} onChange={e=>{setListen(e.target.checked);setPage(0);}}/>{tr('Только TCP LISTEN','TCP LISTEN only')}</label>}
     </div>
+    {pending&&<div role="status" className="ui-status" data-tone="busy"><progress aria-label={tr('Чтение снимка','Reading snapshot')}/><span>{tr('Чтение состояния Windows. Может занять несколько секунд.','Reading Windows state. This may take a few seconds.')}{current?' · '+tr('Пока показан предыдущий снимок','Previous snapshot remains visible'):''}</span></div>}
     {error&&<p role="alert" className="error">{error}{current?' · '+tr('Показан предыдущий снимок','Showing previous snapshot'):''}</p>}
     {current?<><p className="muted">{current.snapshot.source} · {current.time} · {rows.length}/{current.snapshot.data.rows.length} {tr('строк','rows')}{current.snapshot.truncated?' · '+tr('Достигнут лимит строк','Row limit reached'):''}</p>
       {view==='interfaces'&&<p className="muted">{tr('Пустые DNS и шлюзы означают отсутствие доступных данных. На Linux DNS по интерфейсам пока не определяется.','Empty DNS/gateway cells mean no available data. Linux per-interface DNS is not implemented yet.')}</p>}
@@ -54,7 +55,7 @@ export function DiagnosticsPanel({ready,tr,initial='interfaces'}:Props){
       {view==='neighbors'&&<p className="muted">{tr('ARP сопоставляет IPv4 с MAC-адресом, NDP выполняет аналогичную задачу для IPv6. Это существующий кэш соседей, не сканер. Отсутствие записи не означает отсутствие устройства.','Existing neighbor cache only. A missing entry does not imply that a device is absent.')}</p>}
       <ResultTable key={view} tr={tr} label={names[view]} headers={headers[view]} rows={rows.slice(displayedPage*pageSize,(displayedPage+1)*pageSize)}/>
       {lastPage>0&&<Pager page={displayedPage} count={lastPage+1} onChange={setPage} tr={tr}/>}
-    </>:<p className="muted">{tr('Нажмите «Обновить» для получения фактических данных.','Click Refresh to read actual data.')}</p>}
-    <p className="muted">{tr('Firewall, DHCP и расширенная диагностика запланированы.','Firewall, DHCP and extended diagnostics are planned.')}</p>
+    </>:<p className="muted">{pending?tr('Ожидается первый снимок.','Waiting for the first snapshot.'):tr('Нажмите «Обновить» для получения фактических данных.','Click Refresh to read actual data.')}</p>}
+    <p className="muted">{tr('Брандмауэр доступен отдельным инструментом в режиме чтения и подготовки правил. Расширенная диагностика DHCP запланирована.','Firewall is a separate read-only inventory and rule-planning tool. Extended DHCP diagnostics are planned.')}</p>
   </section>;
 }
