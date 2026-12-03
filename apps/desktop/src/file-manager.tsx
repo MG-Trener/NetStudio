@@ -53,10 +53,8 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
   const isBusy=useRef(onBusy);
   isBusy.current=onBusy;
   useEffect(()=>{
-    let disposed=false;
     alive.current=true;
-    invoke<string>('local_home').then(path=>{if(!disposed)setLocalPath(path);}).catch(e=>{if(!disposed)setError(errorText(e));});
-    return()=>{disposed=true;alive.current=false;};
+    return()=>{alive.current=false;};
   },[connectionId]);
   useEffect(()=>{
     let disposed=false;
@@ -131,6 +129,8 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
       try{
         try{
           const home=localPath||await invoke<string>('local_home');
+          if(!alive.current)return;
+          setLocalPath(home);
           const here=await invoke<Listing>('local_list',{path:home});
           if(alive.current){setLocal(here);setLocalPath(here.path);}
         }catch(e){if(alive.current)setError(errorText(e));}
