@@ -1,4 +1,4 @@
-import {useEffect,useState,useRef} from 'react';
+import {useEffect,useState,useRef,type DragEvent} from 'react';
 import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {makeMutation,enqueue,MAX_QUEUE,type FileOperation,type Mutation,type TransferPlan} from './file-actions';
@@ -25,6 +25,8 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
   const [localSelected,setLocalSelected]=useState<Entry|null>(null);
   const [remoteSelected,setRemoteSelected]=useState<Entry|null>(null);
   const [plan,setPlan]=useState<Plan|null>(null);
+  const drag=useRef<{side:'local'|'remote';root:string;row:Entry;token:string}|null>(null);
+  const [dropSide,setDropSide]=useState<'local'|'remote'|null>(null);
   const [mutation,setMutation]=useState<Mutation|null>(null);
   const [mutationSide,setMutationSide]=useState<'local'|'remote'>('remote');
   const [mutationReply,setMutationReply]=useState<MutationReply|null>(null);
@@ -216,12 +218,12 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
     }catch(e){batch.current=null;setQueueRunning(false);isBusy.current(false);setError(errorText(e));}
     finally{requestBusy.current=false;setPending(false);}
   }
-  async function start(){
-    if(!plan||requestBusy.current||blockedRef.current)return;
+  async function start(chosen=plan){
+    if(!chosen||requestBusy.current||blockedRef.current||!visible)return;
     requestBusy.current=true;setPending(true);setError('');isBusy.current(true);cancelOnStart.current=false;
     try{
-      const id=await invoke<string>('sftp_transfer_start',{request:{connectionId,...plan,confirmed:true}});
-      lastPlan.current={id,plan:{...plan}};currentId.current=id;lastState.current='starting';
+      const id=await invoke<string>('sftp_transfer_start',{request:{connectionId,...chosen,confirmed:true}});
+      lastPlan.current={id,plan:{...chosen}};currentId.current=id;lastState.current='starting';
       setSnapshot({id,state:'running',bytes:0,total:null,elapsedMs:0,message:null,cleanupWarning:false});setPollEpoch(v=>v+1);
       if(cancelOnStart.current){try{await invoke('sftp_transfer_cancel',{connectionId,id});}catch(e){setError(errorText(e));}}
     }catch(e){isBusy.current(false);setError(errorText(e));}
@@ -234,12 +236,36 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
     if(!id)return;
     try{await invoke('sftp_transfer_cancel',{connectionId,id});}catch(e){setError(errorText(e));}
   }
+  function dragStart(event:DragEvent,side:'local'|'remote',root:string,row:Entry){
+    if(blockedRef.current||!visible||!['file','directory'].includes(row.kind)||(side==='local'&&!row.path)){event.preventDefault();return;}
+    const token=crypto.randomUUID();
+    drag.current={side,root,row,token};
+    event.dataTransfer.effectAllowed='copy';
+    event.dataTransfer.setData('application/x-netstudio-copy',token);
+    (side==='local'?setLocalSelected:setRemoteSelected)(row);
+  }
+  function endDrag(){drag.current=null;setDropSide(null);}
+  function allowDrop(event:DragEvent,side:'local'|'remote'){
+    if(blockedRef.current||!visible||!drag.current||drag.current.side===side||!local||!remote||!event.dataTransfer.types.includes('application/x-netstudio-copy'))return;
+    event.preventDefault();event.dataTransfer.dropEffect='copy';setDropSide(side);
+  }
+  function drop(event:DragEvent,side:'local'|'remote'){
+    event.preventDefault();const source=drag.current;endDrag();
+    if(!source||source.side===side||!visible||blockedRef.current||requestBusy.current||!local||!remote||event.dataTransfer.getData('application/x-netstudio-copy')!==source.token)return;
+    const listing=source.side==='local'?local:remote;
+    if(listing.path!==source.root||!listing.rows.includes(source.row))return;
+    const row=source.row;
+    if(row.name==='.'||row.name==='..'||row.name.includes('/')||row.name.includes('\\\\')||!['file','directory'].includes(row.kind))return;
+    const chosen:Plan=source.side==='local'?{direction:'upload',localPath:row.path??'',remotePath:posixJoin(remote.path,row.name),recursive:row.kind==='directory'}:{direction:'download',localPath:windowsJoin(local.path,row.name),remotePath:posixJoin(remote.path,row.name),recursive:row.kind==='directory'};
+    if(!chosen.localPath)return;
+    setMutation(null);setNewFolder(null);setPlan(chosen);void start(chosen);
+  }
   function pane(side:'local'|'remote'){
     const isLocal=side==='local', listing=isLocal?local:remote, path=isLocal?localPath:remotePath, query=isLocal?localQuery:remoteQuery;
     const selection=isLocal?localSelected:remoteSelected;
     const setSelection=isLocal?setLocalSelected:setRemoteSelected;
     const list=isLocal?listLocal:listRemote;
-    return <section className="file-pane"><h3>{isLocal?'Windows':tr('Сервер Debian','Debian server')}</h3>
+    return <section className={'file-pane'+(dropSide===side?' drop-target':'')} onDragOver={e=>allowDrop(e,side)} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDropSide(null);}} onDrop={e=>drop(e,side)}><h3>{isLocal?'Windows':tr('Сервер Debian','Debian server')}</h3>
       <form className="file-location" onSubmit={e=>{e.preventDefault();void list();}}>
         <button type="button" title={tr('Перейти в родительский каталог','Go to parent directory')} disabled={blocked||!listing||(isLocal&&!listing.parent)} onClick={()=>void list(isLocal?listing?.parent??path:remoteParent())}>↑</button>
         <input aria-label={tr('Каталог','Directory')} value={path} disabled={blocked} maxLength={4096} onChange={e=>{(isLocal?setLocalPath:setRemotePath)(e.target.value);invalidate();}} required/>
@@ -250,7 +276,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
       <p className="muted">{listing?listing.path+' · '+listing.rows.length+(listing.truncated?' · '+tr('Достигнут лимит','Limit reached'):'')+(listing.skipped?' · '+tr('Пропущено: ','Skipped: ')+listing.skipped:''):tr('Откройте каталог','Open a directory')}</p>
       <div className="file-table table-scroll"><table><thead><tr><th>{tr('Имя','Name')}</th><th>{tr('Тип','Type')}</th><th>{tr('Размер','Size')}</th>{!isLocal&&<th>{tr('Права','Mode')}</th>}</tr></thead><tbody>{listing&&(isLocal?!!listing.parent:listing.path!=='/')&&<tr><td colSpan={isLocal?3:4}><button className="remote-file" disabled={blocked} title={tr('На уровень выше','Parent directory')} onClick={()=>void list(isLocal?listing.parent??path:remoteParent())}>↑ ..</button></td></tr>}
       {newFolder?.side===side&&listing?.path===newFolder.root&&<tr className="file-selected"><td colSpan={isLocal?3:4}><form className="inline-folder" onSubmit={e=>{e.preventDefault();createFolder();}}><span>▱</span><input autoFocus onFocus={e=>e.target.select()} aria-label={tr('Имя новой папки','New folder name')} value={newFolder.name} maxLength={255} disabled={blocked} onChange={e=>setNewFolder({...newFolder,name:e.target.value})} onKeyDown={e=>{if(e.key==='Escape')setNewFolder(null);}}/><button className="primary" disabled={blocked}>{tr('Создать','Create')}</button><button type="button" onClick={()=>setNewFolder(null)} disabled={blocked}>×</button></form></td></tr>}
-      {sort(listing?.rows??[],query).map(row=><tr key={row.name} className={selection?.name===row.name?'file-selected':''} onClick={()=>{if(!blocked){setSelection(row);invalidate();}}} onDoubleClick={()=>{if(blocked)return;if(row.kind==='directory')void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));else if(!isLocal&&row.kind==='file')openPreview(posixJoin(listing?.path??path,row.name));}}>
+      {sort(listing?.rows??[],query).map(row=><tr key={row.name} draggable={!blocked&&!!listing&&['file','directory'].includes(row.kind)&&(!isLocal||!!row.path)} onDragStart={e=>{if(listing)dragStart(e,side,listing.path,row);else e.preventDefault();}} onDragEnd={endDrag} className={selection?.name===row.name?'file-selected':''} onClick={()=>{if(!blocked){setSelection(row);invalidate();}}} onDoubleClick={()=>{if(blocked)return;if(row.kind==='directory')void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));else if(!isLocal&&row.kind==='file')openPreview(posixJoin(listing?.path??path,row.name));}}>
         <td><button className="remote-file" title={row.kind==='directory'?tr('Двойной щелчок — открыть ','Double-click to open ')+row.name:row.name} disabled={blocked} onKeyDown={e=>{if(e.key==='Enter'&&row.kind==='directory'){e.preventDefault();void list(isLocal?row.path??windowsJoin(listing?.path??path,row.name):posixJoin(listing?.path??path,row.name));}}}>{row.kind==='directory'?'▱':row.kind==='symlink'?'↗':'·'} {row.name}</button></td>
         <td>{row.kind==='directory'?tr('Каталог','Directory'):row.kind==='file'?tr('Файл','File'):row.kind==='symlink'?tr('Ссылка','Link'):row.kind}</td><td>{bytes(row.size)}</td>{!isLocal&&<td className="mono">{row.permissions??'—'}</td>}
       </tr>)}</tbody></table></div>
@@ -266,7 +292,7 @@ export function FileManager({connectionId,visible,busy,onBusy,openEditor,openPre
   const speed=measuring&&snapshot.elapsedMs>0?Math.max(0,snapshot.bytes-(snapshot.resumedBytes??0))/(snapshot.elapsedMs/1000):0;
   const eta=measuring&&snapshot.total!==null&&speed>0?Math.max(0,Math.ceil((snapshot.total-snapshot.bytes)/speed)):null;
   return <section className="file-manager">
-    <p className="muted">{tr('Выберите файл или папку и каталог назначения. Двойной щелчок открывает каталог. Передача не перезаписывает существующие файлы; ссылки не открываются автоматически.','Select a file or folder and destination directory. Double-click opens a directory. Transfers never intentionally overwrite existing files; links are not opened automatically.')}</p>
+    <p className="muted">{tr('Перетащите файл или папку на противоположную панель для копирования в открытый каталог. Двойной щелчок открывает каталог. Передача не перезаписывает существующие файлы; ссылки не открываются автоматически.','Drag a file or folder to the opposite pane to copy into its open directory. Double-click opens a directory. Transfers never intentionally overwrite existing files; links are not opened automatically.')}</p>
     <div className="file-panes">{pane('local')}{pane('remote')}</div>
     <div className="actions file-actions"><button className="primary" disabled={blocked||!local||!remote||!localSelected||!['file','directory'].includes(localSelected.kind)} onClick={()=>prepare('upload')}>{tr('Загрузить на сервер →','Upload to server →')}</button><button className="primary" disabled={blocked||!local||!remote||!remoteSelected||!['file','directory'].includes(remoteSelected.kind)} onClick={()=>prepare('download')}>{tr('← Скачать на Windows','← Download to Windows')}</button><button disabled={blocked||!localPath} onClick={()=>void listLocal(local?.path??localPath)}>{tr('Обновить Windows','Refresh Windows')}</button><button disabled={blocked||!remotePath} onClick={()=>void listRemote(remote?.path??remotePath)}>{tr('Обновить Debian','Refresh Debian')}</button></div>
     {mutation&&<div className="transfer-plan"><h3>{mutationSide==='local'?'Windows':'Debian'} · {mutation.operation==='mkdir'?tr('Создать каталог','Create directory'):mutation.operation==='move'?tr('Переименовать / переместить','Rename / move'):tr('Удалить','Delete')}</h3>

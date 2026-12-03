@@ -2,6 +2,8 @@
 
 ## [0.2.0] — Unreleased
 
+- Compact SSH-client layout with per-tab disconnect, reduced mode navigation, flexible terminal viewport and internal SFTP drag-copy.
+
 - Added isolated SQLite replacement recovery checkpoints and read-only restart inspection; native restoration still disabled.
 
 - Added MOXAWIK-inspired replacement transaction model: original/per-attempt snapshots, exact readback, rollback intent and uncertainty block; native changes still disabled.

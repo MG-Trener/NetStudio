@@ -7,14 +7,14 @@ import {DEFAULT_TERMINAL,validTerminalSettings,type TerminalSettings} from './te
 import {ProfilePanel} from './profile-panel';
 import {TerminalPreferences} from './terminal-preferences';
 type Props={visible:boolean;ready:boolean;tr:(ru:string,en:string)=>string;profiles:SshProfile[];refreshProfiles:()=>Promise<void>};
-type Tab={id:number;initialProfile:string;info:Info|null};
+type Tab={id:number;initialProfile:string;info:Info|null;closeRequest:number};
 const MAX_TABS=8;
 function SessionTab({tab,visible,ready,tr,profiles,manageProfiles,refreshProfiles,close,onConnectionChange,terminalSettings}:Props&{manageProfiles:()=>void;terminalSettings:TerminalSettings;tab:Tab;close:()=>void;onConnectionChange:(info:Info|null)=>void}){
   const [profileId,setProfileId]=useState(tab.initialProfile);
-  return <RemotePanel visible={visible} ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={manageProfiles} refreshProfiles={refreshProfiles} closeTab={close} onConnectionChange={onConnectionChange} terminalSettings={terminalSettings}/>;
+  return <RemotePanel visible={visible} ready={ready} tr={tr} profiles={profiles} profileId={profileId} chooseProfile={setProfileId} manageProfiles={manageProfiles} refreshProfiles={refreshProfiles} closeTab={close} onConnectionChange={onConnectionChange} terminalSettings={terminalSettings} closeRequest={tab.closeRequest}/>;
 }
 export function RemoteWorkspace({visible,ready,tr,profiles,refreshProfiles}:Props){
-  const [tabs,setTabs]=useState<Tab[]>([{id:1,initialProfile:'',info:null}]);
+  const [tabs,setTabs]=useState<Tab[]>([{id:1,initialProfile:'',info:null,closeRequest:0}]);
   const [selected,setSelected]=useState(1);
   const next=useRef(2);
   const [profilesOpen,setProfilesOpen]=useState(false);
@@ -46,7 +46,7 @@ export function RemoteWorkspace({visible,ready,tr,profiles,refreshProfiles}:Prop
   function add(profileId=''){
     if(tabsRef.current.length>=MAX_TABS){setError(tr('Достигнут лимит 8 вкладок. Закройте неиспользуемую вкладку.','Eight-tab limit reached. Close an unused tab.'));return;}
     const id=next.current++;
-    const value=[...tabsRef.current,{id,initialProfile:profileId,info:null}];
+    const value=[...tabsRef.current,{id,initialProfile:profileId,info:null,closeRequest:0}];
     tabsRef.current=value;setTabs(value);setSelected(id);setError('');
   }
   function close(id:number){
@@ -57,13 +57,17 @@ export function RemoteWorkspace({visible,ready,tr,profiles,refreshProfiles}:Prop
     setSelected(prev=>prev===id?(remaining.at(-1)?.id??0):prev);
     setError('');
   }
+  function requestClose(id:number){
+    const value=tabsRef.current.map(t=>t.id===id?{...t,closeRequest:t.closeRequest+1}:t);
+    tabsRef.current=value;setTabs(value);setProfilesOpen(false);setSelected(id);
+  }
   function connectionChanged(id:number,info:Info|null){
     const value=tabsRef.current.map(t=>t.id===id?{...t,info}:t);
     tabsRef.current=value;setTabs(value);
   }
   return <div className="remote-workspace">
     <div className="remote-tab-tools"><div className="remote-session-tabs" role="tablist" aria-label={tr('SSH-сеансы','SSH sessions')}>
-      {tabs.map(tab=><button key={tab.id} role="tab" aria-selected={selected===tab.id} className={selected===tab.id?'selected':''} onClick={()=>{setProfilesOpen(false);setSelected(tab.id);}} title={tab.info?tab.info.username+'@'+tab.info.host+':'+tab.info.port:undefined}><span className={'session-indicator'+(tab.info?' connected':'')}/>{tab.info?tab.info.username+'@'+tab.info.host+':'+tab.info.port:profiles.find(p=>p.id===tab.initialProfile)?.name??tr('Новое подключение','New connection')}</button>)}
+      {tabs.map(tab=><div key={tab.id} className="session-tab"><button role="tab" aria-selected={selected===tab.id} className={selected===tab.id?'selected':''} onClick={()=>{setProfilesOpen(false);setSelected(tab.id);}} title={tab.info?tab.info.username+'@'+tab.info.host+':'+tab.info.port:undefined}><span className={'session-indicator'+(tab.info?' connected':'')}/>{tab.info?tab.info.username+'@'+tab.info.host+':'+tab.info.port:profiles.find(p=>p.id===tab.initialProfile)?.name??tr('Новое подключение','New connection')}</button><button type="button" className="session-close" aria-label={tr('Закрыть подключение','Close connection')+' '+(tab.info?tab.info.username+'@'+tab.info.host:tab.id)} title={tr('Отключиться и закрыть вкладку','Disconnect and close tab')} onClick={()=>requestClose(tab.id)}>×</button></div>)}
     </div><div className="actions"><button className="primary" disabled={tabs.length>=MAX_TABS} onClick={()=>{setProfilesOpen(false);add();}}>+ {tr('Подключение','Connection')}</button><button onClick={manageProfiles}>⚙ {tr('Настройки подключений','Connection settings')}</button><button disabled={!preferencesReady||preferencesPending} onClick={()=>setPreferencesOpen(v=>!v)}>⚙ {tr('Терминал','Terminal')}</button></div></div>
     {preferencesOpen&&<TerminalPreferences value={terminalSettings} pending={preferencesPending} onSave={saveTerminalPreferences} onClose={()=>setPreferencesOpen(false)} tr={tr}/>}
     {preferencesError&&<p className="error" role="alert">{preferencesError}</p>}
