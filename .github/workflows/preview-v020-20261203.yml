@@ -1,0 +1,192 @@
+name: NetStudio 0.2.0 Windows offline preview
+on:
+  push:
+    branches:
+      - preview/v0.2.0-20261203-d8bfa45
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Locked native preview (windows-2022)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Embed build commit
+        shell: pwsh
+        run: |
+          "NETSTUDIO_BUILD_SHA=$(git rev-parse HEAD)" >> $env:GITHUB_ENV
+          "NETSTUDIO_BUILD_CHANNEL=locked-offline-preview" >> $env:GITHUB_ENV
+      - name: Require committed locks and exact toolchain versions
+        id: preflight
+        shell: pwsh
+        run: |
+          git ls-files --error-unmatch Cargo.lock pnpm-lock.yaml .node-version rust-toolchain.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Commit reviewed lockfiles and exact toolchain versions first' }
+          $rust = Get-Content rust-toolchain.toml -Raw
+          if ($rust -notmatch '(?m)^\s*channel\s*=\s*"\d+\.\d+\.\d+"\s*$') { throw 'Pin Rust to the reviewed exact version' }
+          $node = (Get-Content .node-version -Raw).Trim()
+          if ($node -notmatch '^v?\d+\.\d+\.\d+$') { throw 'Pin Node to the reviewed exact version' }
+      - name: Install pinned Rust from rust-toolchain.toml
+        run: |
+          rustup show
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc --version
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+      - name: Install frontend and validate Rust lock
+        id: dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo metadata --locked --format-version 1 | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify application version consistency
+        run: pnpm check:version
+      - name: IPC source contract
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: pnpm check:ipc
+      - name: Frontend lint
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: pnpm lint
+      - name: Frontend type check
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: pnpm typecheck
+      - name: Frontend unit tests
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: pnpm test
+      - name: Frontend build
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: pnpm build
+      - name: Normalize Rust formatting and record exact patch
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        shell: pwsh
+        run: |
+          cargo fmt --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $changed = @(git diff --name-only HEAD)
+          if (@($changed | Where-Object { -not $_.EndsWith('.rs') }).Count -ne 0) { throw 'Unexpected non-Rust formatting change' }
+          New-Item -ItemType Directory -Path target/preview-provenance -Force | Out-Null
+          git diff --binary --output=target/preview-provenance/rustfmt.patch HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 target/preview-provenance/rustfmt.patch).Hash.ToLowerInvariant()
+          "rustfmt_patch_sha256=$hash" | Set-Content -Encoding ascii target/preview-provenance/FORMAT.txt
+          "changed_rust_files=$($changed.Count)" | Add-Content -Encoding ascii target/preview-provenance/FORMAT.txt
+          $changed | ForEach-Object { Write-Host "Formatted: $_" }
+      - name: Save formatting provenance
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netstudio-0.2.0-rustfmt-provenance
+          path: target/preview-provenance/
+          if-no-files-found: warn
+      - name: Rust format check
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: cargo fmt --all -- --check
+      - name: Rust tests
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Native loopback ICMP smoke
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: cargo test --locked -p netstudio-platform native_loopback -- --ignored
+      - name: Native read-only inventory smoke
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: cargo test --locked -p netstudio-platform native_inventory -- --ignored
+      - name: Native trace loopback smoke
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: cargo test --locked -p netstudio-platform native_trace_loopback -- --ignored
+      - name: Experimental Windows helper type check (no mutation)
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: cargo check --locked -p netstudio-net-helper --features native-lab
+      - name: Rust lint
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Native build (not installer)
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: pnpm build:native
+      - name: Offline NSIS preview (bundled WebView2)
+        if: success()
+        run: pnpm build:offline-preview
+      - name: Ensure dependency locks remained unchanged
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: git diff --exit-code HEAD -- Cargo.lock pnpm-lock.yaml
+      - name: Verify source and formatting patch before publication
+        if: success()
+        shell: pwsh
+        run: |
+          git diff --binary --output=target/preview-provenance/final.patch HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash target/preview-provenance/final.patch).Hash -ne (Get-FileHash target/preview-provenance/rustfmt.patch).Hash) { throw 'Source changed beyond recorded formatting' }
+          Remove-Item -LiteralPath target/preview-provenance/final.patch
+      - name: Windows preview integrity manifest
+        if: success()
+        shell: pwsh
+        run: |
+          $binary = 'target/release/netstudio-desktop.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 $binary).Hash.ToLowerInvariant()
+          "$hash  netstudio-desktop.exe" | Set-Content -Encoding ascii target/release/SHA256SUMS.txt
+          @(
+            "source_commit=$(git rev-parse HEAD)"
+            "rustc=$(rustc --version)"
+            "cargo=$(cargo --version)"
+            "node=$(node --version)"
+            "pnpm=$(pnpm --version)"
+            "image_version=$env:ImageVersion"
+            "cargo_lock_sha256=$((Get-FileHash -Algorithm SHA256 Cargo.lock).Hash.ToLowerInvariant())"
+            "pnpm_lock_sha256=$((Get-FileHash -Algorithm SHA256 pnpm-lock.yaml).Hash.ToLowerInvariant())"
+            "app_version=$((Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version)"
+            "build_channel=$env:NETSTUDIO_BUILD_CHANNEL"
+            "internal_diagnostics=enabled"
+            "dependency_review=previous-lock-provenance-and-integrity-only"
+            "driver_bundled=false"
+            "rustfmt_patch_sha256=$((Get-FileHash target/preview-provenance/rustfmt.patch).Hash.ToLowerInvariant())"
+          ) | Set-Content -Encoding ascii target/release/BUILD.txt
+      - name: Windows development executable
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netstudio-0.2.0-windows-x64-dev
+          path: |
+            target/release/netstudio-desktop.exe
+            target/release/SHA256SUMS.txt
+            target/release/BUILD.txt
+            target/preview-provenance/rustfmt.patch
+          retention-days: 30
+          if-no-files-found: error
+      - name: Stage offline preview installer and manifest
+        if: success()
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath 'target/x86_64-pc-windows-msvc/release/bundle/nsis' -File -Filter '*-setup.exe')
+          if ($files.Count -ne 1) { throw 'Expected exactly one x64 NSIS setup executable' }
+          $stage = 'target/offline-preview'
+          New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
+          Copy-Item -LiteralPath $files[0].FullName -Destination $stage
+          Copy-Item -LiteralPath 'target/release/BUILD.txt' -Destination $stage
+          Copy-Item -LiteralPath 'target/preview-provenance/rustfmt.patch' -Destination $stage
+          Copy-Item -LiteralPath 'docs/offline-preview.md' -Destination $stage
+          $setup = Join-Path $stage $files[0].Name
+          $sig = Get-AuthenticodeSignature -LiteralPath $setup
+          @(
+            'target=x86_64-pc-windows-msvc'
+            'installer=nsis'
+            'webview2=offlineInstaller'
+            'install_mode=currentUser'
+            'internal_diagnostics=enabled'
+            "authenticode_status=$($sig.Status)"
+            'offline_vm_acceptance=NOT_RUN'
+          ) | Add-Content -Encoding ascii (Join-Path $stage 'BUILD.txt')
+          "$((Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant())  $($files[0].Name)" |
+            Set-Content -Encoding ascii (Join-Path $stage 'SHA256SUMS.txt')
+      - name: Upload offline installer (development preview, not release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netstudio-0.2.0-windows-x64-offline-dev
+          path: target/offline-preview/
+          retention-days: 30
+          if-no-files-found: error
