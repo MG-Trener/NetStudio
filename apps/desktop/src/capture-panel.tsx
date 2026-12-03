@@ -144,6 +144,7 @@ export function CapturePanel({ready,tr}:Props){
   } as Record<string,string>)[state]??state;
   return <section className="panel">
     <h3>{tr('Анализ сохранённого захвата','Offline capture analysis')}</h3>
+    <p className="muted">{tr('Для PCAP/PCAPNG: до 50 000 пакетов, 200 000 записей и 1 МиБ на отдельную запись. При достижении лимита показывается только разобранная часть.','PCAP/PCAPNG: up to 50,000 packets, 200,000 records and 1 MiB per record. If the limit is reached, only the parsed portion is shown.')}</p>
     <p className="muted">{tr('Откройте локальный PCAP, PCAPNG или ETL Pktmon, на анализ которого у вас есть разрешение. Данные не отправляются в сеть и не сохраняются в журнале NetStudio.','Open a local PCAP, PCAPNG or Pktmon ETL that you are authorized to analyze. Data is not sent over the network or stored in the NetStudio log.')}</p>
     <div className="form-row">
       <label>{tr('Файл PCAP/PCAPNG (до 256 МиБ), ETL (до 8 МиБ)','PCAP/PCAPNG (up to 256 MiB), ETL (up to 8 MiB)')}<input ref={input} type="file" accept=".pcap,.pcapng,.cap,.etl" disabled={pending} onChange={e=>void chooseFile(e.target.files?.[0]??null)}/></label>
@@ -154,7 +155,7 @@ export function CapturePanel({ready,tr}:Props){
     {importPhase&&<div className="adapt-section" role="status">
       <strong>{importPhase==='reading'?tr('Потоковое чтение захвата','Streaming capture import'):tr('Финальная реконструкция TCP','Final TCP reconstruction')}</strong>
       <progress max={file?.size??1} value={importProgress?.received??0}/>
-      <p>{tr('Получено','Received')}: {((importProgress?.received??0)/1048576).toFixed(1)} / {((file?.size??0)/1048576).toFixed(1)} {tr('МиБ','MiB')} · {tr('Пакетов разобрано','Packets parsed')}: {importProgress?.packets??0}</p>
+      <p>{tr('Получено','Received')}: {((importProgress?.received??0)/1048576).toFixed(1)} / {((file?.size??0)/1048576).toFixed(1)} {tr('МиБ','MiB')} · {tr('Разобрано','Parsed')}: {((importProgress?.parsed??0)/1048576).toFixed(1)} {tr('МиБ','MiB')} · {tr('Пакетов','Packets')}: {importProgress?.packets??0}</p>
       {importPhase==='reading'&&<button disabled={cancelImport.current} onClick={()=>{cancelImport.current=true;setImportNotice(tr('Остановка после текущего блока…','Stopping after current chunk…'));}}>{tr('Отменить импорт','Cancel import')}</button>}
     </div>}
     {importNotice&&<p className="muted" role="status">{importNotice}</p>}
@@ -162,7 +163,7 @@ export function CapturePanel({ready,tr}:Props){
     {error&&<p className="error" role="alert">{error}</p>}
     {capture&&<>
       <p><strong>{capture.format}</strong> · {tr('Пакетов','Packets')}: {capture.packetCount} · {tr('Разобрано байт','Bytes parsed')}: {capture.parsedBytes} / {capture.fileBytes}</p>
-      {capture.limited&&<p className="error" role="status">{tr('Достигнут лимит анализа (50 000 пакетов или 200 000 записей для потокового импорта). Остаток файла не проверен.','Analysis limit reached (50,000 packets or 200,000 records for streaming import). Remaining file data was not validated.')}</p>}
+      {capture.limited&&<p className="error" role="status">{tr('Достигнут лимит анализа. Остаток файла не проверен.','Analysis limit reached. Remaining file data was not validated.')}</p>}
       {capture.skippedPacketBlocks>0&&<p className="muted">{tr('Пропущено устаревших блоков пакетов','Obsolete packet blocks skipped')}: {capture.skippedPacketBlocks}</p>}
       <div className="form-row">
         <label>{tr('Протокол','Protocol')}<select value={protocol} onChange={e=>{setProtocol(e.target.value);setPage(0);setPacketNumber(null);setSelected(null);setResultPage(null);}}><option value="">{tr('Все','All')}</option>{protocols.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
