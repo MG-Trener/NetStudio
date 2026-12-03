@@ -28,6 +28,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
   const alive=useRef(false);
   const busyRef=useRef(busy);
   const opening=useRef(false);
+  const wake=useRef<()=>void>(()=>{});
   const visibleRef=useRef(visible);
   const settingsRef=useRef(settings);
   settingsRef.current=settings;
@@ -49,6 +50,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
       if(!id.current||closing.current||paused.current||!visibleRef.current||busyRef.current)return;
       if(queue.current.length+bytes.length>65536){setError('Terminal input queue full; input rejected');return;}
       for(const byte of bytes)queue.current.push(byte);
+      wake.current();
     };
     async function copySelection(){
       if(!visibleRef.current||!terminal.hasSelection())return;
@@ -99,7 +101,7 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     const input=terminal.onData(data=>enqueue(encoder.encode(data)));
     // xterm's legacy mouse reports contain raw bytes, not UTF-8 text.
     const binary=terminal.onBinary(data=>enqueue(Uint8Array.from(data,char=>char.charCodeAt(0)&255)));
-    const resized=terminal.onResize(size=>{resize.current={cols:Math.max(2,Math.min(500,size.cols)),rows:Math.max(2,Math.min(200,size.rows))};});
+    const resized=terminal.onResize(size=>{if(id.current){resize.current={cols:Math.max(2,Math.min(500,size.cols)),rows:Math.max(2,Math.min(200,size.rows))};wake.current();}});
     const refit=()=>fitBounded(host.current,terminal,addon);
     const observer=new ResizeObserver(refit);
     const raf=requestAnimationFrame(refit);
@@ -107,8 +109,16 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     observer.observe(host.current);
     let stopped=false;
     let timer:number|undefined;
+    let inFlight=false;
+    const schedule=(delay:number)=>{
+      if(stopped||inFlight||!id.current||(paused.current&&!closing.current))return;
+      if(timer!==undefined)window.clearTimeout(timer);
+      timer=window.setTimeout(()=>{timer=undefined;void tick();},delay);
+    };
+    wake.current=()=>schedule(0);
     async function tick(){
-      if(stopped)return;
+      if(stopped||inFlight||!id.current)return;
+      inFlight=true;
       const current=id.current;
       let active=false;
       try{
@@ -136,13 +146,23 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
           // Do not replay input after an unknown delivery failure.
           queue.current=[];paused.current=true;closing.current=false;setStatus('paused');setError(errorText(e));
         }
-      }finally{if(!stopped){
-        const delay=current&&!busyRef.current&&!paused.current?(active||queue.current.length||resize.current?25:visibleRef.current?100:250):250;
-        timer=window.setTimeout(()=>void tick(),delay);
-      }}
+      }finally{
+        inFlight=false;
+        if(!stopped&&id.current&&(!paused.current||closing.current)){
+          const delay=busyRef.current?500:closing.current?100:visibleRef.current?(active||queue.current.length||resize.current?25:100):250;
+          schedule(delay);
+        }
+      }
     }
-    void tick();
-    return()=>{stopped=true;alive.current=false;if(timer!==undefined)window.clearTimeout(timer);cancelAnimationFrame(raf);observer.disconnect();surface.removeEventListener('mousedown',keepSelection,true);surface.removeEventListener('contextmenu',rightClick,true);clipboardActions.current=null;input.dispose();binary.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;};
+    return()=>{
+      stopped=true;alive.current=false;wake.current=()=>{};
+      const abandoned=id.current;
+      if(timer!==undefined)window.clearTimeout(timer);
+      cancelAnimationFrame(raf);observer.disconnect();surface.removeEventListener('mousedown',keepSelection,true);surface.removeEventListener('contextmenu',rightClick,true);clipboardActions.current=null;input.dispose();binary.dispose();resized.dispose();terminal.dispose();term.current=null;fit.current=null;id.current='';queue.current=[];resize.current=null;
+      // A disconnected parent has already dropped both transports. Otherwise
+      // attempt close of this exact shell, never the containing connection.
+      if(abandoned)void invoke('ssh_terminal_close',{connectionId,id:abandoned}).catch(()=>{});
+    };
   },[connectionId]);
   useEffect(()=>{
     const terminal=term.current;
@@ -157,25 +177,26 @@ export function SshTerminal({connectionId,visible,busy,settings,tr}:Props){
     const frame=requestAnimationFrame(()=>fitBounded(host.current,term.current,fit.current));
     return()=>cancelAnimationFrame(frame);
   },[settings]);
-  useEffect(()=>{if(!visible){setExpanded(false);setCopyMenu(null);}},[visible]);
+  useEffect(()=>{if(!visible){setExpanded(false);setCopyMenu(null);}wake.current();},[visible,busy]);
   useEffect(()=>{if(!copyMenu)return;const dismiss=(event:PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('.terminal-copy-menu'))setCopyMenu(null);};window.addEventListener('pointerdown',dismiss);return()=>window.removeEventListener('pointerdown',dismiss);},[copyMenu]);
   useEffect(()=>{if(!visible)return;const frame=requestAnimationFrame(()=>{if(host.current?.clientWidth){fitBounded(host.current,term.current,fit.current);term.current?.focus();}});return()=>cancelAnimationFrame(frame);},[visible,expanded]);
   async function open(){
-    if(!term.current||id.current||opening.current)return;
+    const terminal=term.current;
+    if(!terminal||id.current||opening.current||busy)return;
     opening.current=true;
     setStatus('opening');setError('');paused.current=false;closing.current=false;queue.current=[];
     fitBounded(host.current,term.current,fit.current);
     const size={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};
     try{
       const opened=await invoke<string>('ssh_terminal_open',{connectionId,size});
-      if(!alive.current){void invoke('ssh_terminal_close',{connectionId,id:opened}).catch(()=>{});return;}
-      id.current=opened;resize.current={cols:Math.max(2,Math.min(500,term.current.cols)),rows:Math.max(2,Math.min(200,term.current.rows))};term.current.reset();if(visibleRef.current)term.current.focus();setStatus('running');
-    }catch(e){if(alive.current){setError(errorText(e));setStatus('idle');}}finally{opening.current=false;}
+      if(!alive.current||term.current!==terminal){void invoke('ssh_terminal_close',{connectionId,id:opened}).catch(()=>{});return;}
+      id.current=opened;resize.current={cols:Math.max(2,Math.min(500,terminal.cols)),rows:Math.max(2,Math.min(200,terminal.rows))};terminal.reset();if(visibleRef.current)terminal.focus();setStatus('running');wake.current();
+    }catch(e){if(alive.current&&term.current===terminal){setError(errorText(e));setStatus('idle');}}finally{opening.current=false;}
   }
-  function escapeKey(sequence:string){if(!id.current||closing.current||paused.current)return;const data=new TextEncoder().encode(sequence);if(queue.current.length+data.length<=65536)queue.current.push(...data);term.current?.focus();}
-  function close(){closing.current=true;queue.current=[];setStatus('closing');}
+  function escapeKey(sequence:string){if(!id.current||closing.current||paused.current)return;const data=new TextEncoder().encode(sequence);if(queue.current.length+data.length<=65536){queue.current.push(...data);wake.current();}term.current?.focus();}
+  function close(){if(!id.current)return;closing.current=true;queue.current=[];setStatus('closing');wake.current();}
   return <section className={'ssh-terminal'+(expanded&&visible?' terminal-expanded':'')}>
-    <div className="actions"><button className="primary" disabled={busy||status!=='idle'} onClick={()=>void open()}>{tr('Открыть SSH-терминал','Open SSH terminal')}</button><button disabled={status!=='running'&&status!=='paused'} onClick={close}>{tr('Закрыть терминал','Close terminal')}</button><button disabled={status!=='running'} onClick={()=>{if(queue.current.length<65536)queue.current.push(3);}}  title={tr('Отправить сигнал прерывания на сервер','Send interrupt to server')}>Ctrl+C (SIGINT)</button><button onClick={()=>clipboardActions.current?.copy()}>{tr('Копировать','Copy')} (Ctrl+Shift+C)</button><button disabled={status!=='running'} onClick={()=>clipboardActions.current?.paste()}>{tr('Вставить','Paste')} (Ctrl+Shift+V)</button><button disabled={!visible} onClick={()=>setExpanded(v=>!v)}>{expanded?tr('Свернуть','Restore'):tr('Развернуть','Maximize')}</button><span className="muted" role="status">{status}</span></div>
+    <div className="actions"><button className="primary" disabled={busy||status!=='idle'} onClick={()=>void open()}>{tr('Открыть SSH-терминал','Open SSH terminal')}</button><button disabled={status!=='running'&&status!=='paused'} onClick={close}>{tr('Закрыть терминал','Close terminal')}</button><button disabled={status!=='running'} onClick={()=>{if(queue.current.length<65536){queue.current.push(3);wake.current();}}}  title={tr('Отправить сигнал прерывания на сервер','Send interrupt to server')}>Ctrl+C (SIGINT)</button><button onClick={()=>clipboardActions.current?.copy()}>{tr('Копировать','Copy')} (Ctrl+Shift+C)</button><button disabled={status!=='running'} onClick={()=>clipboardActions.current?.paste()}>{tr('Вставить','Paste')} (Ctrl+Shift+V)</button><button disabled={!visible} onClick={()=>setExpanded(v=>!v)}>{expanded?tr('Свернуть','Restore'):tr('Развернуть','Maximize')}</button><span className="muted" role="status">{status}</span></div>
     {settings.showKeys&&<div className="terminal-keys" aria-label="Terminal function keys">{['\x1bOP','\x1bOQ','\x1bOR','\x1bOS','\x1b[15~','\x1b[17~','\x1b[18~','\x1b[19~','\x1b[20~','\x1b[21~'].map((sequence,i)=><button key={i} disabled={status!=='running'} onClick={()=>escapeKey(sequence)}>F{i+1}</button>)}<button disabled={status!=='running'} onClick={()=>escapeKey('\x1b')}>Esc</button></div>}
     <p className="muted">{tr('Интерактивная оболочка удалённого сервера. Команды выполняются только по вашему вводу; вывод не сохраняется в историю.','Interactive remote shell. Commands run only from your input; output is not persisted.')}</p>
     <p className="muted">{tr('В MC удерживайте Shift и выделите текст мышью, затем Ctrl+C (без выделения Ctrl+C отправляется на сервер). Ctrl+Shift+C также копирует. Вставка многострочного текста может выполнить команды.','In MC hold Shift to select text with the mouse, then Ctrl+C (without a selection Ctrl+C goes to the server). Ctrl+Shift+C also copies. Pasting multiline text may execute commands.')}</p>
