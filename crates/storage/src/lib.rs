@@ -121,6 +121,18 @@ pub struct Store {
     path: PathBuf,
 }
 // Internal TCP recovery records, not a user-facing history.
+const MIGRATIONS: [&str; 8] = [
+    include_str!("../migrations/0001.sql"),
+    include_str!("../migrations/0002.sql"),
+    include_str!("../migrations/0003.sql"),
+    include_str!("../migrations/0004.sql"),
+    include_str!("../migrations/0005.sql"),
+    include_str!("../migrations/0006.sql"),
+    include_str!("../migrations/0007.sql"),
+    include_str!("../migrations/0008.sql"),
+];
+const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
+
 const MAX_COMPLETED_SCAN_RECORDS: usize = 20;
 const MAX_SCAN_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 
@@ -142,42 +154,22 @@ impl Store {
     pub fn initialize(path: &Path) -> Result<Self> {
         let store = Self { path: path.into() };
         let mut connection = store.connection()?;
-        connection.pragma_update(None, "journal_mode", "WAL")?;
-        let tx = connection.transaction()?;
-        let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version == 0 {
-            tx.execute_batch(include_str!("../migrations/0001.sql"))?;
-            tx.pragma_update(None, "user_version", 1)?;
-        }
-        if version <= 1 {
-            tx.execute_batch(include_str!("../migrations/0002.sql"))?;
-            tx.pragma_update(None, "user_version", 2)?;
-        }
-        if version <= 2 {
-            tx.execute_batch(include_str!("../migrations/0003.sql"))?;
-            tx.pragma_update(None, "user_version", 3)?;
-        }
-        if version <= 3 {
-            tx.execute_batch(include_str!("../migrations/0004.sql"))?;
-            tx.pragma_update(None, "user_version", 4)?;
-        }
-        if version <= 4 {
-            tx.execute_batch(include_str!("../migrations/0005.sql"))?;
-            tx.pragma_update(None, "user_version", 5)?;
-        }
-        if version <= 5 {
-            tx.execute_batch(include_str!("../migrations/0006.sql"))?;
-            tx.pragma_update(None, "user_version", 6)?;
-        }
-        if version <= 6 {
-            tx.execute_batch(include_str!("../migrations/0007.sql"))?;
-            tx.pragma_update(None, "user_version", 7)?;
-        }
-        if version <= 7 {
-            tx.execute_batch(include_str!("../migrations/0008.sql"))?;
-            tx.pragma_update(None, "user_version", 8)?;
-        } else if version != 8 {
+        // Refuse newer databases before changing journal mode or applying migrations.
+        let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if !(0..=SCHEMA_VERSION).contains(&version) {
             return Err(rusqlite::Error::InvalidQuery);
+        }
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        // Reserve the writer lock before reading the version again, so concurrent
+        // initializers cannot both attempt the same ALTER TABLE.
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if !(0..=SCHEMA_VERSION).contains(&version) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        for (index, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (index + 1) as i64)?;
         }
         // Jobs do not restart after a crash. Preserve the persisted input snapshot.
         tx.execute("UPDATE jobs SET state='interrupted', updated_at=CURRENT_TIMESTAMP WHERE state IN ('running','cancelling')", [])?;
@@ -582,6 +574,102 @@ mod tests {
         assert_eq!(active, 1);
         assert!(store.save_job("too-big", "completed", &"x".repeat(MAX_SCAN_SNAPSHOT_BYTES + 1)).is_err());
         drop(connection);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_schema_version_upgrades_without_losing_existing_metadata() {
+        for version in 0..=SCHEMA_VERSION {
+            let dir = std::env::temp_dir().join(format!("netstudio-schema-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&dir).unwrap();
+            let path = dir.join("test.db");
+            {
+                let c = Connection::open(&path).unwrap();
+                for sql in MIGRATIONS.iter().take(version as usize) {
+                    c.execute_batch(sql).unwrap();
+                }
+                c.pragma_update(None, "user_version", version).unwrap();
+                if version >= 1 {
+                    c.execute(
+                        "INSERT INTO settings(key,value_json) VALUES('appearance',?1)",
+                        [r#"{"locale":"en","theme":"dark"}"#],
+                    ).unwrap();
+                }
+                if version >= 3 {
+                    c.execute("INSERT INTO ssh_profiles(id,name,host,port,username,fingerprint,remember_password) VALUES('ssh','Lab SSH','192.0.2.1',22,'tester','fixture',1)", []).unwrap();
+                }
+                if version >= 6 {
+                    c.execute("INSERT INTO ftp_profiles(id,name,host,port,username,remember_password) VALUES('ftp','Lab FTP','192.0.2.2',21,'tester',1)", []).unwrap();
+                }
+            }
+            let store = Store::initialize(&path).unwrap();
+            let reopened = Store::initialize(&path).unwrap();
+            {
+                let c = reopened.connection().unwrap();
+                let actual: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+                assert_eq!(actual, SCHEMA_VERSION);
+                let integrity: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+                assert_eq!(integrity, "ok");
+            }
+            assert_eq!(store.settings().unwrap().locale, if version >= 1 { "en" } else { "ru" });
+            if version >= 3 {
+                let p = reopened.ssh_profile("ssh").unwrap().unwrap();
+                assert_eq!(p.auth_method, "password");
+                assert_eq!(p.host, "192.0.2.1");
+                assert!(p.remember_password);
+            }
+            if version >= 6 {
+                let p = reopened.ftp_profile("ftp").unwrap().unwrap();
+                assert_eq!(p.security_mode, "plain");
+                assert!(p.local_directory.is_empty() && p.remote_directory.is_empty());
+                assert!(p.remember_password);
+            }
+            drop(store);
+            drop(reopened);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn future_schema_is_rejected_and_failed_migration_rolls_back() {
+        let dir = std::env::temp_dir().join(format!("netstudio-schema-fail-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let future = dir.join("future.db");
+        {
+            let c = Connection::open(&future).unwrap();
+            c.execute_batch("CREATE TABLE sentinel(value TEXT); INSERT INTO sentinel VALUES('keep');").unwrap();
+            c.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+        }
+        assert!(Store::initialize(&future).is_err());
+        {
+            let c = Connection::open(&future).unwrap();
+            let version: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+            let sentinel: String = c.query_row("SELECT value FROM sentinel", [], |r| r.get(0)).unwrap();
+            assert_eq!(version, SCHEMA_VERSION + 1);
+            assert_eq!(sentinel, "keep");
+        }
+
+        let broken = dir.join("broken.db");
+        {
+            let c = Connection::open(&broken).unwrap();
+            for sql in MIGRATIONS.iter().take(7) {
+                c.execute_batch(sql).unwrap();
+            }
+            c.pragma_update(None, "user_version", 7).unwrap();
+            // The first statement in migration 8 succeeds; the second must fail.
+            c.execute_batch("ALTER TABLE ftp_profiles ADD COLUMN remote_directory TEXT NOT NULL DEFAULT '';").unwrap();
+        }
+        assert!(Store::initialize(&broken).is_err());
+        {
+            let c = Connection::open(&broken).unwrap();
+            let version: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+            let local_column: i64 = c.query_row(
+                "SELECT count(*) FROM pragma_table_info('ftp_profiles') WHERE name='local_directory'",
+                [], |r| r.get(0),
+            ).unwrap();
+            assert_eq!(version, 7);
+            assert_eq!(local_column, 0);
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

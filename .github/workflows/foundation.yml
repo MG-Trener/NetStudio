@@ -94,6 +94,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo metadata --locked --format-version 1 | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: IPC source contract
+        if: always() && !cancelled() && steps.dependencies.outcome == 'success'
+        run: pnpm check:ipc
       - name: Frontend lint
         if: always() && !cancelled() && steps.dependencies.outcome == 'success'
         run: pnpm lint
