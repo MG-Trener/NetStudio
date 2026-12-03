@@ -22,6 +22,7 @@ import {RemoteWorkspace} from './remote-workspace';
 import {FtpPanel} from './ftp-panel';
 import {profileApi,type SshProfile} from './ssh-profiles';
 import {LogPanel} from './log-panel';
+import {SpeedPanel} from './speed-panel';
 import {reportFrontend} from './logged-invoke';
 import './style.css';
 window.addEventListener('error',()=>reportFrontend('ui_error'));
@@ -134,6 +135,7 @@ function App(){
     switch(id){
       case 'ftp':return <FtpPanel visible={selected==='ftp'} ready={ready} tr={tr}/>;
       case 'remote':return <RemoteWorkspace visible={selected==='remote'} ready={ready} tr={tr} profiles={profiles} refreshProfiles={refreshProfiles}/>;
+      case 'speed':return <SpeedPanel ready={ready} visible={selected==='speed'} tr={tr}/>;
       case 'trace':return <TracePanel trace={trace} ready={ready} tr={tr}/>;
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;

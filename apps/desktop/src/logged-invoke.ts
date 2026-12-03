@@ -1,5 +1,5 @@
 import {invoke as nativeInvoke,type InvokeArgs,type InvokeOptions} from '@tauri-apps/api/core';
-const polls=new Set(['capture_import_append','job_get','subnet_ping_get','ping_get','trace_get','ssh_status','sftp_transfer_get','ftp_transfer_progress','remote_search_get','discovery_get','ssh_terminal_exchange','remote_tail_read','remote_monitor_snapshot']);
+const polls=new Set(['capture_import_append','job_get','subnet_ping_get','ping_get','trace_get','speed_get','ssh_status','sftp_transfer_get','ftp_transfer_progress','remote_search_get','discovery_get','ssh_terminal_exchange','remote_tail_read','remote_monitor_snapshot']);
 const states=new Set(['running','completed','failed','cancelled','limited','closed','saved','uncertain','interrupted','cancelling','saving']);
 const last=new Map<string,string>();
 function signal(command:string,phase:string,elapsedMs:number,code='none'){void nativeInvoke('diagnostic_event',{input:{command,phase,elapsedMs,code}}).catch(()=>{});}

@@ -1,0 +1,76 @@
+import {useEffect,useRef,useState} from 'react';
+import {invoke} from './logged-invoke';
+import {errorText} from './ipc';
+import {TaskProgress} from './ui-common';
+type Direction='upload'|'download';
+type Snapshot={id:string;state:string;phase:string;role:string;endpoint:string;code:string|null;direction:Direction|null;bytes:number;total:number|null;receiverMicros:number|null;handshakeMs:number|null;message:string|null};
+type Props={ready:boolean;visible:boolean;tr:(ru:string,en:string)=>string};
+const active=(s:Snapshot|null)=>!!s&&['running','cancelling'].includes(s.state);
+export function SpeedPanel({ready,visible,tr}:Props){
+  const [role,setRole]=useState<'client'|'server'>('client');
+  const [target,setTarget]=useState('127.0.0.1'),[source,setSource]=useState(''),[peer,setPeer]=useState('127.0.0.1');
+  const [port,setPort]=useState('55201'),[code,setCode]=useState('');
+  const [direction,setDirection]=useState<Direction>('download'),[size,setSize]=useState(32);
+  const [job,setJob]=useState<Snapshot|null>(null),[pending,setPending]=useState(false),[recovering,setRecovering]=useState(false),[error,setError]=useState('');
+  const [epoch,setEpoch]=useState(0);
+  const gate=useRef(false),reading=useRef(false),generation=useRef(0);
+  const blocked=pending||recovering||active(job);
+  useEffect(()=>{
+    if(!ready)return;
+    let disposed=false,timer:number|undefined;
+    const schedule=(delay:number)=>{if(!disposed)timer=window.setTimeout(()=>void poll(),delay);};
+    async function poll(){
+      if(disposed)return;
+      if(gate.current||reading.current){schedule(100);return;}
+      reading.current=true;const version=generation.current;
+      try{
+        const value=await invoke<Snapshot|null>('speed_get');
+        if(!disposed&&version===generation.current){setJob(value);setRecovering(false);if(active(value))schedule(visible?500:1500);}
+        else if(!disposed)schedule(100);
+      }catch(e){if(!disposed){if(version===generation.current){setError(errorText(e));setRecovering(true);}schedule(2000);}}
+      finally{reading.current=false;}
+    }
+    void poll();return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
+  },[ready,visible,epoch]);
+  async function start(){
+    if(!ready||!visible||blocked||gate.current)return;
+    gate.current=true;generation.current++;setPending(true);setError('');
+    const common={port:Number(port),authorized:true};
+    const request=role==='server'?{role,bind:target.trim(),peer:peer.trim(),...common}:{role,target:target.trim(),source:source.trim()||null,code:code.trim(),direction,sizeMiB:size,...common};
+    try{await invoke<string>('speed_start',{request});setJob(await invoke<Snapshot|null>('speed_get'));}
+    catch(e){setError(errorText(e));setRecovering(true);}
+    finally{generation.current++;gate.current=false;setPending(false);setCode('');setEpoch(v=>v+1);}
+  }
+  async function stop(){
+    if(!job||!active(job)||gate.current)return;
+    gate.current=true;generation.current++;setPending(true);
+    try{await invoke('speed_cancel',{id:job.id});setJob(await invoke<Snapshot|null>('speed_get'));}
+    catch(e){setError(errorText(e));setRecovering(true);}
+    finally{generation.current++;gate.current=false;setPending(false);setEpoch(v=>v+1);}
+  }
+  const rate=job?.state==='completed'&&job.receiverMicros&&job.total?job.total*8/job.receiverMicros:null;
+  const names:Record<string,string>={running:tr('Выполняется','Running'),cancelling:tr('Отмена','Cancelling'),completed:tr('Завершено','Completed'),failed:tr('Ошибка','Failed'),cancelled:tr('Отменено','Cancelled'),waiting:tr('Ожидание клиента','Waiting for client'),starting:tr('Подготовка','Starting'),transfer:tr('Передача','Transfer'),finished:tr('Завершение','Finished')};
+  return <section className="panel"><h2>Speed Test — TCP LAN</h2>
+    <p className="muted">{tr('На втором компьютере откройте NetStudio, выберите сервер и укажите IP клиента. Передайте одноразовый код клиенту. Укажите реальные частные IPv4 для LAN. Сервер принимает одно соединение за 60 секунд, клиент ограничен 30 секундами.','On the second PC open NetStudio, select server and enter the client IP. Share its one-time code with the client. Use private IPv4 addresses for LAN. Server accepts one connection within 60 seconds; client limited to 30 seconds.')}</p>
+    <p className="muted">{tr('Тест создаёт нагрузку. Только разрешённая тестовая сеть. Код передаётся без TLS; не используйте недоверенную сеть. Порты Firewall автоматически не открываются.','Test generates load. Authorized test network only. Code is sent without TLS; avoid untrusted networks. Firewall ports are not opened automatically.')}</p>
+    <form className="scan-form" onSubmit={e=>{e.preventDefault();void start();}}>
+      <div className="form-row"><label>{tr('Режим','Role')}<select value={role} disabled={blocked} onChange={e=>setRole(e.target.value as 'client'|'server')}><option value="client">{tr('Клиент','Client')}</option><option value="server">{tr('Сервер','Server')}</option></select></label>
+      <label>{role==='server'?tr('Локальный IP привязки','Local bind IP'):tr('IP сервера','Server IP')}<input value={target} required maxLength={15} disabled={blocked} onChange={e=>setTarget(e.target.value)}/></label>
+      <label>{tr('Порт','Port')}<input type="number" min={1024} max={65535} value={port} required disabled={blocked} onChange={e=>setPort(e.target.value)}/></label></div>
+      {role==='server'?<label>{tr('Разрешённый IP клиента','Allowed client IP')}<input value={peer} required maxLength={15} disabled={blocked} onChange={e=>setPeer(e.target.value)}/></label>:<>
+        <label>{tr('Исходный IP (необязательно)','Source IP (optional)')}<input value={source} maxLength={15} disabled={blocked} onChange={e=>setSource(e.target.value)}/></label>
+        <label>{tr('Одноразовый код сервера','One-time server code')}<input value={code} required maxLength={36} autoComplete="off" spellCheck={false} disabled={blocked} onChange={e=>setCode(e.target.value)}/></label>
+        <div className="form-row"><label>{tr('Направление','Direction')}<select value={direction} disabled={blocked} onChange={e=>setDirection(e.target.value as Direction)}><option value="download">Download</option><option value="upload">Upload</option></select></label><label>{tr('Объём','Volume')}<select value={size} disabled={blocked} onChange={e=>setSize(Number(e.target.value))}>{[8,32,128].map(v=><option key={v} value={v}>{v} MiB</option>)}</select></label></div>
+      </>}
+      <div className="actions"><button className="primary" disabled={!ready||blocked}>{role==='server'?tr('Разрешить одно подключение','Allow one connection'):tr('Начать измерение','Start test')}</button><button type="button" disabled={pending||!active(job)} onClick={()=>void stop()}>{tr('Остановить','Stop')}</button></div>
+    </form>
+    {recovering&&<p role="status">{tr('Проверяется состояние теста.','Reconciling test state.')}</p>}
+    {job&&<><p className="job-line"><strong>{job.endpoint} · {names[job.state]??job.state}</strong><span>{names[job.phase]??job.phase} · {job.direction??'—'}</span></p>
+      {job.code&&<label>{tr('Код для клиента','Client code')}<input readOnly value={job.code}/></label>}
+      {job.total!==null&&<TaskProgress total={job.total} value={job.bytes} tr={tr} label={tr('Передача тестовых данных','Test data transfer')}/>}
+      <dl className="results"><div><dt>{tr('Пропускная способность TCP','TCP throughput')}</dt><dd>{rate===null?'—':rate.toFixed(2)+' Mbps'}</dd></div><div><dt>{tr('Передано','Transferred')}</dt><dd>{(job.bytes/1048576).toFixed(2)} MiB</dd></div><div><dt>{tr('Время приёма','Receiver time')}</dt><dd>{job.receiverMicros===null?'—':(job.receiverMicros/1000000).toFixed(3)+' s'}</dd></div><div><dt>{tr('Подключение и handshake','Connect and handshake')}</dt><dd>{job.handshakeMs===null?'—':job.handshakeMs+' ms'}</dd></div></dl>
+      {job.message&&<p className="error">{job.message}</p>}</>}
+    {error&&<p className="error" role="alert">{error}</p>}
+    <p className="muted">{tr('Один TCP-поток, фиксированный объём. Скорость рассчитана по времени приёма; при отправке время сообщает peer. Handshake не является чистым RTT; UDP loss/jitter не измеряются. Loopback не измеряет скорость физической сети.','Single TCP stream, fixed volume. Throughput uses receiver time; sender trusts peer receipt. Handshake is not pure RTT; UDP loss/jitter are not measured. Loopback does not measure physical network speed.')}</p>
+  </section>;
+}

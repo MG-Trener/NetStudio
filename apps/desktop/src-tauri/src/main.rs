@@ -16,6 +16,7 @@ mod profiles;
 mod rdap;
 mod remote;
 mod trace;
+mod speed;
 
 use netstudio_application::Probe;
 use netstudio_core::{ErrorDto, IpCalculation, ScanMode, ScanRequest};
@@ -450,6 +451,7 @@ fn main() {
         .manage(dns::DnsState::default())
         .manage(rdap::RdapState::default())
         .manage(trace::TraceState::default())
+        .manage(speed::SpeedState::default())
         .manage(remote::RemoteState::default())
         .manage(ftp::FtpState::default())
         .manage(ftp_profiles::FtpProfileState::default())
@@ -534,6 +536,9 @@ fn main() {
             trace::trace_get,
             trace::trace_start,
             trace::trace_cancel,
+            speed::speed_start,
+            speed::speed_get,
+            speed::speed_cancel,
             ftp::ftp_action,
             ftp::ftp_cancel,
             ftp::ftp_transfer_progress,
@@ -585,6 +590,7 @@ fn main() {
                 app.state::<ping::PingState>().stop_on_exit();
                 app.state::<subnet_ping::SubnetPingState>().stop_on_exit();
                 app.state::<trace::TraceState>().stop_on_exit();
+                app.state::<speed::SpeedState>().stop_on_exit();
                 app.state::<adapt::discovery::DiscoveryState>()
                     .stop_on_exit();
                 app.state::<remote::RemoteState>().stop_on_exit();

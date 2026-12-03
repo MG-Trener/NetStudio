@@ -25,7 +25,7 @@ export const panels:Record<PanelId,{en:string;ru:string;symbol:string;stage:stri
 };
 export const moduleOrder:PanelId[]=['scan','packet','remote','ftp','protocol','api','diagnostics','monitor','database'];
 export const quickOrder:PanelId[]=['ping','adapt','ip','dns','trace','whois','speed','firewall','pktmon'];
-export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','ftp','profiles','adapt','firewall','logs','packet','pktmon'];
+export const implementedPanels:PanelId[]=['scan','ip','ping','diagnostics','netstat','dns','whois','trace','remote','ftp','profiles','adapt','firewall','logs','packet','pktmon','speed'];
 
 // Aliases launch a canonical workspace; they never create another mounted tool.
 export function canonicalPanel(id:PanelId):PanelId{
@@ -38,6 +38,6 @@ export type PanelReadiness='source'|'partial'|'planned';
 export function panelReadiness(id:PanelId):PanelReadiness{
   const canonical=canonicalPanel(id);
   if(!implementedPanels.includes(canonical))return 'planned';
-  if(['adapt','firewall','packet','whois'].includes(canonical))return 'partial';
+  if(['adapt','firewall','packet','whois','speed'].includes(canonical))return 'partial';
   return 'source';
 }

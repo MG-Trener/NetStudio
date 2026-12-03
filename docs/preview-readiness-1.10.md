@@ -17,7 +17,7 @@ All native checks below are NOT RUN on the current source. “Source” means an
 | R07 SFTP | Integrated into Remote Manager | Verify real Debian 11–13 interoperability and filesystem semantics |
 | R08 IP calculator | IPv4/IPv6, split, membership, compare | Verify boundary cases and copy |
 | R09 WHOIS / RDAP | RDAP, cache, special-use and .kz HTTPS fallback | Classic port-43 WHOIS and manual import absent; live registry acceptance pending |
-| R10 Speed Test | Planned panel only | No throughput implementation |
+| R10 Speed Test | One-shot LAN TCP client/server, upload/download | Source only; standalone Debian peer, UDP, external and native acceptance pending |
 | R11 Netstat | Integrated diagnostics, interfaces, sockets, routes, neighbors | Verify native output and partial visibility |
 | R12 Pktmon | Read-only inventory, offline PCAP/PCAPNG, bounded ETL conversion and TCP/HL7/ASTM analysis | Live capture, ownership and privileged cleanup absent |
 | R13 Stack | Rust/Tauri 2/React/Tokio/SQLite source | Locks and exact toolchains missing; compile/lint/tests pending |
@@ -48,3 +48,7 @@ The manual workflow currently exists only on the development branch; GitHub work
 - Closing a workspace tool hides it and preserves visited state; it does not guarantee that SSH, transfers, captures or active jobs are stopped. Explicit close/cancel/disconnect is required.
 - No blanket claim of memory-leak freedom or security certification. Network changes and live packet capture remain gated.
 - A development preview may intentionally exclude planned functions; it is not a complete product release. No acceptance gate is marked PASS without evidence.
+
+## Stage 1.11a — LAN TCP Speed Test (source only)
+
+R10/NM-02 first slice: explicit one-shot client/server inside NetStudio, RFC1918/loopback IPv4 only, exact local bind, allowed peer IP and random one-time UUID, optional client source bind, 8/32/128 MiB, single stream, upload or download, receiver-timed Mbps, handshake duration (not RTT), progress and exact-ID cancel. One connection per listener, 60-second total server lifetime and 30-second client deadline, 64 KiB buffer; cancellation/exit drops sockets. Code is plaintext and only for trusted lab LAN; no automatic firewall rule, external endpoint, TLS, UDP, jitter/loss, multistream, duration-based measurement or independent Debian peer yet. Sender's receiver timing is peer-reported. Requires two running NetStudio instances; loopback is not physical throughput. No new dependencies. Added synthetic wire and loopback fixtures, NOT run; native Windows validation and peer interoperability pending. No build, tests, CI or live network operation performed. Speed Test navigation is partial.

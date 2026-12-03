@@ -15,7 +15,7 @@ const help:Record<PanelId,[string,string]>={
  dns:['Разрешение доменного имени в IP и обратный поиск PTR.','Resolve a hostname to IP addresses and reverse PTR lookup.'],
  trace:['Определение промежуточных узлов маршрута к выбранному IP.','Identify intermediate routing hops to a selected IP.'],
  whois:['Просмотр регистрационных данных IP или домена по RDAP/WHOIS.','Inspect IP or domain registration information via RDAP/WHOIS.'],
- speed:['Планируемая проверка пропускной способности сети.','Planned network throughput test.'],
+ speed:['Одноразовый TCP-тест LAN между двумя экземплярами NetStudio.','One-shot LAN TCP benchmark between two NetStudio instances.'],
  firewall:['Просмотр профилей и правил брандмауэра, подготовка изменений без применения.','Inspect firewall profiles and rules; prepare changes without applying them.'],
  pktmon:['Состояние Pktmon, компоненты и фильтры; анализ сохранённых захватов.','Pktmon status, components and filters; inspect saved captures.'],
  netstat:['Просмотр локальных TCP/UDP-соединений и слушающих портов.','Inspect local TCP/UDP sockets and listening ports.'],

@@ -8,8 +8,8 @@ describe('single workspace tool',()=>{
     expect(canonicalPanel('profiles')).toBe('remote');
     expect(canonicalPanel('netstat')).toBe('diagnostics');
     for(const id of panelIds)expect(canonicalPanel(canonicalPanel(id))).toBe(canonicalPanel(id));
-    for(const id of ['protocol','api','monitor','database','speed'] as const)expect(panelReadiness(id)).toBe('planned');
-    for(const id of ['adapt','firewall','packet','pktmon','whois'] as const)expect(panelReadiness(id)).toBe('partial');
+    for(const id of ['protocol','api','monitor','database'] as const)expect(panelReadiness(id)).toBe('planned');
+    for(const id of ['adapt','firewall','packet','pktmon','whois','speed'] as const)expect(panelReadiness(id)).toBe('partial');
     expect(panelReadiness('remote')).toBe('source');
     expect(panelReadiness('ftp')).toBe('source');
     for(const id of [...moduleOrder,...quickOrder])expect(panels[canonicalPanel(id)]).toBeDefined();
