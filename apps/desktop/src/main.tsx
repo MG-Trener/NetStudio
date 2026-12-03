@@ -13,7 +13,7 @@ import {pingActive} from './ping-model';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {AdaptPanel} from './adapt-panel';
 import {FirewallPanel} from './firewall-panel';
-import {PktmonPanel} from './pktmon-panel';
+import {CapturePanel} from './capture-panel';
 import {IpAdvanced} from './ip-advanced';
 import {DnsPanel} from './dns-panel';
 import {RdapPanel} from './rdap-panel';
@@ -143,7 +143,7 @@ function App(){
       case 'whois':return <RdapPanel ready={ready} tr={tr}/>;
       case 'dns':return <DnsPanel ready={ready} tr={tr}/>;
       case 'logs':return <LogPanel ready={ready} tr={tr}/>;
-      case 'packet':case 'pktmon':return <PktmonPanel ready={ready} tr={tr}/>;
+      case 'packet':case 'pktmon':return <CapturePanel ready={ready} tr={tr}/>;
       case 'firewall':return <FirewallPanel ready={ready} tr={tr}/>;
       case 'adapt':return <AdaptPanel ready={ready} tr={tr}/>;
       case 'diagnostics':return <DiagnosticsPanel key="diagnostics" ready={ready} tr={tr}/>;

@@ -9,3 +9,5 @@
 .env
 .env.*
 !.env.example
+# Local private Npcap packaging input/output; never upload.
+/apps/desktop/src-tauri/.personal-npcap/

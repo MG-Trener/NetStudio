@@ -3,6 +3,7 @@ import {invoke} from './logged-invoke';
 import {errorText} from './ipc';
 import {DiscoveryPanel} from './discovery-panel';
 import {NetworkPreparation} from './network-preparation';
+import {NpcapPanel} from './npcap-panel';
 
 type Adapter={index:number;name:string;description:string;status:string;mac:string;physical:boolean;dhcp:string|null;dns:string[]};
 type Address={index:number;ip:string;prefix:number;state:string};
@@ -86,6 +87,7 @@ export function AdaptPanel({ready,tr}:Props){
         <div className="actions"><button disabled={shownPage===0} onClick={()=>setPage(shownPage-1)}>←</button><span>{shownPage+1} / {lastPage+1} · {neighbors.length}</span><button disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>→</button></div>
       </>}
     </div>}
+    <NpcapPanel key={index??'none'} ready={ready&&!pending&&!snapshot?.truncated} index={adapter?.physical?index:null} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
     <DiscoveryPanel index={adapter?.physical?index:null} sources={adapter?.physical?addresses.filter(a=>!a.ip.includes(':')&&a.state.toLowerCase()==='preferred').map(a=>({ip:a.ip,prefix:a.prefix})):[]} candidateOptions={plan?.candidates??[]} ready={ready&&!pending&&!snapshot?.truncated} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
     {adapter?.physical&&<form className="scan-form adapt-section" onSubmit={e=>{e.preventDefault();void calculate();}}>
       <h3>{tr('План дополнительного IPv4-адреса','Additional IPv4 address plan')}</h3>

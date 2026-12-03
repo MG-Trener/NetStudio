@@ -11,6 +11,7 @@ mod ftp_profiles;
 mod local_files;
 mod ping;
 mod pktmon;
+mod npcap;
 mod profiles;
 mod rdap;
 mod remote;
@@ -470,6 +471,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ping::PingState::default())
         .manage(pktmon::PktmonState::default())
+        .manage(npcap::NpcapState::default())
         .manage(capture::CaptureState::default())
         .manage(subnet_ping::SubnetPingState::default())
         .manage(diagnostics::DiagnosticsState::default())
@@ -532,6 +534,9 @@ fn main() {
             subnet_ping::subnet_ping_get,
             subnet_ping::subnet_ping_cancel,
             diagnostics::diagnostics_read,
+            npcap::npcap_status,
+            npcap::npcap_observe,
+            npcap::npcap_cancel,
             pktmon::pktmon_inventory,
             pktmon::pktmon_prepare,
             capture::capture_parse,
@@ -624,6 +629,7 @@ fn main() {
                 app.state::<remote::RemoteState>().stop_on_exit();
                 app.state::<ftp::FtpState>().stop_on_exit();
                 app.state::<capture::CaptureState>().stop_on_exit();
+                app.state::<npcap::NpcapState>().stop_on_exit();
                 let state = app.state::<AppState>();
                 if let Ok(guard) = state.current.lock() {
                     if let Some(running) = guard.as_ref() {

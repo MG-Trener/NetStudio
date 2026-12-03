@@ -4,6 +4,7 @@ pub mod dns;
 pub mod firewall;
 pub mod ping;
 pub mod pktmon;
+pub mod npcap;
 pub mod trace;
 
 mod process;
