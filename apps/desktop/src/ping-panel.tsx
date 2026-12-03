@@ -1,5 +1,6 @@
 import {useState,useEffect,useRef} from 'react';
 import {invoke} from './logged-invoke';
+import {ResultTable} from './ui-common';
 import {errorText} from './ipc';
 import {pingActive,pingStats,packetLoss,type PingSnapshot,type PingRequest} from './ping-model';
 
@@ -89,7 +90,7 @@ export function PingPanel({ping,ready,tr}:Props){
       <line x1="12" y1="88" x2="308" y2="88" stroke="currentColor" opacity=".3"/><line x1="12" y1="14" x2="308" y2="14" stroke="currentColor" opacity=".2"/><text x="14" y="10" fill="currentColor" fontSize="8">{fmt(scale)} ms</text>
       {plot.map((p,i)=>{const prev=plot[i-1];return <g key={samples[i].sequence}>{p.y!==null&&prev&&prev.y!==null&&<line x1={prev.x} y1={prev.y} x2={p.x} y2={p.y} stroke="var(--accent)" strokeWidth="1.5"/>}{p.y!==null?<circle cx={p.x} cy={p.y} r="2" fill="var(--accent)"/>:<path d={`M ${p.x-2} 94 l4 4 m-4 0 l4 -4`} stroke="#db925f" fill="none"/>}</g>;})}
       </svg>
-      <div className="table-scroll"><table><thead><tr><th>#</th><th>{tr('Состояние','Status')}</th><th>RTT, ms</th></tr></thead><tbody>{[...samples].reverse().map(s=><tr key={s.sequence}><td>{s.sequence}</td><td>{labels[s.result.status]}</td><td>{fmt(s.result.rttMs)}</td></tr>)}</tbody></table></div>
+      <ResultTable tr={tr} label={tr('Последние ответы Ping','Recent ping replies')} scope="all" headers={['#',tr('Состояние','Status'),'RTT, ms']} rows={[...samples].reverse().map(s=>[s.sequence,labels[s.result.status]??s.result.status,s.result.rttMs===null?null:Number(s.result.rttMs.toFixed(2))])}/>
     </>}
   </section>;
 }
