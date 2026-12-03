@@ -287,7 +287,7 @@ async fn login(host: String, port: u16, username: String, password: Zeroizing<St
 #[derive(Default)]
 pub struct FtpState {
     session: tokio::sync::Mutex<Option<Control>>,
-    active: Mutex<Option<CancellationToken>>,
+    active: Mutex<Option<ActiveOperation>>,
     progress: transfer::Progress,
     shutdown: CancellationToken,
 }
@@ -301,9 +301,31 @@ impl FtpState {
         }
     }
 }
-struct Active<'a>(&'a Mutex<Option<CancellationToken>>);
+struct ActiveOperation {
+    id: uuid::Uuid,
+    token: CancellationToken,
+}
+fn operation_id(id: &str) -> Result<uuid::Uuid, ErrorDto> {
+    uuid::Uuid::parse_str(id).map_err(|_| ErrorDto::validation("Invalid FTP operation ID"))
+}
+fn cancel_operation(active: &Mutex<Option<ActiveOperation>>, id: uuid::Uuid) -> Result<bool, ErrorDto> {
+    let guard = active.lock().map_err(|_| fail("FTP cancellation state unavailable"))?;
+    if let Some(operation) = guard.as_ref().filter(|operation| operation.id == id) {
+        operation.token.cancel();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+struct Active<'a>(&'a Mutex<Option<ActiveOperation>>, uuid::Uuid);
 impl Drop for Active<'_> {
-    fn drop(&mut self){if let Ok(mut slot)=self.0.lock(){*slot=None;}}
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.0.lock() {
+            if slot.as_ref().is_some_and(|operation| operation.id == self.1) {
+                *slot = None;
+            }
+        }
+    }
 }
 
 async fn execute(slot: &mut Option<Control>, request: Request, progress: &transfer::Progress, token: &CancellationToken) -> Result<Reply,ErrorDto> {
@@ -357,19 +379,20 @@ async fn execute(slot: &mut Option<Control>, request: Request, progress: &transf
 }
 
 #[tauri::command]
-pub async fn ftp_action(request: Request,state:State<'_,FtpState>)->Result<Reply,ErrorDto>{
-    run_action(state,async {Ok(request)}).await
+pub async fn ftp_action(operation_id: String, request: Request,state:State<'_,FtpState>)->Result<Reply,ErrorDto>{
+    run_action(state,&operation_id,async {Ok(request)}).await
 }
 
-pub(crate) async fn run_action(state:State<'_,FtpState>,request:impl std::future::Future<Output=Result<Request,ErrorDto>>+Send)->Result<Reply,ErrorDto>{
+pub(crate) async fn run_action(state:State<'_,FtpState>,id:&str,request:impl std::future::Future<Output=Result<Request,ErrorDto>>+Send)->Result<Reply,ErrorDto>{
+    let id = operation_id(id)?;
     let mut session=state.session.try_lock().map_err(|_|ErrorDto{code:"conflict",message:"FTP operation already running",retryable:true})?;
     let token=state.shutdown.child_token();
     if token.is_cancelled(){return Err(ErrorDto{code:"cancelled",message:"Application is closing",retryable:false});}
     {
         let mut active=state.active.lock().map_err(|_|fail("FTP cancellation state unavailable"))?;
-        *active=Some(token.clone());
+        *active=Some(ActiveOperation { id, token: token.clone() });
     }
-    let _active=Active(&state.active);
+    let _active=Active(&state.active, id);
     // Own the control connection for this operation. Cancellation/drop cannot
     // accidentally return a partially consumed control channel to the session.
     let mut owned = session.take();
@@ -408,14 +431,43 @@ pub fn ftp_transfer_progress(state:State<'_,FtpState>)->Result<Option<transfer::
 }
 
 #[tauri::command]
-pub fn ftp_cancel(state:State<'_,FtpState>)->Result<(),ErrorDto>{
-    if let Some(token)=state.active.lock().map_err(|_|fail("FTP cancellation state unavailable"))?.as_ref(){token.cancel();}
-    Ok(())
+pub fn ftp_cancel(id: String,state:State<'_,FtpState>)->Result<bool,ErrorDto>{
+    cancel_operation(&state.active, operation_id(&id)?)
 }
 
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn cancellation_matches_only_the_current_operation() {
+        let state = FtpState::default();
+        let old = uuid::Uuid::new_v4();
+        let current = uuid::Uuid::new_v4();
+        let token = CancellationToken::new();
+        assert!(!cancel_operation(&state.active, current).unwrap());
+        *state.active.lock().unwrap() = Some(ActiveOperation { id: current, token: token.clone() });
+        assert!(!cancel_operation(&state.active, old).unwrap());
+        assert!(!token.is_cancelled());
+        drop(Active(&state.active, old));
+        assert!(cancel_operation(&state.active, current).unwrap());
+        assert!(token.is_cancelled());
+        drop(Active(&state.active, current));
+        assert!(!cancel_operation(&state.active, current).unwrap());
+        assert!(operation_id("not-a-uuid").is_err());
+    }
+    #[test]
+    fn ftp_wire_contract_rejects_wrong_field_names() {
+        let valid = serde_json::json!({
+            "action":"download", "path":"/sample.txt", "destination":"sample.txt",
+            "expectedDirectory":"/", "transferId":"fixture"
+        });
+        assert!(matches!(serde_json::from_value::<Request>(valid.clone()).unwrap(), Request::Download { .. }));
+        let mut wrong = valid;
+        wrong["expected_directory"] = wrong["expectedDirectory"].clone();
+        wrong.as_object_mut().unwrap().remove("expectedDirectory");
+        assert!(serde_json::from_value::<Request>(wrong).is_err());
+        assert!(serde_json::from_value::<Request>(serde_json::json!({"action":"list","unknown":true})).is_err());
+    }
     #[test]
     fn shutdown_cancels_current_and_future_ftp_tokens(){
         let state=FtpState::default();

@@ -61,7 +61,8 @@ export function FtpPanel({visible,ready,tr}:Props){
   const [query,setQuery]=useState('');
   const running=useRef(false);
   const cancelRequested=useRef(false);
-  const sentToBackend=useRef(false);
+  const activeOperation=useRef<string|null>(null);
+  const cancellingOperation=useRef<string|null>(null);
   const portValid=/^\d+$/.test(port)&&Number(port)>=1&&Number(port)<=65535;
   const blocked=pending||localPending||sitesPending||batchRunning;
   const remoteNavBlocked=blocked||queue.length>0;
@@ -222,7 +223,7 @@ export function FtpPanel({visible,ready,tr}:Props){
   }
   async function run(make:()=>Request|SavedRequest|Promise<Request|SavedRequest>,inBatch=false,preserveNotice=false):Promise<boolean>{
     if(!ready||running.current||sitesGate.current||localGate.current||(batchGate.current&&!inBatch))return false;
-    running.current=true;cancelRequested.current=false;sentToBackend.current=false;setPending(true);setError('');if(!preserveNotice)setNotice('');
+    running.current=true;cancelRequested.current=false;activeOperation.current=null;setPending(true);setError('');if(!preserveNotice)setNotice('');
     let sent=false;
     let activeId:string|null=null;
     lastTransferClean.current=false;
@@ -230,8 +231,11 @@ export function FtpPanel({visible,ready,tr}:Props){
       const request=await make();
       if(cancelRequested.current){setNotice(tr('Операция отменена до передачи данных.','Operation cancelled before transfer.'));return false;}
       if(request.action==='download'||request.action==='upload_local'){activeId=request.transferId;setTransferId(activeId);setProgress(null);setProgressError('');}
-      sent=true;sentToBackend.current=true;
-      const result=request.action==='connect_saved'?await invoke<Reply>('ftp_connect_saved',{id:request.id,authorized:request.authorized,cleartext:request.cleartext,password:request.password}):await invoke<Reply>('ftp_action',{request});
+      const operationId=crypto.randomUUID();
+      sent=true;activeOperation.current=operationId;
+      const result=await (request.action==='connect_saved'?invoke<Reply>('ftp_connect_saved',{operationId,id:request.id,authorized:request.authorized,cleartext:request.cleartext,password:request.password}):invoke<Reply>('ftp_action',{operationId,request})).finally(()=>{
+        if(activeOperation.current===operationId)activeOperation.current=null;
+      });
       setConnected(result.connected);
       if(request.action==='connect'||request.action==='connect_saved'||request.action==='list'||request.action==='cwd'||request.action==='mutate'){
         setListing(result);setPath('');setDestination('');setQuery('');setRemoteSelected(null);setMutation(null);
@@ -256,13 +260,28 @@ export function FtpPanel({visible,ready,tr}:Props){
       return false;
     }finally{
       if(activeId){try{const value=await invoke<TransferProgress|null>('ftp_transfer_progress');if(value?.id===activeId){setProgress(value);setProgressError('');lastTransferClean.current=value.state==='completed'&&!value.cleanupWarning;}}catch(e){setProgressError(errorText(e));}}
-      setPassword('');setPending(false);running.current=false;sentToBackend.current=false;
+      setPassword('');setPending(false);running.current=false;activeOperation.current=null;
     }
+  }
+  async function cancelActive(id:string){
+    if(cancellingOperation.current===id)return;
+    cancellingOperation.current=id;
+    try{
+      // Cancellation can arrive before Rust has registered the operation.
+      // Retry only while this exact request is outstanding; never cancel a successor.
+      while(activeOperation.current===id){
+        const acknowledged=await invoke<boolean>('ftp_cancel',{id});
+        if(acknowledged||activeOperation.current!==id)return;
+        await new Promise<void>(resolve=>setTimeout(resolve,250));
+      }
+    }catch(e){if(activeOperation.current===id)setError(errorText(e));}
+    finally{if(cancellingOperation.current===id)cancellingOperation.current=null;}
   }
   function cancel(){
     batchStop.current=true;
     cancelRequested.current=true;
-    if(sentToBackend.current)void invoke('ftp_cancel').catch(e=>setError(errorText(e)));
+    const id=activeOperation.current;
+    if(id)void cancelActive(id);
   }
   const localRows=(local?.rows??[]).filter(e=>e.name.toLowerCase().includes(localQuery.toLowerCase())).sort((a,b)=>Number(b.kind==='directory')-Number(a.kind==='directory')||a.name.localeCompare(b.name));
   const rows=listing?.entries.filter(e=>e.name.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>(a.kind==='directory'?0:1)-(b.kind==='directory'?0:1)||a.name.localeCompare(b.name))??[];

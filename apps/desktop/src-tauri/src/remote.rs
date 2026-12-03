@@ -909,6 +909,22 @@ mod tests {
     }
 
     #[test]
+    fn ssh_wire_contract_accepts_camel_case_and_rejects_unknown_fields() {
+        let request = serde_json::json!({
+            "endpoint":{"host":"192.0.2.1","port":22,"authorized":true},
+            "username":"tester","fingerprint":"fixture","verified":true,
+            "privateKey":{"data":"synthetic","passphrase":null}
+        });
+        let decoded: ConnectRequest = serde_json::from_value(request.clone()).unwrap();
+        assert!(decoded.private_key.is_some());
+        assert!(decoded.password.is_none());
+        let mut wrong = request;
+        wrong["private_key"] = wrong["privateKey"].clone();
+        wrong.as_object_mut().unwrap().remove("privateKey");
+        assert!(serde_json::from_value::<ConnectRequest>(wrong).is_err());
+    }
+
+    #[test]
     fn key_authentication_requires_one_method_and_bounded_private_key() {
         let fixture = "-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic fixture\n-----END OPENSSH PRIVATE KEY-----\n";
         let request = || PrivateKeyRequest {

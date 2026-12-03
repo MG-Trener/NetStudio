@@ -167,12 +167,12 @@ pub async fn ftp_profile_delete(id:String,app:State<'_,AppState>,state:State<'_,
     }).await
 }
 #[tauri::command]
-pub async fn ftp_connect_saved(id:String,authorized:bool,cleartext:bool,password:Option<String>,app:State<'_,AppState>,profiles:State<'_,FtpProfileState>,state:State<'_,FtpState>)->Result<Reply,ErrorDto>{
+pub async fn ftp_connect_saved(operation_id:String,id:String,authorized:bool,cleartext:bool,password:Option<String>,app:State<'_,AppState>,profiles:State<'_,FtpProfileState>,state:State<'_,FtpState>)->Result<Reply,ErrorDto>{
     let password=password.map(Zeroizing::new);
     if !authorized{return Err(ErrorDto::validation("Explicit FTP access authorization required"));}
     let profiles=profiles.inner().clone();
     let store=app.store.clone();
-    ftp::run_action(state,async move {
+    ftp::run_action(state,&operation_id,async move {
     let (p,secret)=serialized(profiles,store,move|store|{
         let p=profile(&store,&id)?;
         let mode=Mode::parse(&p.security_mode)?;
