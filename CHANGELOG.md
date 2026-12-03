@@ -2,6 +2,8 @@
 
 ## [0.2.0] — Unreleased
 
+- Added MOXAWIK-inspired replacement transaction model: original/per-attempt snapshots, exact readback, rollback intent and uncertainty block; native changes still disabled.
+
 - Personal Npcap integration with passive ARP and DHCPv4 OFFER/ACK evidence, mask and router display, without automatic capture or changes to network settings.
 - Hide standalone Pktmon, DNS Lookup and IP calculator; retain offline packet analysis and subnet arithmetic.
 - UI audit improvements for navigation, validation, task status, network tools and diagnostic reporting.

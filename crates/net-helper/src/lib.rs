@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 pub mod adapt_connectivity;
 pub mod adapt_preflight;
+pub mod adapt_replacement;
 pub mod adapt_watchdog;
 pub mod firewall_guard;
 pub mod firewall_journal;
