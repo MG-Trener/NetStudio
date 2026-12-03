@@ -10,34 +10,48 @@ export function usePing(ready:boolean){
   const [error,setError]=useState('');
   const busy=useRef(false);
   const mutation=useRef(0);
+  const changing=useRef(false);
+  const [refresh,setRefresh]=useState(0);
   useEffect(()=>{
     if(!ready)return;
     let disposed=false;
     invoke<boolean>('ping_available').then(value=>{if(!disposed)setAvailable(value);}).catch(e=>{if(!disposed)setError(errorText(e));});
-    const poll=async()=>{
-      if(busy.current)return;
-      busy.current=true;
-      const version=mutation.current;
-      try{const value=await invoke<PingSnapshot|null>('ping_get');if(!disposed&&version===mutation.current)setJob(value);}
-      catch(e){if(!disposed)setError(errorText(e));}
-      finally{busy.current=false;}
-    };
-    void poll();
-    const timer=window.setInterval(()=>void poll(),500);
-    return()=>{disposed=true;window.clearInterval(timer);};
+    return()=>{disposed=true;};
   },[ready]);
+  useEffect(()=>{
+    if(!ready)return;
+    let disposed=false,timer:number|undefined;
+    const schedule=(delay:number)=>{if(!disposed)timer=window.setTimeout(()=>void poll(),delay);};
+    async function poll(){
+      if(disposed)return;
+      if(busy.current||changing.current){schedule(100);return;}
+      busy.current=true;
+      const generation=mutation.current;
+      try{
+        const value=await invoke<PingSnapshot|null>('ping_get');
+        if(!disposed&&generation===mutation.current){
+          setJob(value);
+          if(pingActive(value))schedule(500);
+        }else if(!disposed)schedule(100);
+      }catch(e){if(!disposed){setError(errorText(e));schedule(2000);}}
+      finally{busy.current=false;}
+    }
+    void poll();
+    return()=>{disposed=true;if(timer!==undefined)window.clearTimeout(timer);};
+  },[ready,refresh]);
   async function start(request:PingRequest){
-    setPending(true);setError('');mutation.current++;
-    try{await invoke<string>('ping_start',{request});setJob(await invoke<PingSnapshot|null>('ping_get'));return true;}
+    if(!ready||changing.current||pingActive(job))return false;
+    changing.current=true;setPending(true);setError('');mutation.current++;
+    try{await invoke('ping_start',{request});setJob(await invoke<PingSnapshot|null>('ping_get'));return true;}
     catch(e){setError(errorText(e));return false;}
-    finally{mutation.current++;setPending(false);}
+    finally{mutation.current++;changing.current=false;setPending(false);setRefresh(v=>v+1);}
   }
   async function stop(){
-    if(!job)return;
-    mutation.current++;
+    if(!job||changing.current||!pingActive(job))return;
+    changing.current=true;mutation.current++;
     try{await invoke('ping_cancel',{id:job.id});setJob(await invoke<PingSnapshot|null>('ping_get'));}
     catch(e){setError(errorText(e));}
-    finally{mutation.current++;}
+    finally{mutation.current++;changing.current=false;setRefresh(v=>v+1);}
   }
   return {job,available,pending,error,start,stop};
 }
