@@ -28,7 +28,7 @@ fn validate(directory:&str,mutation:&Mutation)->Result<(),ErrorDto>{
         Mutation::Mkdir{name:n}=>name(n),
         Mutation::Rename{source,destination,confirmation}=>{
             name(source)?;name(destination)?;
-            if source.eq_ignore_ascii_case(destination)||confirmation!=full(directory,destination){
+            if source.eq_ignore_ascii_case(destination)||confirmation!=&full(directory,destination){
                 return Err(ErrorDto::validation("Enter exact new full path to confirm rename"));
             }
             Ok(())

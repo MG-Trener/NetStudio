@@ -302,7 +302,7 @@ fn pcapng(bytes: &[u8], result: &mut Capture) -> ParseResult<()> {
             };
         } else if section == 0 { return Err("Missing PCAPNG section"); }
         let length = order.u32(&b[4..]) as usize;
-        if length < 12 || length % 4 != 0 || length > b.len() { return Err("Invalid PCAPNG block length"); }
+        if length < 12 || !length.is_multiple_of(4) || length > b.len() { return Err("Invalid PCAPNG block length"); }
         if order.u32(&b[length-4..length]) as usize != length { return Err("PCAPNG block lengths differ"); }
         let body = &b[8..length-4];
         if shb {

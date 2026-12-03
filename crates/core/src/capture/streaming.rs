@@ -177,7 +177,7 @@ impl Reader {
             self.order
         };
         let length = order.u32(&b[4..]) as usize;
-        if length < 12 || length % 4 != 0 { return Err("Invalid PCAPNG block length"); }
+        if length < 12 || !length.is_multiple_of(4) { return Err("Invalid PCAPNG block length"); }
         if length > MAX_RECORD { return Err("Capture block exceeds 1 MiB"); }
         if b.len() < length { return Ok(0); }
         if order.u32(&b[length-4..length]) as usize != length {

@@ -128,11 +128,14 @@ impl Receipt {
         if actual.ValidLifetime == 0 || actual.PreferredLifetime == 0 {
             return Ok(Dad::Invalid);
         }
-        Ok(match actual.DadState {
-            IpDadStatePreferred => Dad::Preferred,
-            IpDadStateTentative => Dad::Tentative,
-            IpDadStateDuplicate => Dad::Duplicate,
-            _ => Dad::Invalid,
+        Ok(if actual.DadState == IpDadStatePreferred {
+            Dad::Preferred
+        } else if actual.DadState == IpDadStateTentative {
+            Dad::Tentative
+        } else if actual.DadState == IpDadStateDuplicate {
+            Dad::Duplicate
+        } else {
+            Dad::Invalid
         })
     }
 

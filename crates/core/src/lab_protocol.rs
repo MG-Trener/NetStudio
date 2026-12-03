@@ -128,8 +128,8 @@ fn hl7(event: &mut Event, bytes: &[u8], budget: &mut usize) {
         event.segments.push(segment);
     }
     if rows.next().is_some() { event.detail_limited = true; }
-    if event.message_type.is_none() || event.control_id.is_none() {
-        if event.state == "complete" { event.state = "missing_header_fields"; }
+    if (event.message_type.is_none() || event.control_id.is_none()) && event.state == "complete" {
+        event.state = "missing_header_fields";
     }
 }
 

@@ -312,7 +312,7 @@ impl LogState {
         if let Ok(mut g) = self.0.try_lock() {
             g.record(command, state, elapsed, err);
         } else {
-            let _ = self.1.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
+            let _ = self.1.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
         }
     }
 }
