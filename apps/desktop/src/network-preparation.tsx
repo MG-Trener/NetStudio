@@ -69,7 +69,16 @@ export function NetworkPreparation({plan,ready,tr}:Props){
         ] as const).map(([label,ok])=><div key={label}><small>{label}</small><strong>{review.baselineCheck.state==='unknown'?tr('Неизвестно','Unknown'):ok?tr('Совпадает','Matches'):tr('Отличается','Differs')}</strong></div>)}</div>
         <h3>{tr('Готовность временного IP','Temporary IP readiness')}</h3>
         <p>{review.trialEligible?tr('Предварительные условия плана выполнены. Это не разрешение на изменение сети.','Proposal prerequisites met. This is not authorization to change the network.'):tr('Предварительные условия не выполнены.','Proposal prerequisites not met.')}</p>
-        {review.trialBlockers.map(code=><p className="error" key={code}>{({proposal_not_current:tr('План устарел или содержит ограничения','Proposal expired or blocked'),trial_prefix_unsupported:tr('Временный режим рассчитан на /24–/30','Temporary mode requires /24–/30'),baseline_not_matched:tr('Исходный снимок не совпадает','Baseline mismatch')} as Record<string,string>)[code]??code}</p>)}
+        {review.trialBlockers.map(code=><p className="error" key={code}>{({proposal_not_current:tr('План устарел или содержит ограничения','Proposal expired or blocked'),trial_prefix_unsupported:tr('Временный режим рассчитан на /24–/30','Temporary mode requires /24–/30'),baseline_not_matched:tr('Исходный снимок не совпадает','Baseline mismatch'),
+          trial_scope:tr('Неверный диапазон временного адреса','Invalid temporary IP scope'),
+          trial_inventory:tr('Неполные или неоднозначные сетевые данные','Incomplete or ambiguous network data'),
+          trial_identity:tr('Не подтверждён уникальный GUID физического адаптера','Unique physical adapter GUID not verified'),
+          trial_link:tr('Сетевой адаптер не подключён','Adapter link is down'),
+          trial_dhcp:tr('DHCP не отключён или состояние неизвестно','DHCP not disabled or unknown'),
+          trial_uplink:tr('На адаптере есть маршрут по умолчанию','Adapter has default route'),
+          trial_overlap:tr('Новая подсеть пересекается с существующим адресом или маршрутом','New subnet overlaps existing address or route'),
+          trial_candidate_used:tr('IP уже присутствует в конфигурации, маршрутах, DNS или кэше соседей','IP already appears in configuration, routes, DNS or neighbor cache'),
+          trial_target_local:tr('Адрес цели принадлежит локальному компьютеру','Target belongs to local computer')} as Record<string,string>)[code]??code}</p>)}
         <p className="muted">{tr('Предусмотренный срок временного адреса: 90 секунд. Независимый watchdog не подключён.','Planned temporary address lifetime: 90 seconds. Independent watchdog is not connected.')}</p>
         <button disabled>{tr('Добавить временный IP — пока недоступно','Add temporary IP — unavailable')}</button>
       </div>}

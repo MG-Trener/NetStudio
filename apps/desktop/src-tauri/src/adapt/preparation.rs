@@ -235,6 +235,18 @@ fn review(saved: Preparation, current: &Inventory) -> Result<Review, ErrorDto> {
     if state != "prepared" { trial_blockers.push("proposal_not_current"); }
     if !(24..=30).contains(&saved.prefix) { trial_blockers.push("trial_prefix_unsupported"); }
     if baseline_check.state != "matches_baseline" { trial_blockers.push("baseline_not_matched"); }
+    // Same conservative policy is used by the isolated helper, which must
+    // obtain its own fresh snapshot before any future native lease operation.
+    if let Ok(guid) = saved.adapter_guid.trim_matches(['{','}']).parse::<uuid::Uuid>() {
+        let check = netstudio_platform::adapt::trial::check(
+            current, guid, saved.candidate, saved.target, saved.prefix,
+        );
+        for blocker in check.blockers {
+            if !trial_blockers.contains(&blocker) { trial_blockers.push(blocker); }
+        }
+    } else {
+        trial_blockers.push("trial_identity");
+    }
     let trial_eligible = trial_blockers.is_empty();
     Ok(Review {
         preparation: saved,

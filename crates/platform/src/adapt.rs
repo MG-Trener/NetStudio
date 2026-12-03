@@ -2,6 +2,8 @@
 use crate::diagnostics::ReadError;
 use serde::{Deserialize, Serialize};
 
+pub mod trial;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Adapter {
