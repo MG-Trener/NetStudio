@@ -120,6 +120,24 @@ fn ftp_profile_row(row: &rusqlite::Row<'_>) -> Result<FtpProfile> {
 pub struct Store {
     path: PathBuf,
 }
+// Internal TCP recovery records, not a user-facing history.
+const MAX_COMPLETED_SCAN_RECORDS: usize = 20;
+const MAX_SCAN_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
+
+fn prune_scan_records(connection: &Connection) -> Result<()> {
+    connection.execute(
+        "DELETE FROM jobs WHERE workspace_id=?1 AND type='tcp_scan'
+         AND state IN ('completed','cancelled','failed','interrupted')
+         AND id NOT IN (
+           SELECT id FROM jobs WHERE workspace_id=?1 AND type='tcp_scan'
+           AND state IN ('completed','cancelled','failed','interrupted')
+           ORDER BY updated_at DESC,rowid DESC LIMIT ?2
+         )",
+        params![LOCAL_WORKSPACE, MAX_COMPLETED_SCAN_RECORDS as i64],
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub fn initialize(path: &Path) -> Result<Self> {
         let store = Self { path: path.into() };
@@ -163,6 +181,7 @@ impl Store {
         }
         // Jobs do not restart after a crash. Preserve the persisted input snapshot.
         tx.execute("UPDATE jobs SET state='interrupted', updated_at=CURRENT_TIMESTAMP WHERE state IN ('running','cancelling')", [])?;
+        prune_scan_records(&tx)?;
         tx.commit()?;
         Ok(store)
     }
@@ -173,12 +192,18 @@ impl Store {
         Ok(c)
     }
     pub fn save_job(&self, id: &str, state: &str, snapshot: &str) -> Result<()> {
-        self.connection()?.execute(
+        if snapshot.len() > MAX_SCAN_SNAPSHOT_BYTES {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let mut connection = self.connection()?;
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute(
             "INSERT INTO jobs(id,workspace_id,type,state,snapshot_json) VALUES (?1,?2,'tcp_scan',?3,?4)
              ON CONFLICT(id) DO UPDATE SET state=excluded.state,snapshot_json=excluded.snapshot_json,updated_at=CURRENT_TIMESTAMP",
             params![id, LOCAL_WORKSPACE, state, snapshot],
         )?;
-        Ok(())
+        prune_scan_records(&tx)?;
+        tx.commit()
     }
     pub fn history(&self) -> Result<Vec<serde_json::Value>> {
         let c = self.connection()?;
@@ -533,6 +558,25 @@ mod tests {
         assert_eq!(store.settings().unwrap().locale, "ru");
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn scan_retention_preserves_active_records_and_caps_terminal_records() {
+        let dir = std::env::temp_dir().join(format!("netstudio-retention-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let store = Store::initialize(&dir.join("test.db")).unwrap();
+        store.save_job("active", "running", "{}").unwrap();
+        for i in 0..25 {
+            store.save_job(&format!("done-{i}"), "completed", "{}").unwrap();
+        }
+        let connection = store.connection().unwrap();
+        let count: i64 = connection.query_row("SELECT count(*) FROM jobs WHERE state='completed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, MAX_COMPLETED_SCAN_RECORDS as i64);
+        let active: i64 = connection.query_row("SELECT count(*) FROM jobs WHERE id='active'", [], |r| r.get(0)).unwrap();
+        assert_eq!(active, 1);
+        assert!(store.save_job("too-big", "completed", &"x".repeat(MAX_SCAN_SNAPSHOT_BYTES + 1)).is_err());
+        drop(connection);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn migration_and_recovery() {
         let dir = std::env::temp_dir().join(format!("netstudio-test-{}", uuid::Uuid::new_v4()));
