@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use netstudio_core::{capture::{parse, Capture, MAX_CAPTURE_BYTES}, ErrorDto};
 use tauri::State;
-use std::sync::{Arc, Mutex};
+use std::{sync::{Arc, Mutex, Weak}, time::{Duration, Instant}};
 
 #[path = "capture_cache.rs"]
 mod cache;
@@ -9,17 +9,50 @@ use cache::{CaptureCache, Summary};
 
 use netstudio_core::capture::streaming::{Reader, MAX_CHUNK};
 
+const IMPORT_IDLE_LIMIT: Duration = Duration::from_secs(120);
+type ImportSlot = Mutex<Option<Import>>;
+
 struct Import {
     id: String,
+    last_activity: Instant,
     reader: Reader,
     permit: tokio::sync::OwnedSemaphorePermit,
 }
 
-pub struct CaptureState(Arc<tokio::sync::Semaphore>, CaptureCache, Mutex<Option<Import>>);
+pub struct CaptureState(Arc<tokio::sync::Semaphore>, CaptureCache, Arc<ImportSlot>);
 
 impl Default for CaptureState {
     fn default() -> Self {
-        Self(Arc::new(tokio::sync::Semaphore::new(1)), Mutex::new(None), Mutex::new(None))
+        Self(Arc::new(tokio::sync::Semaphore::new(1)), Mutex::new(None), Arc::new(Mutex::new(None)))
+    }
+}
+
+impl CaptureState {
+    pub fn stop_on_exit(&self) {
+        if let Ok(mut slot) = self.2.try_lock() {
+            drop(slot.take());
+        }
+        if let Ok(mut cache) = self.1.try_lock() {
+            drop(cache.take());
+        }
+    }
+}
+
+// The timer owns only a weak reference; an abandoned import cannot keep the
+// application state alive. Never expire a replacement import with another ID.
+async fn expire_import(slot: Weak<ImportSlot>, id: String) {
+    let mut delay = IMPORT_IDLE_LIMIT;
+    loop {
+        tokio::time::sleep(delay).await;
+        let Some(slot) = slot.upgrade() else { return; };
+        let Ok(mut guard) = slot.lock() else { return; };
+        let Some(import) = guard.as_ref().filter(|i| i.id == id) else { return; };
+        delay = IMPORT_IDLE_LIMIT.saturating_sub(import.last_activity.elapsed());
+        if delay.is_zero() {
+            drop(guard.take());
+            return;
+        }
+        // Both the lock and strong Arc are dropped before the next await.
     }
 }
 
@@ -44,7 +77,9 @@ pub fn capture_import_begin(size: usize, state: State<'_, CaptureState>) -> Resu
     let permit = state.0.clone().try_acquire_owned().map_err(|_| import_conflict())?;
     cache::clear(&state.1)?;
     let id = uuid::Uuid::new_v4().to_string();
-    *slot = Some(Import { id: id.clone(), reader, permit });
+    *slot = Some(Import { id: id.clone(), last_activity: Instant::now(), reader, permit });
+    drop(slot);
+    tauri::async_runtime::spawn(expire_import(Arc::downgrade(&state.2), id.clone()));
     Ok(id)
 }
 
@@ -62,6 +97,7 @@ pub fn capture_import_append(id: String, offset: usize, data: String, state: Sta
         let bytes = STANDARD.decode(data).map_err(|_| ErrorDto::validation("Invalid capture encoding"))?;
         let import = slot.as_mut().ok_or_else(import_conflict)?;
         import.reader.feed(offset, &bytes).map_err(ErrorDto::validation)?;
+        import.last_activity = Instant::now();
         Ok(ImportProgress {
             id: import.id.clone(),
             received: import.reader.received(),
