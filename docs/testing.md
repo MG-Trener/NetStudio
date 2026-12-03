@@ -273,3 +273,5 @@ ESLint and Rust desktop compilation now pass; desktop tests 70/71 (FTP unit vari
 ## Control candidate attempt 3 — run 47057136131
 
 Observed: dependency resolution, IPC, ESLint, TypeScript, frontend tests, all workspace Rust tests (183 passed, 3 ignored), native-lab check, Windows EXE compilation and lock integrity succeeded. Rustfmt failed on committed sources but formatted working tree passed; 47 Rust files recovered from bounded base64 job output and applied in separate commit 5494f10. Remaining three Clippy errors: two FTP commands with 8 parameters and speed size modulo. Replaced FTP command parameters with strict request DTOs and updated frontend calls; changed modulo to is_multiple_of. Recheck on next candidate. Native runtime and installer remain unverified; no release artifact from unreviewed candidate locks. No main merge or live changes.
+
+Pinned Rust 1.100.1 and Node 22.23.5 from successful candidate compilation in run 47057136131. Next candidate will emit resolved lock contents and hashes for review; lockfiles still not committed. Pins alone do not constitute dependency/security review.
