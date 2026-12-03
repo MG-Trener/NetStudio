@@ -9,10 +9,15 @@ describe('file operation plans',()=>{
     expect(makeMutation('mkdir','C:\\',null,'local')?.destination).toBe('C:\\new-directory');
     expect(makeMutation('delete','C:\\Temp',{name:'a.txt',kind:'file',size:3,modified:100},'local')?.source).toBe('C:\\Temp\\a.txt');
   });
-  it('distinguishes remote copy sources',()=>{
+  it('rejects conflicting remote destinations',()=>{
     const p:TransferPlan={direction:'remote_copy',localPath:'',remotePath:'/tmp/b',remoteSource:'/tmp/a'};
     expect(enqueue([p],p)).toBeNull();
-    expect(enqueue([p],{...p,remoteSource:'/tmp/c'})?.length).toBe(2);
+    expect(enqueue([p],{...p,remoteSource:'/tmp/c'})).toBeNull();
+    expect(enqueue([p],{...p,remoteSource:'/tmp/c',remotePath:'/tmp/d'})).toHaveLength(2);
+  });
+  it('rejects Windows destination collisions regardless of source',()=>{
+    const plan:TransferPlan={direction:'download',localPath:'C:\\Lab\\A.txt',remotePath:'/first'};
+    expect(enqueue([plan],{...plan,localPath:'c:/lab/a.txt',remotePath:'/second'})).toBeNull();
   });
   it('refuses symlinks and missing metadata',()=>{
     expect(makeMutation('delete','/tmp',{name:'a',kind:'symlink',size:0,modified:1})).toBeNull();
