@@ -14,6 +14,8 @@ use tauri::State;
 use tokio_util::sync::CancellationToken;
 
 const MAX_HOSTS: usize = 254;
+const PARALLELISM: usize = 4;
+const REVALIDATE_EVERY: usize = 32;
 const BUDGET: Duration = Duration::from_secs(120);
 
 #[derive(Deserialize)]
@@ -229,6 +231,54 @@ fn observed(snapshot: &Inventory, req: &Request, ip: Ipv4Addr) -> Option<Observa
         })
 }
 
+fn same_scope(snapshot: &Inventory, request: &Request, adapter_guid: &str) -> bool {
+    snapshot.adapters.iter().any(|adapter| {
+        adapter.index == request.index && adapter.guid == adapter_guid && !adapter_guid.is_empty()
+    }) && targets(snapshot, request).is_ok()
+}
+
+async fn probe_address(
+    source: Ipv4Addr,
+    ip: Ipv4Addr,
+    cached: Option<Observation>,
+    cancel: CancellationToken,
+    started: Instant,
+) -> Result<Option<Observation>, ()> {
+    if cancel.is_cancelled() || started.elapsed() >= BUDGET {
+        return Ok(None);
+    }
+    if let Some(row) = cached {
+        return Ok(Some(row));
+    }
+    // A synchronous OS call cannot be interrupted safely. Always await it.
+    let result = tokio::task::spawn_blocking(move || arp_observe(source, ip))
+        .await
+        .map_err(|_| ())?;
+    let mut row = Observation {
+        ip: ip.to_string(),
+        state: if result.mac.is_some() {
+            "mac_observed"
+        } else {
+            "not_confirmed"
+        },
+        mac: result.mac,
+        os_code: Some(result.code),
+        ping: None,
+    };
+    if row.state == "not_confirmed" && !cancel.is_cancelled() && started.elapsed() < BUDGET {
+        // ICMP uses OS routing; it is not bound to this source address.
+        row.ping = ping::probe(IpAddr::V4(ip), 1000, &cancel).await;
+        if row
+            .ping
+            .as_ref()
+            .is_some_and(|p| p.status == ping::PingStatus::Reply)
+        {
+            row.state = "ping_reply";
+        }
+    }
+    Ok(Some(row))
+}
+
 #[tauri::command]
 pub fn discovery_get(state: State<'_, DiscoveryState>) -> Result<Option<Snapshot>, ErrorDto> {
     let guard = state
@@ -259,6 +309,13 @@ pub async fn discovery_start(
 ) -> Result<String, ErrorDto> {
     let snapshot = read().await?;
     let ips = targets(&snapshot, &request)?;
+    let adapter_guid = snapshot
+        .adapters
+        .iter()
+        .find(|a| a.index == request.index)
+        .filter(|a| !a.guid.is_empty())
+        .map(|a| a.guid.clone())
+        .ok_or_else(|| ErrorDto::validation("Adapter identity unavailable"))?;
     let state = state.inner().clone();
     let id = uuid::Uuid::new_v4().to_string();
     let cancel = CancellationToken::new();
@@ -291,7 +348,9 @@ pub async fn discovery_start(
     tauri::async_runtime::spawn(async move {
         let start = Instant::now();
         let mut terminal = "completed";
-        for ip in ips {
+        let mut current = snapshot;
+        let mut examined = 0usize;
+        'batches: for (batch_index, batch) in ips.chunks(REVALIDATE_EVERY).enumerate() {
             if cancel.is_cancelled() {
                 terminal = "cancelled";
                 break;
@@ -300,62 +359,72 @@ pub async fn discovery_start(
                 terminal = "limited";
                 break;
             }
-            // Re-read at batch boundaries in a future revision; this snapshot
-            // is only preflight evidence, not an OS routing lock.
-            let cached = observed(&snapshot, &request, ip);
-            let mut row = if cached.as_ref().is_some_and(|r| {
-                matches!(
-                    r.state,
-                    "local_address" | "reserved_known" | "cached_neighbor"
-                )
-            }) {
-                cached.expect("checked")
-            } else {
-                let source = request.source;
-                // Native SendARP is synchronous and not cancellable mid-call.
-                // Wait for it to finish, never leave detached probes running.
-                match tokio::task::spawn_blocking(move || arp_observe(source, ip)).await {
-                    Ok(result) => Observation {
-                        ip: ip.to_string(),
-                        state: if result.mac.is_some() {
-                            "mac_observed"
-                        } else {
-                            "not_confirmed"
-                        },
-                        mac: result.mac,
-                        os_code: Some(result.code),
-                        ping: None,
-                    },
-                    Err(_) => {
-                        terminal = "failed";
+            if batch_index > 0 {
+                match read().await {
+                    Ok(fresh) if same_scope(&fresh, &request, &adapter_guid) => current = fresh,
+                    _ => {
+                        terminal = "scope_changed";
                         break;
                     }
                 }
-            };
-            // Only unresolved ARP targets need additional ICMP evidence. A reply
-            // indicates reachability, not necessarily the same L2 device. The
-            // existing ping adapter uses OS routing (not a source-bound socket).
-            if row.state == "not_confirmed"
-                && !cancel.is_cancelled()
-                && start.elapsed() < BUDGET
-            {
-                row.ping = ping::probe(IpAddr::V4(ip), 1000, &cancel).await;
-                if row
-                    .ping
-                    .as_ref()
-                    .is_some_and(|p| p.status == ping::PingStatus::Reply)
-                {
-                    row.state = "ping_reply";
+            }
+            for group in batch.chunks(PARALLELISM) {
+                if cancel.is_cancelled() {
+                    terminal = "cancelled";
+                    break 'batches;
+                }
+                if start.elapsed() >= BUDGET {
+                    terminal = "limited";
+                    break 'batches;
+                }
+                let mut tasks = tokio::task::JoinSet::new();
+                for &ip in group {
+                    let cached = observed(&current, &request, ip);
+                    tasks.spawn(probe_address(request.source, ip, cached, cancel.clone(), start));
+                }
+                // Drain every worker, even on cancellation or failure. Dropping a
+                // blocking SendARP join handle would not stop the native call.
+                while let Some(result) = tasks.join_next().await {
+                    match result {
+                        Ok(Ok(Some(row))) => {
+                            examined += 1;
+                            state.update(&task_id, |s| s.rows.push(row));
+                        }
+                        Ok(Ok(None)) => {}
+                        _ => terminal = "failed",
+                    }
+                }
+                if terminal == "failed" {
+                    break 'batches;
+                }
+                if cancel.is_cancelled() {
+                    terminal = "cancelled";
+                    break 'batches;
+                }
+                if start.elapsed() >= BUDGET && examined < ips.len() {
+                    terminal = "limited";
+                    break 'batches;
+                }
+                if examined < ips.len() {
+                    tokio::select! {
+                        _ = cancel.cancelled() => {
+                            terminal = "cancelled";
+                            break 'batches;
+                        }
+                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                    }
                 }
             }
-            state.update(&task_id, |s| s.rows.push(row));
-            tokio::select! {_=cancel.cancelled()=>{terminal="cancelled";break;},_=tokio::time::sleep(Duration::from_millis(250))=>{}}
+        }
+        if terminal == "completed" && examined != ips.len() {
+            terminal = "limited";
         }
         state.update(&task_id, |s| {
             s.state = terminal;
             s.message = match terminal {
                 "limited" => Some("Time budget reached; results are partial"),
                 "failed" => Some("Native discovery worker failed"),
+                "scope_changed" => Some("Network scope changed or inventory unavailable; results are partial"),
                 _ => None,
             };
         });
@@ -417,6 +486,21 @@ mod tests {
         r.cidr = "192.168.1.0/24".into();
         r.authorized = false;
         assert!(targets(&s, &r).is_err());
+    }
+    #[test]
+    fn scope_recheck_requires_same_adapter_and_current_route() {
+        let mut s = fixture();
+        let r = request();
+        assert!(same_scope(&s, &r, "fixture-guid"));
+        assert!(!same_scope(&s, &r, ""));
+        s.adapters[0].guid = "replacement".into();
+        assert!(!same_scope(&s, &r, "fixture-guid"));
+        s.adapters[0].guid = "fixture-guid".into();
+        s.truncated = true;
+        assert!(!same_scope(&s, &r, "fixture-guid"));
+        s.truncated = false;
+        s.routes.clear();
+        assert!(!same_scope(&s, &r, "fixture-guid"));
     }
     #[test]
     fn ambiguous_routes_and_invalid_candidate_refused() {
