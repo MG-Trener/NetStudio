@@ -1,0 +1,43 @@
+import {useState,useRef,useEffect} from 'react';
+import {sortedRows,tableTsv,type Cell,type Sort} from './result-table-model';
+type Tr=(ru:string,en:string)=>string;
+
+export function CopyTextButton({text,tr,label,disabled=false}:{text:string;tr:Tr;label?:string;disabled?:boolean}){
+  const [status,setStatus]=useState<'idle'|'working'|'done'|'error'>('idle');
+  const sequence=useRef(0);
+  useEffect(()=>{sequence.current++;setStatus('idle');return()=>{sequence.current++;};},[text]);
+  async function copy(){
+    if(!text||status==='working'||disabled)return;
+    const id=++sequence.current;setStatus('working');
+    try{await navigator.clipboard.writeText(text);if(id===sequence.current)setStatus('done');}
+    catch{if(id===sequence.current)setStatus('error');}
+  }
+  return <span className="copy-control"><button type="button" disabled={disabled||!text||status==='working'} title={tr('Копировать только показанные данные в локальный буфер обмена','Copy displayed data to local clipboard')} onClick={()=>void copy()}>{label??tr('Копировать','Copy')}</button><span role="status" className={status==='error'?'copy-failure':'muted'}>{status==='done'?tr('Скопировано','Copied'):status==='error'?tr('Буфер обмена недоступен','Clipboard unavailable'):''}</span></span>;
+}
+export function Pager({page,count,onChange,tr,busy=false}:{page:number;count:number;onChange:(n:number)=>void;tr:Tr;busy?:boolean}){
+  return <nav className="result-pager" aria-label={tr('Страницы результатов','Result pages')}>
+    <button type="button" title={tr('Первая страница','First page')} aria-label={tr('Первая страница','First page')} disabled={busy||page<=0} onClick={()=>onChange(0)}>«</button>
+    <button type="button" title={tr('Предыдущая страница','Previous page')} aria-label={tr('Предыдущая страница','Previous page')} disabled={busy||page<=0} onClick={()=>onChange(page-1)}>‹</button>
+    <span aria-live="polite">{page+1} / {Math.max(1,count)}</span>
+    <button type="button" title={tr('Следующая страница','Next page')} aria-label={tr('Следующая страница','Next page')} disabled={busy||page+1>=count} onClick={()=>onChange(page+1)}>›</button>
+    <button type="button" title={tr('Последняя страница','Last page')} aria-label={tr('Последняя страница','Last page')} disabled={busy||page+1>=count} onClick={()=>onChange(count-1)}>»</button>
+  </nav>;
+}
+export function TaskProgress({value,total,tr,label}:{value:number;total:number|null;tr:Tr;label:string}){
+  const known=total!==null&&Number.isFinite(total)&&total>0;
+  const done=Number.isFinite(value)?Math.max(0,value):0;
+  return <div className="task-progress"><progress aria-label={label} max={known?total!:1} value={known?Math.min(done,total!):undefined}/><span className="muted">{known?Math.floor(Math.min(done,total!)*100/total!)+'%':tr('Объём неизвестен','Total unknown')}</span></div>;
+}
+export function ResultTable({headers,rows,tr,label,scope='page',sortable=true}:{headers:readonly string[];rows:readonly (readonly Cell[])[];tr:Tr;label:string;scope?:'page'|'all';sortable?:boolean}){
+  const [sort,setSort]=useState<Sort|null>(null);
+  const displayed=sortedRows(rows,sort);
+  function toggle(column:number){
+    setSort(old=>old?.column!==column?{column,direction:'asc'}:old.direction==='asc'?{column,direction:'desc'}:null);
+  }
+  return <div className="result-table">
+    <div className="result-tools"><CopyTextButton text={rows.length?tableTsv(headers,displayed.map(r=>r.cells)):''} tr={tr} label={scope==='page'?tr('Копировать страницу','Copy page'):tr('Копировать таблицу','Copy table')}/>{sortable&&<span className="muted">{scope==='page'?tr('Сортировка текущей страницы','Sort current page'):tr('Сортировка таблицы','Sort table')}</span>}</div>
+    <div className="table-scroll"><table aria-label={label}><thead><tr>{headers.map((h,i)=><th key={i} aria-sort={sort?.column===i?(sort.direction==='asc'?'ascending':'descending'):'none'}>{sortable?<button type="button" className="sort-heading" title={tr('Сортировать по столбцу','Sort by column')+': '+h} onClick={()=>toggle(i)}>{h}{sort?.column===i?(sort.direction==='asc'?' ↑':' ↓'):''}</button>:h}</th>)}</tr></thead>
+    <tbody>{displayed.map(({cells,index})=><tr key={index}>{cells.map((cell,i)=><td key={i}>{cell===null||cell===''?'—':cell}</td>)}</tr>)}</tbody></table>
+    {!rows.length&&<p className="muted">{tr('Нет строк','No rows')}</p>}</div>
+  </div>;
+}
