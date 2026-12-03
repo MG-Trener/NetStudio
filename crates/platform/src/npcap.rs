@@ -1,9 +1,12 @@
-//! Passive ARP observation on a single explicitly selected Ethernet adapter.
+//! Passive ARP and DHCP observation on a single explicitly selected Ethernet adapter.
 //! No packet transmission, promiscuous mode, payload persistence or DLL bundling.
 use serde::Serialize;
 use std::net::Ipv4Addr;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+mod dhcp;
+pub use dhcp::DhcpEvidence;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +18,7 @@ pub struct Observation {
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub observations: Vec<Observation>,
+    pub dhcp: Vec<DhcpEvidence>,
     pub frames: usize,
     pub state: &'static str,
 }
@@ -145,9 +149,9 @@ mod windows {
         let next = symbol!(library, "pcap_next_ex", unsafe extern "C" fn(Handle, *mut *mut Header, *mut *const u8) -> c_int);
         let name = CString::new(format!(r"\Device\NPF_{}", guid.braced())).map_err(|_| "adapter_invalid")?;
         let mut error = [0 as c_char; 256];
-        // SAFETY: fixed canonical adapter GUID, 64-byte snaplen, no
+        // SAFETY: fixed canonical adapter GUID, 2048-byte snaplen, no
         // promiscuous mode, bounded read timeout, standard error buffer.
-        let handle = unsafe { open(name.as_ptr(), 64, 0, 100, error.as_mut_ptr()) };
+        let handle = unsafe { open(name.as_ptr(), 2048, 0, 100, error.as_mut_ptr()) };
         if handle.is_null() {
             return Err("open_failed");
         }
@@ -156,7 +160,7 @@ mod windows {
             return Err("unsupported_link");
         }
         let mut program = BpfProgram { len: 0, instructions: ptr::null_mut() };
-        if unsafe { compile(capture.0, &mut program, c"arp or (vlan and arp)".as_ptr(), 1, u32::MAX) } != 0 {
+        if unsafe { compile(capture.0, &mut program, c"(arp or (ip and udp and src port 67 and dst port 68)) or (vlan and (arp or (ip and udp and src port 67 and dst port 68)))".as_ptr(), 1, u32::MAX) } != 0 {
             return Err("filter_failed");
         }
         let applied = unsafe { setfilter(capture.0, &mut program) };
@@ -166,8 +170,9 @@ mod windows {
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut observations = Vec::new();
+        let mut dhcp = Vec::new();
         let mut frames = 0;
-        while Instant::now() < deadline && frames < 20_000 && observations.len() < 256 && !cancel.is_cancelled() {
+        while Instant::now() < deadline && frames < 20_000 && observations.len() < 256 && dhcp.len() < 64 && !cancel.is_cancelled() {
             let mut header = ptr::null_mut();
             let mut data = ptr::null();
             // SAFETY: output pointers valid for call; returned packet is
@@ -177,17 +182,19 @@ mod windows {
                 1 if !header.is_null() && !data.is_null() => {
                     frames += 1;
                     let len = unsafe { (*header).captured } as usize;
-                    if !(14..=64).contains(&len) { continue; }
+                    if !(14..=2048).contains(&len) { continue; }
                     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
                     if let Some(row) = arp_sender(bytes) {
                         if !observations.contains(&row) { observations.push(row); }
+                    } else if let Some(row) = dhcp::parse(bytes) {
+                        if !dhcp.contains(&row) { dhcp.push(row); }
                     }
                 }
                 _ => return Err("read_failed"),
             }
         }
-        let state = if cancel.is_cancelled() { "cancelled" } else if frames >= 20_000 || observations.len() >= 256 { "limited" } else { "completed" };
-        Ok(Report { observations, frames, state })
+        let state = if cancel.is_cancelled() { "cancelled" } else if frames >= 20_000 || observations.len() >= 256 || dhcp.len() >= 64 { "limited" } else { "completed" };
+        Ok(Report { observations, dhcp, frames, state })
     }
 }
 pub fn status() -> &'static str {

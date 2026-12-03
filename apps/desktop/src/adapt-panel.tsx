@@ -5,7 +5,7 @@ import {DiscoveryPanel} from './discovery-panel';
 import {NetworkPreparation} from './network-preparation';
 import {NpcapPanel} from './npcap-panel';
 
-type Adapter={index:number;name:string;description:string;status:string;mac:string;physical:boolean;dhcp:string|null;dns:string[]};
+type Adapter={index:number;guid:string;name:string;description:string;status:string;mac:string;physical:boolean;dhcp:string|null;dns:string[]};
 type Address={index:number;ip:string;prefix:number;state:string};
 type Neighbor={index:number;ip:string;mac:string;state:string};
 type Route={index:number;destination:string;gateway:string;metric:number};
@@ -23,6 +23,7 @@ export function AdaptPanel({ready,tr}:Props){
   const [plan,setPlan]=useState<Plan|null>(null);
   const [planTime,setPlanTime]=useState('');
   const [pending,setPending]=useState(false);
+  const [npcapBusy,setNpcapBusy]=useState(false);
   const [error,setError]=useState('');
   const [filter,setFilter]=useState('');
   const [page,setPage]=useState(0);
@@ -37,7 +38,7 @@ export function AdaptPanel({ready,tr}:Props){
   const options=physicalOnly?physical:snapshot?.adapters??[];
   function clearPlan(){setPlan(null);setError('');}
   async function run(fn:()=>Promise<void>){
-    if(gate.current)return;
+    if(gate.current||npcapBusy)return;
     gate.current=true;setPending(true);setError('');
     try{await fn();}catch(e){setError(errorText(e));}finally{gate.current=false;setPending(false);}
   }
@@ -50,7 +51,7 @@ export function AdaptPanel({ready,tr}:Props){
     });
   }
   async function calculate(){
-    if(snapshot?.truncated||index===null||!adapter?.physical||!target.trim()||!prefix)return;
+    if(npcapBusy||snapshot?.truncated||index===null||!adapter?.physical||!target.trim()||!prefix)return;
     clearPlan();
     await run(async()=>{
       const value=await invoke<Plan>('adapt_plan',{request:{index,target:target.trim(),prefix:Number(prefix)}});
@@ -69,10 +70,10 @@ export function AdaptPanel({ready,tr}:Props){
   return <section className="panel adapt-panel">
     <h2>{tr('Адаптация сети','Network adaptation')}</h2>
     <p className="muted">{tr('Читает конфигурацию Windows и кэш соседей. Активная проверка запускается кнопкой на выбранном адаптере. ARP помогает обнаруживать устройства, которые не отвечают на Ping. Не изменяет адаптер, DHCP, шлюз, DNS или маршруты.','Reads Windows configuration and neighbor cache. Active discovery starts on the selected adapter by button. ARP may find devices that do not answer Ping. No adapter, DHCP, gateway, DNS or route changes.')}</p>
-    <div className="actions"><button className="primary" disabled={!ready||pending} onClick={()=>void refresh()}>{tr('Получить конфигурацию','Read configuration')}</button><label className="check"><input type="checkbox" checked={physicalOnly} disabled={pending} onChange={e=>{setPhysicalOnly(e.target.checked);if(e.target.checked&&adapter&&!adapter.physical)setIndex(null);clearPlan();}}/>{tr('Только физические адаптеры','Physical adapters only')}</label>{timestamp&&<span className="muted">{timestamp}</span>}</div>
+    <div className="actions"><button className="primary" disabled={!ready||pending||npcapBusy} onClick={()=>void refresh()}>{tr('Получить конфигурацию','Read configuration')}</button><label className="check"><input type="checkbox" checked={physicalOnly} disabled={pending||npcapBusy} onChange={e=>{setPhysicalOnly(e.target.checked);if(e.target.checked&&adapter&&!adapter.physical)setIndex(null);clearPlan();}}/>{tr('Только физические адаптеры','Physical adapters only')}</label>{timestamp&&<span className="muted">{timestamp}</span>}</div>
     {snapshot?.truncated&&<p className="error">{tr('Часть сведений недоступна или достигнут лимит. Подбор и активная ARP-проверка заблокированы до полного снимка.','Some inventory categories are unavailable or capped. Address planning and active ARP require a complete snapshot.')}</p>}
     {snapshot&&<div className="adapt-section">
-      <label>{tr('Сетевой адаптер','Network adapter')}<select value={index??''} disabled={pending} onChange={e=>{setIndex(e.target.value?Number(e.target.value):null);setPage(0);setFilter('');clearPlan();}}><option value="">{tr('Выберите адаптер','Select adapter')}</option>{options.map(a=><option key={a.index} value={a.index}>{a.name} · {a.status} · #{a.index}</option>)}</select></label>
+      <label>{tr('Сетевой адаптер','Network adapter')}<select value={index??''} disabled={pending||npcapBusy} onChange={e=>{setIndex(e.target.value?Number(e.target.value):null);setPage(0);setFilter('');clearPlan();}}><option value="">{tr('Выберите адаптер','Select adapter')}</option>{options.map(a=><option key={a.index} value={a.index}>{a.name} · {a.status} · #{a.index}</option>)}</select></label>
       {!options.length&&<p className="muted">{tr('Нет доступных адаптеров в этой выборке.','No adapters in this selection.')}</p>}
       {adapter&&<>
         <div className="adapt-facts"><div><small>{tr('Описание','Description')}</small><strong>{adapter.description||'—'}</strong></div><div><small>MAC</small><strong>{adapter.mac||'—'}</strong></div><div><small>{tr('Состояние','State')}</small><strong>{adapter.status}</strong></div><div><small>DHCP IPv4</small><strong>{adapter.dhcp??tr('Неизвестно','Unknown')}</strong></div><div><small>DNS</small><strong>{adapter.dns.join(', ')||'—'}</strong></div><div><small>{tr('Тип','Type')}</small><strong>{adapter.physical?tr('Физический','Physical'):tr('Другой / виртуальный','Other / virtual')}</strong></div></div>
@@ -83,16 +84,16 @@ export function AdaptPanel({ready,tr}:Props){
         <h3>{tr('Наблюдаемые соседи ARP / NDP','Observed ARP / NDP neighbors')}</h3>
         <p className="muted">{tr('Источник: кэш Windows. Наличие записи не подтверждает доступность сейчас, отсутствие записи не подтверждает свободный IP. Маска сети по одному MAC или IP не определяется.','Source: Windows neighbor cache. Entries do not prove current reachability; absence does not prove a free IP. A single MAC or IP does not reveal subnet mask.')}</p>
         <input value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}} placeholder={tr('Фильтр IP, MAC, состояния','Filter IP, MAC, state')} aria-label={tr('Фильтр соседей','Neighbor filter')}/>
-        <div className="table-scroll adapt-table"><table><thead><tr><th>IP</th><th>MAC</th><th>{tr('Состояние','State')}</th><th/></tr></thead><tbody>{neighbors.slice(shownPage*100,(shownPage+1)*100).map((n,i)=><tr key={i}><td className="mono">{n.ip}</td><td className="mono">{n.mac||'—'}</td><td>{n.state}</td><td>{!n.ip.includes(':')&&adapter.physical&&<button disabled={pending} onClick={()=>{setTarget(n.ip);setPrefix('');clearPlan();}}>{tr('Выбрать цель','Select target')}</button>}</td></tr>)}</tbody></table></div>
+        <div className="table-scroll adapt-table"><table><thead><tr><th>IP</th><th>MAC</th><th>{tr('Состояние','State')}</th><th/></tr></thead><tbody>{neighbors.slice(shownPage*100,(shownPage+1)*100).map((n,i)=><tr key={i}><td className="mono">{n.ip}</td><td className="mono">{n.mac||'—'}</td><td>{n.state}</td><td>{!n.ip.includes(':')&&adapter.physical&&<button disabled={pending||npcapBusy} onClick={()=>{setTarget(n.ip);setPrefix('');clearPlan();}}>{tr('Выбрать цель','Select target')}</button>}</td></tr>)}</tbody></table></div>
         <div className="actions"><button disabled={shownPage===0} onClick={()=>setPage(shownPage-1)}>←</button><span>{shownPage+1} / {lastPage+1} · {neighbors.length}</span><button disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>→</button></div>
       </>}
     </div>}
-    <NpcapPanel key={index??'none'} ready={ready&&!pending&&!snapshot?.truncated} index={adapter?.physical?index:null} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
-    <DiscoveryPanel index={adapter?.physical?index:null} sources={adapter?.physical?addresses.filter(a=>!a.ip.includes(':')&&a.state.toLowerCase()==='preferred').map(a=>({ip:a.ip,prefix:a.prefix})):[]} candidateOptions={plan?.candidates??[]} ready={ready&&!pending&&!snapshot?.truncated} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
+    <NpcapPanel key={adapter?.guid??'none'} ready={ready&&!pending&&!snapshot?.truncated} index={adapter?.physical?index:null} adapterGuid={adapter?.physical?adapter.guid:null} tr={tr} onBusy={setNpcapBusy} chooseTarget={(ip,observedPrefix)=>{setTarget(ip);setPrefix(observedPrefix===undefined?'':String(observedPrefix));clearPlan();}}/>
+    <DiscoveryPanel index={adapter?.physical?index:null} sources={adapter?.physical?addresses.filter(a=>!a.ip.includes(':')&&a.state.toLowerCase()==='preferred').map(a=>({ip:a.ip,prefix:a.prefix})):[]} candidateOptions={plan?.candidates??[]} ready={ready&&!pending&&!npcapBusy&&!snapshot?.truncated} tr={tr} chooseTarget={ip=>{setTarget(ip);setPrefix('');clearPlan();}}/>
     {adapter?.physical&&<form className="scan-form adapt-section" onSubmit={e=>{e.preventDefault();void calculate();}}>
       <h3>{tr('План дополнительного IPv4-адреса','Additional IPv4 address plan')}</h3>
       <p className="muted">{tr('Укажите известный адрес устройства и фактическую маску из его настроек. В этом срезе — частные IPv4-подсети /8–/30. Новый снимок считывается перед расчётом.','Enter the known device address and actual prefix from its settings. This slice supports private IPv4 /8–/30. Planning reads a fresh inventory.')}</p>
-      <div className="remote-fields"><label>{tr('IP устройства','Device IP')}<input value={target} disabled={pending} required maxLength={15} placeholder="192.168.50.3" onChange={e=>{setTarget(e.target.value);clearPlan();}}/></label><label>{tr('Префикс','Prefix')}<input type="number" min={8} max={30} value={prefix} disabled={pending} required placeholder="24" onChange={e=>{setPrefix(e.target.value);clearPlan();}}/></label><button className="primary" disabled={!ready||pending||!target.trim()||!prefix}>{tr('Рассчитать план','Calculate plan')}</button></div>
+      <div className="remote-fields"><label>{tr('IP устройства','Device IP')}<input value={target} disabled={pending||npcapBusy} required maxLength={15} placeholder="192.168.50.3" onChange={e=>{setTarget(e.target.value);clearPlan();}}/></label><label>{tr('Префикс','Prefix')}<input type="number" min={8} max={30} value={prefix} disabled={pending||npcapBusy} required placeholder="24" onChange={e=>{setPrefix(e.target.value);clearPlan();}}/></label><button className="primary" disabled={!ready||pending||npcapBusy||!target.trim()||!prefix}>{tr('Рассчитать план','Calculate plan')}</button></div>
     </form>}
     {plan&&<div className="adapt-section">
       <h3>{tr('Предварительный план (без применения)','Proposed plan (not applied)')}</h3>
@@ -104,7 +105,7 @@ export function AdaptPanel({ready,tr}:Props){
       <p className="error">{tr('Кандидаты можно отдельно проверить в уже настроенной локальной подсети. Отсутствие MAC не доказывает отсутствие конфликта. Автоматическое применение заблокировано до реализации независимого отката.','Candidates can be checked separately within an existing on-link subnet. Absence of a MAC does not prove vacancy. Automatic apply is blocked until independent rollback is implemented.')}</p>
       <button disabled>{tr('Применить — пока недоступно','Apply — not available yet')}</button>
     </div>}
-    <NetworkPreparation plan={plan} ready={ready&&!pending} tr={tr}/>
+    <NetworkPreparation plan={plan} ready={ready&&!pending&&!npcapBusy} tr={tr}/>
     {pending&&<p role="status" className="muted">{tr('Чтение конфигурации…','Reading configuration…')}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
   </section>;
