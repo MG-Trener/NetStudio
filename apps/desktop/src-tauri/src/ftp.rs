@@ -289,6 +289,17 @@ pub struct FtpState {
     session: tokio::sync::Mutex<Option<Control>>,
     active: Mutex<Option<CancellationToken>>,
     progress: transfer::Progress,
+    shutdown: CancellationToken,
+}
+impl FtpState {
+    pub fn stop_on_exit(&self) {
+        // Cancel the current request (including saved-profile lookup) and
+        // refuse future requests. An idle socket can be dropped immediately.
+        self.shutdown.cancel();
+        if let Ok(mut session) = self.session.try_lock() {
+            drop(session.take());
+        }
+    }
 }
 struct Active<'a>(&'a Mutex<Option<CancellationToken>>);
 impl Drop for Active<'_> {
@@ -352,7 +363,8 @@ pub async fn ftp_action(request: Request,state:State<'_,FtpState>)->Result<Reply
 
 pub(crate) async fn run_action(state:State<'_,FtpState>,request:impl std::future::Future<Output=Result<Request,ErrorDto>>+Send)->Result<Reply,ErrorDto>{
     let mut session=state.session.try_lock().map_err(|_|ErrorDto{code:"conflict",message:"FTP operation already running",retryable:true})?;
-    let token=CancellationToken::new();
+    let token=state.shutdown.child_token();
+    if token.is_cancelled(){return Err(ErrorDto{code:"cancelled",message:"Application is closing",retryable:false});}
     {
         let mut active=state.active.lock().map_err(|_|fail("FTP cancellation state unavailable"))?;
         *active=Some(token.clone());
@@ -387,7 +399,7 @@ pub(crate) async fn run_action(state:State<'_,FtpState>,request:impl std::future
     if transfer_meta.is_some(){
         state.progress.finish(match &outcome{Ok(_)=>"completed",Err(e) if e.code=="cancelled"=>"cancelled",Err(_)=>"failed"});
     }
-    if outcome.is_ok(){*session=owned;}
+    if outcome.is_ok()&&!state.shutdown.is_cancelled(){*session=owned;}
     outcome
 }
 #[tauri::command]
@@ -404,6 +416,17 @@ pub fn ftp_cancel(state:State<'_,FtpState>)->Result<(),ErrorDto>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn shutdown_cancels_current_and_future_ftp_tokens(){
+        let state=FtpState::default();
+        let child=state.shutdown.child_token();
+        assert!(!child.is_cancelled());
+        state.stop_on_exit();
+        state.stop_on_exit();
+        assert!(child.is_cancelled());
+        assert!(state.shutdown.child_token().is_cancelled());
+        assert!(state.session.try_lock().unwrap().is_none());
+    }
     #[test]
     fn passive_and_quoted_replies(){
         assert_eq!(epsv("Entering Extended Passive Mode (|||50123|)"),Some(50123));
