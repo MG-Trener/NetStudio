@@ -90,6 +90,11 @@ impl Reader {
             pos += consumed;
             self.result.parsed_bytes += consumed;
         }
+        if self.result.parsed_bytes < self.result.file_bytes
+            && (self.result.packets.len() >= PACKET_LIMIT || self.blocks >= BLOCK_LIMIT)
+        {
+            self.result.limited = true;
+        }
         if !self.result.limited {
             pending.drain(..pos);
             if pending.len() > MAX_RECORD {
@@ -276,6 +281,7 @@ mod tests {
         assert!(r.finish().is_err());
         assert!(Reader::new(MAX_STREAM_FILE+1).is_err());
         let mut b = classic();
+        b[16..20].copy_from_slice(&(MAX_RECORD as u32).to_le_bytes());
         b[32..36].copy_from_slice(&(MAX_RECORD as u32).to_le_bytes());
         b[36..40].copy_from_slice(&(MAX_RECORD as u32).to_le_bytes());
         let mut r = Reader::new(b.len()).unwrap();
